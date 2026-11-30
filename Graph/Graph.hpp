@@ -28,7 +28,7 @@ struct Graph {
     Graph(int N) : N(N), M(0), G(N) {}
 
 private:
-    int N, M;
+    int N = 0, M = 0;
     std::vector<std::vector<Edge>> G;
 
 public:
@@ -166,7 +166,10 @@ public:
         std::vector<T> dist(N, INF_);
         dist[start] = 0;
         int cnt = 0;
-        std::vector<Graph::Edge> es = edges();
+        std::vector<Edge> es;
+        for (const auto& adjacency : G) {
+            es.insert(es.end(), adjacency.begin(), adjacency.end());
+        }
         /**
          * 全ての辺を走査して緩和を行う
          * https://qiita.com/muumu/items/bae1575c3161ced28587

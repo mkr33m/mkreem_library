@@ -1,6 +1,7 @@
 #ifndef LazySegtree_arith_add_HPP
 #define LazySegtree_arith_add_HPP
 
+#include <algorithm>
 #include <vector>
 #include "../Others/macros.hpp"
 //#include "../ac-library/atcoder/lazysegtree.hpp"
@@ -22,10 +23,13 @@ struct F {
     ll a, b;
 };
 S mapping(F f, S s) {
-    return S{
-        s.sum + (f.a * (s.l + s.r - 1) + f.b * 2) * (s.r - s.l) / 2,
-        s.l, s.r
-        };
+    if (s.l >= s.r) {
+        return s;
+    }
+    __int128 first = (__int128)f.a * s.l + f.b;
+    __int128 last = (__int128)f.a * (s.r - 1) + f.b;
+    s.sum = (ll)(s.sum + (first + last) * (s.r - s.l) / 2);
+    return s;
 }
 F composition(F f, F g) {
     return {f.a + g.a, f.b + g.b};
@@ -61,10 +65,13 @@ struct LazySegtree_arith : lazy {
     }
 
     /**
-     * @brief b, a+b, ..., (r-l)a + b を加算
+     * @brief b, a+b, ..., (r-l-1)a + b を加算
      */
     void apply(int l, int r, F f) {
-        lazy::apply(l, r, F{f.a, f.b - f.a * get(l).l});
+        if (l != r) {
+            f.b = (ll)((__int128)f.b - (__int128)f.a * l);
+        }
+        lazy::apply(l, r, f);
     }
     /**
      * @brief la + b, (l+1)a + b, ..., (r-1)a + b を加算

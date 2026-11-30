@@ -9,6 +9,7 @@ https://onlinejudge.u-aizu.ac.jp/problems/DSL_1_B
 #include <vector>
 #include <cassert>
 #include <numeric>
+#include <utility>
 
 template <typename Abel>
 struct Potentialized_UnionFind {
@@ -23,20 +24,14 @@ public:
         std::iota(parent.begin(), parent.end(), 0);
     }
 
-    int root(int v){
-        static std::vector<int> tmp;
-        while(parent[v] != v){ // 根まで辿っていく
-            tmp.push_back(v);
-            v = parent[v];
+    int root(int v) {
+        if (parent[v] == v) {
+            return v;
         }
-        int par = v;
-        while(!tmp.empty()){
-            int pos = tmp.back(); tmp.pop_back();
-            parent[pos] = v; // 経路圧縮
-            potential_from_parent[pos] = Abel::op(potential_from_parent[pos], potential_from_parent[par]);
-            par = pos;
-        }
-        return v;
+        int p = parent[v];
+        int r = root(p);
+        potential_from_parent[v] = Abel::op(potential_from_parent[v], potential_from_parent[p]);
+        return parent[v] = r;
     }
 
     bool same(int u, int v){
@@ -89,7 +84,7 @@ public:
     }
 
     int size(int v){
-        return size_[v];
+        return size_[root(v)];
     }
 };
 

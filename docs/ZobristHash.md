@@ -1,0 +1,31 @@
+---
+title: ZobristHash
+documentation_of: //Others/ZobristHash.hpp
+---
+
+## 概要
+
+登録された各値に非負のランダムな `int` を割り当て、接頭辞に現れる集合または多重集合のハッシュを作ります。同値判定では、ハッシュ衝突により異なる集合が一致する場合があります。
+
+```cpp
+template <typename T>
+struct ZobristHash;
+```
+
+## コンストラクタと操作
+
+```cpp
+template <typename... Args>
+ZobristHash(const Args&... vecs);
+int val(const T& e);
+std::vector<ll> hash_pref_xor(const std::vector<T>& vec);
+std::vector<ll> hash_pref_sum(const std::vector<T>& vec);
+```
+
+コンストラクタは `vecs` の全要素を集めて昇順に並べ、重複を取り除いて割り当てます。`T` は `<` と `==` が整合する型とし、各引数は要素を `T` としてコピーできる反復可能なコンテナです。総要素数 $A$、異なる値の数 $U$ に対し時間 $O(1+A\log(A+1))$、保持空間 $O(U)$、構築時の追加空間 $O(A+1)$ です。
+
+- `val(e)` は登録値 `e` のハッシュを返します。$O(\log(U+2))$ 時間です。
+- `hash_pref_xor(vec)` は接頭辞ごとに異なる値のハッシュの XOR を返します。同じ値の二回目以降の出現は無視されます。任意区間の集合ハッシュを二つの接頭辞の XOR で求めることはできません。`std::hash<T>` と等値比較が必要です。
+- `hash_pref_sum(vec)` は接頭辞ごとに各出現のハッシュを `ll` で加算した値を返します。差分は区間の多重集合に対するハッシュとして使えます。
+
+両接頭辞関数は、全要素が事前登録済みで `vec.size()+1` が `int` に収まることを前提とします。返り値の長さは $n+1$（$n=|\mathrm{vec}|$）で、先頭は $0$、添字 $i$ は半開区間 $[0,i)$ を表します。両方とも出力を含む追加空間 $O(n+1)$ です。`hash_pref_sum` は $O(1+n\log(U+2))$ 時間、`hash_pref_xor` は通常のハッシュテーブル操作を平均 $O(1)$ として $O(1+n\log(U+2))$ 時間で、最悪時にはハッシュテーブル操作が一回 $O(n)$ かかり得ます。比較する値には同じ割り当てを使います。

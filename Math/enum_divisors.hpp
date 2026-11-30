@@ -7,7 +7,7 @@ template<typename T>
 std::vector<T> enum_divisors(T N){
     std::vector<T> res;
 
-    for (T i = 1; i * i <= N; i++) {
+    for (T i = 1; i <= N / i; i++) {
         if (N % i == 0) {
             res.push_back(i);
             if(N / i != i) res.push_back(N / i);

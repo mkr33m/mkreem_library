@@ -61,8 +61,10 @@ public:
             if (n & 1) {
                 res *= base;
             }
-            base = base * base;
             n >>= 1;
+            if (n > 0) {
+                base = base * base;
+            }
         }
         return res;
     }

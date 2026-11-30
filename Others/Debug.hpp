@@ -6,11 +6,14 @@
 #include <vector>
 #include <set>
 #include <map>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 
-std::ofstream debug_outfile;
-std::ostream* debug_out = &std::cout;
+inline std::ofstream debug_outfile;
+inline std::ostream* debug_out = &std::cout;
 
-void Initialize_DebugOutput(){
+inline void Initialize_DebugOutput(){
     debug_outfile.open("debug.txt");
     debug_out = &debug_outfile;
 }
@@ -24,22 +27,33 @@ namespace debug {
         *debug_out << t;
     }
 
-    template <typename T, typename... Args>
-    void debug_print(const T& t, const Args&... args){
-        *debug_out << t << ", ";
-        debug_print(args...);
-    }
+    template <typename T1, typename T2>
+    void debug_print(const std::pair<T1, T2>& p);
+    template <typename... Args>
+    void debug_print(const std::tuple<Args...>& t);
+    template <typename Key, typename Value>
+    void debug_print(const std::map<Key, Value>& m);
+    template <typename T>
+    void debug_print(const std::set<T>& s);
+    template <typename T>
+    void debug_print(const std::vector<T>& vec);
+    template <typename T>
+    void debug_print(const std::vector<std::vector<T>>& vec);
 
     // pair
     template <typename T1, typename T2>
     void debug_print(const std::pair<T1, T2>& p){
-        *debug_out << "{" << p.first << ", " << p.second << "}";
+        *debug_out << "{";
+        debug_print(p.first);
+        *debug_out << ", ";
+        debug_print(p.second);
+        *debug_out << "}";
     }
 
     // tuple
     template <typename Tuple, std::size_t... Is>
     void print_tuple(const Tuple& t, std::index_sequence<Is...>){
-        ((*debug_out << (Is == 0 ? "" : ", ") << std::get<Is>(t)), ...);
+        ((*debug_out << (Is == 0 ? "" : ", "), debug_print(std::get<Is>(t))), ...);
     }
 
     template <typename... Args>
@@ -99,6 +113,13 @@ namespace debug {
             *debug_out << "\n";
         }
         *debug_out << "]";
+    }
+
+    template <typename T, typename... Args>
+    void debug_print(const T& t, const Args&... args){
+        debug_print(t);
+        *debug_out << ", ";
+        debug_print(args...);
     }
 
 } // namespace debug

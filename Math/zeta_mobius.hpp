@@ -2,7 +2,7 @@
 #define ZETA_MOBIUS_HPP
 
 #include <vector>
-#include <bit>
+#include <cassert>
 
 template <typename T>
 /**

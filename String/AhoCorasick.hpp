@@ -46,8 +46,11 @@ public:
      * @brief idx 番目の文字列 S を追加する
      */
     void add(const std::string& S, int idx) {
+        assert(!built);
+        assert(0 <= idx && idx < M);
         int pos = 0;
         for (char ch : S) {
+            assert(0 <= ch - base && ch - base < siz);
             if (nodes[pos].nxt[ch - base] == -1) {
                 nodes[pos].nxt[ch - base] = (int)nodes.size();
                 nodes[pos].is_child[ch - base] = true;

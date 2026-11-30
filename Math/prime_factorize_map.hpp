@@ -7,7 +7,7 @@ template <typename T>
 std::map<T, int> prime_factorize_map(T N) {
     std::map<T, int> res;
 
-    for (T i = 2; i * i <= N; i++) {
+    for (T i = 2; i <= N / i; i++) {
         if(N % i != 0) {
             continue;
         }

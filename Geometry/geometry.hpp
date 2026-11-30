@@ -33,7 +33,7 @@ ld cross(const Point& a, const Point& b) {
 }
 
 /**
- * @brief 点 p を反時計周りに theta 度回転
+ * @brief 点 p を反時計回りに theta ラジアン回転
  */
 Point rotate(const Point& p, const ld& theta) {
     return Point(p.real() * cos(theta) - p.imag() * sin(theta), 
@@ -56,12 +56,13 @@ struct Line {
      * Ax + By = C
      */
     Line (ld A, ld B, ld C) {
-        if (equal(A, 0)) { // 水平 -> y = C/B
-            a = Point(0, C / B), b = Point(1, C / B);
-        } else if (equal(B, 0)) { // 垂直 -> x = C/A
-            a = Point(C / A, 0), b = Point(C / A, 1);
+        assert(A != 0 || B != 0);
+        if (std::abs(A) >= std::abs(B)) {
+            a = Point(C / A, 0);
+            b = a + Point(-B / A, 1);
         } else {
-            a = Point(0, C / B), b = Point(C / A, 0);
+            a = Point(0, C / B);
+            b = a + Point(1, -A / B);
         }
     }
 };
@@ -115,7 +116,7 @@ int ccw(const Point& p, Point q, Point r) {
     if (norm(q) < norm(r)) {
         return 2;
     }
-    // q が線分 pq 上
+    // r が線分 pq 上
     return 3;
 }
 
@@ -163,7 +164,7 @@ bool is_parallel(const Line& s, const Line& t) {
 Point cross_point(const Line& s, const Line& t) {
     ld d1 = cross(t.b - t.a, s.b - s.a);
     ld d2 = cross(s.a - t.a, s.b - s.a);
-    if (equal(abs(d1), 0) and equal(abs(d2), 0)) {
+    if (d1 == 0 && d2 == 0) {
         return t.a;
     }
     return t.a + (d2 / d1) * (t.b - t.a);

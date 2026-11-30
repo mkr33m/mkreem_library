@@ -16,7 +16,7 @@ private:
 public:
     LCA(const Tree<T>& tree) : tree(tree), N(tree.size()) {
         LOG = 1;
-        while ((1 << LOG) <= N) {
+        while ((1LL << LOG) <= N) {
             LOG++;
         }
         par.assign(LOG, std::vector<int>(N, -1));
@@ -59,28 +59,30 @@ public:
      * @brief u, v 間の距離を返す
      */
     int get_dist(int u, int v) {
-        return tree.get_depth(u) + tree.get_depth(v) - 2 * tree.get_depth(lca(u, v));
+        int d = tree.get_depth(lca(u, v));
+        return (tree.get_depth(u) - d) + (tree.get_depth(v) - d);
     }
     /**
      * @brief u, v 間の重み付き距離を返す
      */
     T get_weighted_dist(int u, int v) {
-        return tree.get_weighted_depth(u) + tree.get_weighted_depth(v) - 2 * tree.get_weighted_depth(lca(u, v));
+        T d = tree.get_weighted_depth(lca(u, v));
+        return (tree.get_weighted_depth(u) - d) + (tree.get_weighted_depth(v) - d);
     }
     /**
      * @brief u, v 間に p があるかを判定する
      */
     bool is_on_path(int u, int v, int p) {
-        return get_dist(u, p) + get_dist(p, v) == get_dist(u, v);
+        return (long long)get_dist(u, p) + get_dist(p, v) == get_dist(u, v);
     }
     /**
      * @brief v の k 個上の祖先を返す
      */
     int kth_ancestor(int v, int k) {
+        if (k < 0 || k > tree.get_depth(v)) {
+            return -1;
+        }
         for (int i = 0; i < LOG; i++) {
-            if (v == -1) {
-                break;
-            }
             if ((k >> i) & 1) {
                 v = par[i][v];
             }
