@@ -5,9 +5,37 @@ documentation_of: //String/Grid.hpp
 
 ## 概要
 
-二次元の長方形グリッドに、回転、転置、反転、循環移動を適用します。`T` は各要素の型で、添字 $(i,j)$ は $0$ 始まりの行・列です。
+文字列グリッドなどの回転・転置・反転・循環移動を行います。`get(i, j)` で結果の一マスを、`get_data()` で変換後の配列全体を取得できます。
+
+## 使用例
+
+```cpp
+#include "String/Grid.hpp"
+
+Grid<char> g(std::vector<std::string>{"abc", "def"});
+g.rotate90();   // 反時計回り。行は "cf", "be", "ad"。
+char cell = g.get(0, 1);            // 'f'
+auto height = g.get_H();            // 3
+const auto& board = g.get_data();   // 変換後の 3 行 2 列。
+```
+
+## 操作早見表
+
+元の添字を $(i,j)$、変換前の行数・列数を $H,W$ とします。
+
+| 操作 | 元の添字 $(i,j)$ の移動先 |
+| --- | --- |
+| `rotate90` | $(W-1-j,i)$（反時計回り $90^\circ$） |
+| `rotate180` | $(H-1-i,W-1-j)$ |
+| `rotate270` | $(j,H-1-i)$（時計回り $90^\circ$） |
+| `transpose` | $(j,i)$ |
+| `left_right_flip` | $(i,W-1-j)$ |
+| `upside_down` | $(H-1-i,j)$ |
+| `parallel_shift` | $((i+di)\bmod H,(j+dj)\bmod W)$。剰余は非負に正規化します。 |
 
 ## コンストラクタ
+
+添字 $(i,j)$ は $0$ 始まりの行・列です。`T` は要素型です。
 
 ```cpp
 template<typename T>
@@ -50,16 +78,6 @@ void parallel_shift(int di, int dj);
 int offset_i();
 int offset_j();
 ```
-
-| 操作 | 元の添字 $(i,j)$ の移動先 |
-| --- | --- |
-| `rotate90` | $(W-1-j,i)$（反時計回り $90^\circ$） |
-| `rotate180` | $(H-1-i,W-1-j)$ |
-| `rotate270` | $(j,H-1-i)$（時計回り $90^\circ$） |
-| `transpose` | $(j,i)$ |
-| `left_right_flip` | $(i,W-1-j)$ |
-| `upside_down` | $(H-1-i,j)$ |
-| `parallel_shift` | $((i+di)\bmod H,(j+dj)\bmod W)$。剰余は非負に正規化します。 |
 
 寸法 $H,W$ は `int` に収めます。いずれかが $0$ の場合、循環移動は何もしません。変換は新しい配列を作って差し替えます。定数時間の要素操作を仮定すると、変換の時間・追加空間はいずれも $O(1+H+W+HW)$ です。
 

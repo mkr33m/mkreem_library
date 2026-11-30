@@ -5,7 +5,18 @@ documentation_of: //Math/prime_factorize_vector.hpp
 
 ## 概要
 
-正整数 $N$ を試し割りで素因数分解します。
+正整数を素因数分解し、`{素数, 指数}` の列を素数の昇順で返します。全素因数を順に処理したいときに使います。
+
+## 使用例
+
+```cpp
+#include "Math/prime_factorize_vector.hpp"
+
+auto p = prime_factorize_vector(60LL);  // {{2,2}, {3,1}, {5,1}}
+auto [prime, exponent] = p.front();    // 2, 2
+```
+
+## 仕様
 
 ```cpp
 template<typename T>

@@ -5,7 +5,20 @@ documentation_of: //Others/Debug.hpp
 
 ## 概要
 
-コンパイル時に `LOCAL` を定義したときだけ、デバッグ値を整形して出力します。
+変数名と値をまとめて出力します。`#define LOCAL` をヘッダーより前に置くと `debug(...)` が有効になり、配列や組も読める形で表示できます。
+
+## 使用例
+
+```cpp
+#define LOCAL
+#include "Others/Debug.hpp"
+
+int x = 7;
+std::vector<int> xs{2, 4};
+debug(x, xs);  // x, xs = 7, [2, 4]
+```
+
+## 仕様
 
 ```cpp
 inline void Initialize_DebugOutput();

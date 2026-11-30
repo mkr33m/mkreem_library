@@ -5,7 +5,28 @@ documentation_of: //Graph/EulerTour_Monoid.hpp
 
 ## 概要
 
-木の DFS 順とセグメント木で、頂点を根とする部分木の頂点と辺の積を管理します。部分木は DFS の行きがけ順で連続するため、その区間の積を求めます。
+根付き木で、ある頂点の部分木に入る頂点や辺の和・最大値などを取得します。`prod_vertex(v)` は `v` 自身を含み、`prod_edge(v)` は親から `v` に入る辺を除きます。
+
+## 使用例
+
+```cpp
+#include "Graph/EulerTour_Monoid.hpp"
+
+int add(int a, int b) { return a + b; }
+int zero() { return 0; }
+
+int main() {
+    Tree<int> tree(3);  // 根は 0。
+    tree.add_edge(0, 1, 2);
+    tree.add_edge(1, 2, 3);
+
+    EulerTour_Monoid<int, add, zero> tour(tree);
+    tour.set_vertex(1, 4);
+    tour.set_vertex(2, 7);
+    int vertices = tour.prod_vertex(1);  // 11。頂点 1 と 2 の和。
+    int edges = tour.prod_edge(1);       // 3。辺 1–2 の重み。
+}
+```
 
 ## テンプレート引数
 
@@ -42,3 +63,7 @@ S prod_edge(int v);
 - `prod_edge(v)` は、両端が `v` の部分木に属する辺の値を、子の行きがけ順に畳み込みます。葉では `e()` です。
 
 $0\le v<N$、$0\le i<N-1$。演算と値のコピーを $O(1)$ として `get_vertex`, `get_edge` は $O(1)$ 時間、その他の操作は $O(\log(N+1))$ 時間です。基底のセグメント木の添字が `int` に収まる入力サイズを用いてください。
+
+## アルゴリズム
+
+部分木に含まれる頂点は DFS の行きがけ順で連続します。その区間の積をセグメント木で求めます。

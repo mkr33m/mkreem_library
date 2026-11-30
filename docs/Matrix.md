@@ -5,7 +5,20 @@ documentation_of: //Math/Matrix.hpp
 
 ## 概要
 
-行列の積、累乗、行列と列ベクトルの積を求めます。一般の演算と、通常の加算・乗算による二次元アフィン変換を利用できます。
+行列積、行列の累乗、行列と列ベクトルの積を求めます。通常の加算・乗算を使う場合は `Mat<T>` を選びます。行列累乗を使うと漸化式をまとめて進められます。
+
+## 使用例
+
+```cpp
+#include "Math/Matrix.hpp"
+
+Mat<long long> step(2, 2);
+step.set(0, 0, 1);
+step.set(0, 1, 1);
+step.set(1, 0, 1);  // [[1, 1], [1, 0]]
+auto after = mat_mul_vec(step ^ 5, std::vector<long long>{1, 0});
+// after == {8, 5}。フィボナッチ数列の隣り合う項。
+```
 
 ## テンプレート引数
 

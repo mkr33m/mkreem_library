@@ -5,7 +5,20 @@ documentation_of: //Math/enum_divisors.hpp
 
 ## 概要
 
-正整数 $N$ の正の約数を列挙します。
+正整数の正の約数をすべて返します。一つの整数を試し割りで処理する用途に使えます。昇順に使う場合は、返り値をソートします。
+
+## 使用例
+
+```cpp
+#include <algorithm>
+#include "Math/enum_divisors.hpp"
+
+auto divisors = enum_divisors(12);
+std::sort(divisors.begin(), divisors.end());
+// divisors == {1, 2, 3, 4, 6, 12}
+```
+
+## 仕様
 
 ```cpp
 template<typename T>

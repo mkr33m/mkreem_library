@@ -5,7 +5,22 @@ documentation_of: //Math/quotient_range.hpp
 
 ## 概要
 
-$i=1,\ldots,N$ に対して $\lfloor N/i\rfloor$ が一定になる最大の区間を列挙します。
+$\lfloor N/i\rfloor$ が同じになる範囲をまとめて処理します。戻り値の各要素は `{商, 左端, 右端}` で、両端を含みます。
+
+## 使用例
+
+```cpp
+#include "Math/quotient_range.hpp"
+
+long long sum = 0;
+for (auto [q, l, r] : quotient_range(10LL)) {
+    // 例えば最後は {1, 6, 10}。
+    sum += q * (r - l + 1);
+}
+// sum == 27。i = 1,...,10 について floor(10/i) を足した値。
+```
+
+## 仕様
 
 ```cpp
 template <typename T>

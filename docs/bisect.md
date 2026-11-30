@@ -5,7 +5,25 @@ documentation_of: //Algorithm/bisect.hpp
 
 ## 概要
 
-真偽が高々一度切り替わる区間で、`f` が真となる側の境界を二分探索します。
+条件を満たす値と満たさない値の間を二分探索します。整数の境界には `bisect`、実数の近似には `bisect_real` を使います。両方とも最後に条件を満たした側の値を返します。
+
+## 使用例
+
+```cpp
+#include "Algorithm/bisect.hpp"
+
+long long ok = 0, ng = 11;
+auto k = bisect(ok, ng, [](long long x) { return x * x <= 50; });
+// k == 7。ok == 7、ng == 8 に更新される。
+
+double lo = 0, hi = 10;
+auto x = bisect_real(lo, hi, [](double d) { return d * d <= 2; });
+// x は sqrt(2) の近似値。
+```
+
+## 仕様
+
+`f` の真偽は探索区間内で高々一度だけ切り替わるとします。
 
 ```cpp
 template <typename T, typename F>

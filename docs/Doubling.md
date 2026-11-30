@@ -5,7 +5,22 @@ documentation_of: //Algorithm/Doubling.hpp
 
 ## 概要
 
-各頂点からの行き先が一意に定まるグラフで、$K$ ステップ先の頂点と、必要に応じて途中の値のモノイド積を求めます。$2^b$ ステップの情報を $0\le b<60$ について前計算します。
+各頂点の次の行き先が決まっているとき、`to(start, K)` で $K$ 回進んだ先を取得します。訪れた頂点の値も集計する場合は、演算と値の配列を渡して `prod(start, K)` を使います。
+
+## 使用例
+
+```cpp
+#include "Algorithm/Doubling.hpp"
+
+std::vector<int> next{1, 2, 0};  // 0 → 1 → 2 → 0
+Doubling<> jump(next);
+int dest = jump.to(0, 4);  // 1
+
+constexpr auto add = [](int a, int b) { return a + b; };
+constexpr auto zero = [] { return 0; };
+Doubling<int, add, zero> agg(next, {10, 20, 30});
+int sum = agg.prod(0, 4);  // 70。頂点 0, 1, 2, 0 の和。
+```
 
 ## テンプレート引数
 
@@ -35,3 +50,7 @@ S prod(int start, long long K); // S != void
 $0\le start<N$、$0\le K<2^{60}$。`to` は $K$ 回移動した先を返します。`prod` は始点を含む最初の $K$ 頂点の値を訪問順に畳み込みます。$K=0$ なら `to` は `start`、`prod` は `e()` を返します。各操作は $O(60)$ 時間、$O(1)$ 追加空間です。演算および値のコピーは $O(1)$ とします。
 
 公開メンバ `N` は頂点数、`next[b][i]` は $2^b$ 回の移動先です。積を持つ版の `db[b][i]` は対応する区間積です。
+
+## アルゴリズム
+
+$2^b$ ステップの移動先と必要な集計を $0\le b<60$ について前計算し、問い合わせの移動回数を二進数で分解します。

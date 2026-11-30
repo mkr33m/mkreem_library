@@ -5,7 +5,36 @@ documentation_of: //String/AhoCorasick.hpp
 
 ## 概要
 
-複数のパターン文字列から Aho–Corasick オートマトンを構築します。Trie の失敗リンクをたどると、現在の状態が表す文字列の接尾辞として登録されたパターンを取得できます。
+登録した複数パターンを本文の中から探します。`add` と `build` の後、一文字ずつ `to` で進めます。現在位置で終わる一致の数は `get_cnt`、ID の一覧は `get_idxes` を使います。
+
+## 使用例
+
+```cpp
+#include "String/AhoCorasick.hpp"
+
+AhoCorasick<26, 'a', true> ac(2);
+ac.add("he", 0);
+ac.add("she", 1);
+ac.build();
+int state = 0;
+for (char c : std::string("she")) {
+    state = ac.to(state, c - 'a');
+}
+int count = ac.get_cnt(state);           // 2。"she" と "he"。
+const auto& ids = ac.get_idxes(state);  // {1, 0}
+```
+
+## 操作早見表
+
+| 操作 | 戻り値 |
+| --- | --- |
+| `getID(idx)` | $0\le idx<M$ に対応する終端状態。未登録なら $-1$。同じ ID を再登録した場合は最新の終端を返します。 |
+| `size()` | 根を含む状態数。 |
+| `to(pos, i)` | 文字番号 $0\le i<\mathrm{siz}$ で遷移した先の状態。 |
+| `get_idxes(pos)` | 現在の位置で終わる全パターンの ID への読み取り専用参照。`store_matches=false` なら空。 |
+| `get_cnt(pos)` | 現在の位置で終わる一致の件数。 |
+| `is_accept(pos)` | その状態自体が登録文字列の終端か。 |
+| `failure_link(pos)` | 失敗リンクの遷移先。根では $0$。 |
 
 ## テンプレート引数
 
@@ -43,29 +72,8 @@ bool is_accept(int pos) const;
 int failure_link(int pos) const;
 ```
 
-| 操作 | 戻り値 |
-| --- | --- |
-| `getID(idx)` | $0\le idx<M$ に対応する終端状態。未登録なら $-1$。同じ ID を再登録した場合は最新の終端を返します。 |
-| `size()` | 根を含む状態数。 |
-| `to(pos, i)` | 文字番号 $0\le i<\mathrm{siz}$ で遷移した先の状態。 |
-| `get_idxes(pos)` | 当該状態と失敗リンク鎖の終端に登録された全 ID への読み取り専用参照。`store_matches=false` なら空。 |
-| `get_cnt(pos)` | 当該状態および失敗リンク鎖で一致するパターンの登録回数の合計。 |
-| `is_accept(pos)` | その状態自体が登録文字列の終端か。 |
-| `failure_link(pos)` | 失敗リンクの遷移先。根では $0$。 |
-
 状態引数は $0\le pos<\texttt{size()}$ とします。完全な遷移や失敗リンクを使った照会は `build` 後に行います。各操作は $O(1)$ 時間で、全一致 ID の走査には別途その件数に比例する時間がかかります。
 
-## 使用例
+## アルゴリズム
 
-```cpp
-AhoCorasick<26, 'a'> ac(2);
-ac.add("he", 0);
-ac.add("she", 1);
-ac.build();
-
-int pos = 0;
-for (char ch : std::string("she")) {
-    pos = ac.to(pos, ch - 'a');
-}
-int matches = ac.get_cnt(pos); // 2
-```
+Trie の失敗リンクを使い、現在の状態の接尾辞に一致する登録パターンも取得します。

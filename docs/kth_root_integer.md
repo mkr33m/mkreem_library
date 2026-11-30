@@ -5,7 +5,18 @@ documentation_of: //Math/kth_root_integer.hpp
 
 ## 概要
 
-$x^k\le a$ を満たす最大の非負整数 $x$ を、$x$ の上位ビットから確定します。
+$x^kle a$ を満たす最大の非負整数 $x$ を返します。平方根・立方根の切り捨てを整数で厳密に求めたい場面に使えます。
+
+## 使用例
+
+```cpp
+#include "Math/kth_root_integer.hpp"
+
+auto x = kth_root_integer(80, 3);  // 4。4^3 <= 80 < 5^3。
+auto y = kth_root_integer(81, 2);  // 9
+```
+
+## 仕様
 
 ```cpp
 uint64_t kth_root_integer(uint64_t a, int k);

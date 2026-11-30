@@ -5,7 +5,26 @@ documentation_of: //Algorithm/Mo.hpp
 
 ## 概要
 
-固定長の列に対する区間クエリをまとめて処理します。左端を幅 $B$ のブロックに分け、同じブロック内では右端をブロックの偶奇に応じて昇順または降順に並べます。
+変更のない配列について、区間クエリをまとめて処理します。区間に添字を追加・削除する処理を書き、`solve` のコールバックで登録順の ID に答えを格納します。
+
+## 使用例
+
+```cpp
+#include "Algorithm/Mo.hpp"
+
+std::vector<int> a{1, 2, 1, 3};
+std::vector<int> freq(4), ans(2);
+int distinct = 0;
+Mo mo((int)a.size(),
+      [&](int i) { if (freq[a[i]]++ == 0) ++distinct; },
+      [&](int i) { if (--freq[a[i]] == 0) --distinct; });
+mo.add_query(0, 3);
+mo.add_query(1, 4);
+mo.solve([&](int id) { ans[id] = distinct; });
+// ans == {2, 3}。各半開区間の異なる値の個数。
+```
+
+## 仕様
 
 ```cpp
 template <typename Add, typename Del>
@@ -33,3 +52,7 @@ void solve(Out&& output);
 ## 計算量
 
 $Q>0$ をクエリ数、$B=\max(1,\lfloor N/\sqrt Q\rfloor)$ とします。コールバックが $O(1)$ なら `solve` の時間は $O(Q\log(Q+1)+QB+N(1+N/B))$、クエリの格納は $O(Q)$ 空間です。$Q=0$ なら `solve` は $O(1)$ 時間です。
+
+## アルゴリズム
+
+左端をブロックに分け、同じブロックでは右端で並べ替えることで、クエリ間で移動させる要素数を減らします。

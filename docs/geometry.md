@@ -5,9 +5,24 @@ documentation_of: //Geometry/geometry.hpp
 
 ## 概要
 
-平面上の点、直線、線分、円を扱う関数群です。以下の宣言は名前空間 `geom` に属します。`ld` は `long double` です。
+平面上の点を `geom::Point(x, y)` で表し、向きの判定、直線への射影、直線同士の交点などを求めます。直線や線分は通る二点で指定できます。
+
+## 使用例
+
+```cpp
+#include "Geometry/geometry.hpp"
+
+using namespace geom;
+Line axis(Point(0, 0), Point(1, 0));
+Point foot = projection(axis, Point(2, 3));       // (2, 0)
+Point p = cross_point(axis, Line(1, 0, 1));       // (1, 0)
+int turn = ccw(Point(0, 0), Point(1, 0), Point(0, 1));
+// turn == 1。反時計回り。
+```
 
 ## 型とコンストラクタ
+
+型と関数は名前空間 `geom` に属します。`ld` は `long double` です。
 
 ```cpp
 using Point = std::complex<ld>;

@@ -5,7 +5,17 @@ documentation_of: //Math/osa_k.hpp
 
 ## 概要
 
-最小素因数を線形ふるいで前計算し、正整数の素因数分解と約数列挙を行います。
+上限以下の整数を何度も素因数分解したり、約数列挙したりするときに使います。上限を指定して前計算し、`prime_factorize` または `enum_divisors` を呼びます。
+
+## 使用例
+
+```cpp
+#include "Math/osa_k.hpp"
+
+osa_k table(100);
+auto factors = table.prime_factorize(60); // {(2,2), (3,1), (5,1)}
+auto divisors = table.enum_divisors(60);   // 12 個の正の約数。
+```
 
 ## コンストラクタと操作
 
@@ -23,3 +33,7 @@ std::vector<ll> enum_divisors(ll N);
 - `enum_divisors(N)` は $N$ の正の約数を未整列の列で返します。$N=1$ なら `{1}` です。時間 $O(1+\log N+\tau(N))$、出力空間 $O(\tau(N))$、再帰と分解結果の空間 $O(1+\omega(N))$ です。
 
 $\omega(N)$ は相異なる素因数の数、$\tau(N)$ は正の約数の数です。`dfs` 単体は残りの指数がすべて正なら追記数に比例する時間です。指数 $0$ も渡す場合は、残りの因子数を $s$、追記数を $D$ として時間上界 $O((s+1)D)$、再帰空間 $O(s+1)$ です。
+
+## アルゴリズム
+
+線形ふるいで各整数の最小素因数を前計算します。

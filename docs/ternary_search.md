@@ -5,7 +5,22 @@ documentation_of: //Algorithm/ternary_search.hpp
 
 ## 概要
 
-閉区間 $[L,R]$ 上の連続な単峰関数について、極値を取る点を三分探索で近似します。
+連続な単峰関数が最小になる付近を探し、点とその点での関数値を返します。最大値を探す場合は `ternary_search<false>` を使います。
+
+## 使用例
+
+```cpp
+#include "Algorithm/ternary_search.hpp"
+
+auto [x, value] = ternary_search(0.0, 5.0, [](double t) {
+    return (t - 2.0) * (t - 2.0) + 1.0;
+});
+// x は約 2、value は約 1。
+```
+
+## 仕様
+
+探索区間は閉区間 $[L,R]$ です。
 
 ```cpp
 template <bool get_min = true, class F>
