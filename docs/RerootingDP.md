@@ -5,7 +5,25 @@ documentation_of: //DataStructure/RerootingDP.hpp
 
 ## 概要
 
-木のすべての頂点を根としたときの DP 値を求めます。根を $0$ として子から親の順で部分木の値を求め、親から子の順で隣接リストに沿った前方積と後方積を使って親側の寄与を渡します。
+根を全頂点に変えた場合の木 DP を一度に求めます。隣から来る値の合成、辺を通る処理、頂点を含める処理を渡すと、`get(v)` で頂点 `v` を根とした答えを取得できます。
+
+## 使用例
+
+```cpp
+#include "Graph/Graph.hpp"
+#include "DataStructure/RerootingDP.hpp"
+
+Graph<int> tree(3);
+tree.add_edge(0, 1, 2);
+tree.add_edge(1, 2, 3);
+// 各頂点から最も遠い頂点までの距離を求める。
+RerootingDP dp(tree,
+    [](int a, int b) { return std::max(a, b); },
+    [](int d, const auto& e) { return d + e.cost; },
+    [](int d, int) { return d; },
+    0);
+auto farthest = dp.ans;  // {5, 3, 5}
+```
 
 ## テンプレート引数
 
@@ -28,3 +46,7 @@ T get(int v);
 構築時にすべての答えを求めます。`get(v)` は $0\le v<N$ に対して頂点 `v` を根とした結果を返します。公開メンバ `ans` に全頂点の結果、`bottom_up_dp` に頂点 $0$ を根にしたときの部分木の値が入ります。`G`, `merge`, `add_edge`, `add_vertex`, `id`, `N` も公開されています。`G` は参照で保持します。
 
 コールバックと値のコピーが $O(1)$ なら、構築の時間・追加空間は $O(N)$、`get` は $O(1)$ 時間です。処理には反復を使います。
+
+## アルゴリズム
+
+子から親の順に部分木の値を求め、親から子の順に親側の寄与を渡します。隣接リストに沿った前方積と後方積を使い、特定の枝を除いた寄与を計算します。

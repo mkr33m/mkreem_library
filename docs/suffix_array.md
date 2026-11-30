@@ -5,7 +5,20 @@ documentation_of: //String/suffix_array.hpp
 
 ## 概要
 
-文字列の空接尾辞を除くすべての接尾辞を辞書順に並べ、その開始添字を返します。文字は `unsigned char` に変換したバイト値で比較します。
+接尾辞を辞書順に並べ、元の文字列での開始位置を返します。接尾辞そのものが必要なら、返された位置を `substr` に渡します。
+
+## 使用例
+
+```cpp
+#include "String/suffix_array.hpp"
+
+std::string s = "banana";
+auto sa = suffix_array(s);          // {5, 3, 1, 0, 4, 2}
+auto first = s.substr(sa.front());  // "a"
+auto last = s.substr(sa.back());    // "nana"
+```
+
+## 仕様
 
 ```cpp
 std::vector<int> suffix_array(const std::string& S);
@@ -24,9 +37,3 @@ namespace internal_suffix_array {
 ```
 
 `sa` 内の添字 `x` を `key[x]` の昇順に安定ソートします。すべての添字は `key` の有効範囲にあり、キーは $[0,\mathrm{maxv}]$ に収まる必要があります。時間・追加空間は $O(|\mathrm{sa}|+\mathrm{maxv}+1)$ です。
-
-## 使用例
-
-```cpp
-auto sa = suffix_array("banana"); // {5, 3, 1, 0, 4, 2}
-```

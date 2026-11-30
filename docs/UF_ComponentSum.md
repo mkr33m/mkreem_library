@@ -5,7 +5,20 @@ documentation_of: //DataStructure/UF_ComponentSum.hpp
 
 ## 概要
 
-Union-Find で異なる連結成分を結合するとき、残る代表元と消える代表元をコールバックへ渡します。連結成分ごとの値は呼び出し側で管理します。
+連結成分を結合するたびに、成分の合計や要素一覧も更新したいときに使います。結合時のコールバックには、残る代表元と吸収される代表元がこの順に渡ります。
+
+## 使用例
+
+```cpp
+#include "DataStructure/UF_ComponentSum.hpp"
+
+std::vector<long long> total{5, 8, 1};
+UF_ComponentSum uf(3, [&](int keep, int absorbed) {
+    total[keep] += total[absorbed];
+});
+bool changed = uf.merge(0, 1);  // true
+auto sum = total[uf.root(1)];   // 13
+```
 
 ## テンプレート引数とコンストラクタ
 

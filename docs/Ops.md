@@ -5,7 +5,21 @@ documentation_of: //Others/Ops.hpp
 
 ## 概要
 
-`Matrix<Ops>` に渡す演算と単位元を定義します。各演算は単体でも利用できます。
+`Matrix` に渡す演算を選びます。普通の行列積には `AddMulOps`、辺数を固定した最小・最大コストにはそれぞれ `MinPlusOps`、`MaxPlusOps` を使えます。
+
+## 使用例
+
+```cpp
+#include "Math/Matrix.hpp"
+#include "Others/Ops.hpp"
+
+Matrix<MinPlusOps> cost(3, 3);
+cost.set(0, 1, 2);
+cost.set(1, 2, 3);
+auto two_steps = cost ^ 2;
+auto best = two_steps.get(0, 2);    // 5。辺をちょうど 2 本使う最小コスト。
+auto missing = two_steps.get(2, 0); // MinPlusOps::zero()。到達不能。
+```
 
 ## API
 

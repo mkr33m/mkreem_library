@@ -5,9 +5,22 @@ documentation_of: //DataStructure/LazySegtree_arith_add.hpp
 
 ## 概要
 
-ACL の遅延セグメント木を使い、区間を等差数列で加算更新して区間和を管理します。以下の宣言は名前空間 `arith_add` に属します。ACL をインクルードパスに含める必要があります。
+既存の値を保ち、区間に等差数列を**足して**区間和を求めます。`apply(l, r, {a, b})` は左端に $b$、次に $a+b$ を足します。
+
+## 使用例
+
+```cpp
+#include "DataStructure/LazySegtree_arith_add.hpp"
+
+arith_add::LazySegtree_arith<long long> seg(std::vector<long long>{1, 1, 1, 1});
+seg.apply(1, 4, {2, 5});  // {1, 6, 8, 10}
+auto sum = seg.prod(1, 4).sum;  // 24
+seg.apply_idx(1, 4, {0, -1});  // {1, 5, 7, 9}
+```
 
 ## 型と作用
+
+型と関数は名前空間 `arith_add` に属します。ACL をインクルードパスに含めてください。
 
 ```cpp
 struct S { ll sum; int l, r; };

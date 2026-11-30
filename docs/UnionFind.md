@@ -5,7 +5,20 @@ documentation_of: //DataStructure/UnionFind.hpp
 
 ## 概要
 
-互いに素な集合を、サイズに基づく併合と経路圧縮で管理します。
+辺を追加しながら、二頂点がつながっているかや、連結成分のサイズを求めます。`merge` で集合を結合し、`same`、`size`、`groups` で現在の状態を確認します。
+
+## 使用例
+
+```cpp
+#include "DataStructure/UnionFind.hpp"
+
+UnionFind uf(5);
+uf.merge(0, 3);
+uf.merge(3, 4);
+bool connected = uf.same(0, 4);   // true
+int count = uf.size(3);           // 3
+auto groups = uf.groups();       // 成分は {0, 3, 4}、{1}、{2}。
+```
 
 ## コンストラクタと操作
 

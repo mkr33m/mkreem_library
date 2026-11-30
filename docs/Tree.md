@@ -5,7 +5,26 @@ documentation_of: //Graph/Tree.hpp
 
 ## 概要
 
-`Graph<T>` を継承し、根付き木の親、深さ、部分木の頂点数、根からの重みの和を管理します。
+木の辺を設定してから `build()` を呼ぶと、各頂点の親・深さ・部分木サイズを取得できます。木の直径上の頂点列は `get_tree_diameter()` で求めます。
+
+## 使用例
+
+```cpp
+#include "Graph/Tree.hpp"
+
+Tree<int> tree(3);  // 根は既定で 0。
+tree.add_edge(0, 1, 2);
+tree.add_edge(1, 2, 3);
+tree.build();
+
+int parent = tree.get_parent(2);        // 1
+int depth = tree.get_depth(2);          // 2
+int size = tree.get_size(1);            // 2。頂点 1 と 2。
+int weighted = tree.get_weighted_depth(2);  // 5
+auto diameter = tree.get_tree_diameter();   // {2, 1, 0}
+```
+
+## 仕様
 
 ```cpp
 template <typename T = int>

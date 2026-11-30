@@ -5,7 +5,24 @@ documentation_of: //DataStructure/Potentialized_UnionFind.hpp
 
 ## 概要
 
-頂点間の相対ポテンシャルを記録する Union-Find です。頂点 `u` の `v` に対するポテンシャルを加法表記で $p(u)-p(v)$ とします。
+`merge(u, v, d)` で $p(u)-p(v)=d$ という関係を追加し、同じ連結成分の二頂点について `weight(u, v)` で差を求めます。既存の関係と矛盾しないか調べるには、結合前に `same` と `weight` を使います。
+
+## 使用例
+
+```cpp
+#include "DataStructure/Potentialized_UnionFind.hpp"
+
+struct Addition {
+    using S = long long;
+    static S op(S a, S b) { return a + b; }
+    static S e() { return 0; }
+    static S inv(S a) { return -a; }
+};
+Potentialized_UnionFind<Addition> uf(3);
+uf.merge(1, 0, 4);  // p(1) - p(0) == 4
+uf.merge(2, 1, 3);  // p(2) - p(1) == 3
+auto diff = uf.weight(2, 0);  // 7
+```
 
 ## テンプレート引数
 

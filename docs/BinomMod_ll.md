@@ -5,7 +5,16 @@ documentation_of: //Math/BinomMod_ll.hpp
 
 ## 概要
 
-階乗とその逆元を前計算し、二項係数を `long long` 型の剰余として求めます。逆元の計算には拡張ユークリッドの互除法、剰余の乗算には `__int128` を用います。
+法を整数で指定し、二項係数の剰余を `long long` で求めます。`val(n, k)` は $0$ 以上、法未満の値を返します。
+
+## 使用例
+
+```cpp
+#include "Math/BinomMod_ll.hpp"
+
+BinomModLL comb(10, 13);         // 10! は法 13 で可逆。
+long long ways = comb.val(8, 3); // 56 mod 13 == 4
+```
 
 ## コンストラクタ
 

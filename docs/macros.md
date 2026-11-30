@@ -5,7 +5,23 @@ documentation_of: //Others/macros.hpp
 
 ## 概要
 
-競技プログラミング向けの型別名、ループ、コンテナ操作、角度・グリッド補助関数です。
+ループ、境界探索、最大・最小値の更新などを短く書けます。よく使う `rep`、`lwb`、`upb`、`chmin`、`chmax` の挙動を次の例で確認できます。
+
+## 使用例
+
+```cpp
+#include <algorithm>
+#include "Others/macros.hpp"
+
+std::vector<int> a{2, 4, 4, 7};
+int first = lwb(a, 4);  // 1。最初の 4 以上。
+int right = upb(a, 4);  // 3。最初の 4 より大きい値。
+int best = -1;
+rep(i, 0, right) {
+    chmax(best, a[i]);
+}
+// best == 4。
+```
 
 ## 型・定数・マクロ
 

@@ -5,7 +5,24 @@ documentation_of: //Geometry/ArgSort.hpp
 
 ## 概要
 
-原点から二点へのベクトルを、指定した基準方向から測った偏角で比較します。偏角の範囲は $[0,2\pi)$ です。
+原点から点を見たときの偏角順に並べます。`std::sort` の比較関数に `argcmp` を渡します。既定では $x$ 軸の正方向から反時計回りです。
+
+## 使用例
+
+```cpp
+#include <algorithm>
+#include <vector>
+#include "Geometry/ArgSort.hpp"
+
+using Point = std::pair<int, int>;
+std::vector<Point> points = { {0, -1}, {-1, 0}, {0, 1}, {1, 0} };
+std::sort(points.begin(), points.end(), argcmp<1, 0, false, int>);
+// {(1,0), (0,1), (-1,0), (0,-1)}
+```
+
+## 仕様
+
+非零ベクトルの偏角を $[0,2\pi)$ で比較します。
 
 ```cpp
 template <int dx = 1, int dy = 0, bool cw = false, typename T = long long>

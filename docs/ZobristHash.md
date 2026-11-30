@@ -5,7 +5,23 @@ documentation_of: //Others/ZobristHash.hpp
 
 ## 概要
 
-登録された各値に非負のランダムな `int` を割り当て、接頭辞に現れる集合または多重集合のハッシュを作ります。同値判定では、ハッシュ衝突により異なる集合が一致する場合があります。
+各値にランダムなハッシュを割り当て、接頭辞に現れる集合や多重集合を高速に比較します。重複を無視するなら `hash_pref_xor`、出現回数も区別するなら `hash_pref_sum` です。
+
+## 使用例
+
+```cpp
+#include "Others/ZobristHash.hpp"
+
+std::vector<int> a{1, 2, 1}, b{2, 1};
+ZobristHash<int> hash(a, b);  // 比較する両方の配列を登録。
+auto pa = hash.hash_pref_xor(a);
+auto pb = hash.hash_pref_xor(b);
+bool same_set = pa[3] == pb[2];  // true。どちらも集合 {1, 2}。
+auto sums = hash.hash_pref_sum(a);
+auto middle_hash = sums[2] - sums[1];  // 区間 [1,2) のハッシュ。
+```
+
+## 仕様
 
 ```cpp
 template <typename T>

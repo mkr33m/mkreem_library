@@ -5,9 +5,22 @@ documentation_of: //DataStructure/LazySegtree_arith.hpp
 
 ## 概要
 
-ACL の遅延セグメント木を使い、区間を等差数列で上書きして区間最大値・最小値・和を管理します。以下の宣言は名前空間 `arith` に属します。ACL をインクルードパスに含める必要があります。
+区間の値を等差数列で**上書き**し、その後の最大値・最小値・区間和を求めます。`apply` は区間の左端を基準にし、`apply_idx` は配列全体の添字を基準にします。
+
+## 使用例
+
+```cpp
+#include "DataStructure/LazySegtree_arith.hpp"
+
+arith::LazySegtree_arith<long long> seg(5);  // {0, 0, 0, 0, 0}
+seg.apply(1, 4, {2, 5});                    // {0, 5, 7, 9, 0}
+auto s = seg.prod(1, 4);                     // s.min == 5, s.max == 9, s.sum == 21
+seg.apply_idx(1, 4, {2, 5});                 // {0, 7, 9, 11, 0}
+```
 
 ## 型と作用
+
+型と関数は名前空間 `arith` に属します。ACL をインクルードパスに含めてください。
 
 ```cpp
 struct S { ll max, min, sum; int l, r; };

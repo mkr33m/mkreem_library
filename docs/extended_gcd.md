@@ -5,7 +5,19 @@ documentation_of: //Math/extended_gcd.hpp
 
 ## 概要
 
-拡張ユークリッドの互除法で、最大公約数とベズー係数を求めます。
+最大公約数と、$ax+by=gcd(a,b)$ を満たす係数を求めます。$a$ と法 $b$ が互いに素なら、係数 $x$ を法 $b$ で正規化して逆元にできます。
+
+## 使用例
+
+```cpp
+#include "Math/extended_gcd.hpp"
+
+long long x, y;
+long long g = extended_gcd(3, 11, x, y);  // 1
+long long inv = (x % 11 + 11) % 11;       // 4。3 * 4 ≡ 1 (mod 11)。
+```
+
+## 仕様
 
 ```cpp
 long long extended_gcd(long long a, long long b, long long &x, long long &y);
