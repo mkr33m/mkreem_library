@@ -49,7 +49,9 @@ jobs:
 
       - name: Generate the reference
         # Without GITHUB_TOKEN, this command generates files locally for the artifact.
-        run: env -u GITHUB_TOKEN oj-verify docs
+        run: |
+          env -u GITHUB_TOKEN oj-verify docs
+          printf '%s\n' "$GITHUB_SHA" > .verify-helper/markdown/source-revision.txt
 
       - name: Render HTML with Jekyll
         uses: actions/jekyll-build-pages@v1
@@ -83,7 +85,9 @@ jobs:
                   raise SystemExit(f"The generated reference omits the content of {doc}.")
 
           print(f"Checked {len(docs)} rendered reference pages.")
-          (site / "source-revision.txt").write_text(os.environ["GITHUB_SHA"] + "\n", encoding="ascii")
+          revision = (site / "source-revision.txt").read_text(encoding="ascii").strip()
+          if revision != os.environ["GITHUB_SHA"]:
+              raise SystemExit("The rendered source revision does not match this build.")
           PY
 
       - name: Upload the Pages artifact
