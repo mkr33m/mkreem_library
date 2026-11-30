@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <tuple>
 #include <vector>
 #include "./Graph.hpp"
 
@@ -39,22 +40,26 @@ public:
             return;
         }
         done_build = true;
-        auto dfs = [&](auto dfs, int v, int p, int d, T wd) -> void {
-            parent[v] = p;
-            depth[v] = d;
-            weighted_depth[v] = wd;
-            int cnt = 0;
+        std::vector<int> order{root};
+        order.reserve(N);
+        depth[root] = 0;
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            int v = order[i];
+            siz[v] = 1;
             for (const auto& e : (*this)[v]) {
-                if (e.to == p) {
+                if (e.to == parent[v]) {
                     continue;
                 }
-                dfs(dfs, e.to, v, d + 1, wd + e.cost);
-                cnt += siz[e.to];
+                parent[e.to] = v;
+                depth[e.to] = depth[v] + 1;
+                weighted_depth[e.to] = weighted_depth[v] + e.cost;
+                order.push_back(e.to);
             }
-            cnt++;
-            siz[v] = cnt;
-        };
-        dfs(dfs, root, -1, 0, T(0));
+        }
+        for (std::size_t i = order.size(); i > 1; --i) {
+            int v = order[i - 1];
+            siz[parent[v]] += siz[v];
+        }
     }
 
     // 木の直径 ===========================================

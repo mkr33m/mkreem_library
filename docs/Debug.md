@@ -8,7 +8,7 @@ documentation_of: //Others/Debug.hpp
 コンパイル時に `LOCAL` を定義したときだけ、デバッグ値を整形して出力します。
 
 ```cpp
-void Initialize_DebugOutput();
+inline void Initialize_DebugOutput();
 #define debug(...)
 ```
 
@@ -41,6 +41,6 @@ void debug_print(const std::vector<std::vector<T>>& vec);
 
 - 汎用版は `operator<<` を使います。可変引数版は各値をカンマ区切りで出力します。`pair` と `tuple` の版は中括弧で囲み、`print_tuple` は指定した添字の要素をカンマ区切りで出力します。
 - `map` と `set` は反復順で中括弧内に、`vector` は添字順で角括弧内に出力します。二次元ベクトルは各行を改行して出力します。
-- オーバーロードの定義順により、可変引数版から呼ぶ二個目以降の引数には後で定義されたコンテナ用オーバーロードが通常の名前探索で見つかりません。コンテナ一個ごとの `debug(vec)` の呼び出しや、対応する `operator<<` を使います。
+- 可変引数や対応するコンテナの入れ子でも、各値を対応する形式で出力します。
 
 出力時間は各要素のストリーム出力と書き込む文字数に依存します。可変引数とコンテナの入れ子は、その深さに応じた呼び出しを行います。

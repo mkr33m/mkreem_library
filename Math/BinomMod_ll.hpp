@@ -21,14 +21,23 @@ private:
         ll x, y;
         ll g = extended_gcd(a, m, x, y);
         assert(g == 1);
-        return (x % m + m) % m;
+        x %= m;
+        return x < 0 ? x + m : x;
+    }
+
+    ll mul_mod(ll a, ll b) const {
+        return (ll)((__int128)a * b % MOD);
     }
 
 public:
     BinomModLL(int MAX_N = 10000000, ll MOD = 998244353) : MAX_N(MAX_N), MOD(MOD) {
+        assert(MAX_N >= 0 && MOD > 1);
+        auto count = static_cast<std::size_t>(MAX_N) + 1;
+        factorial.resize(count);
+        factorial_inv.resize(count);
         factorial[0] = 1;
-        for (int i = 1; i <= MAX_N; i++) {
-            factorial[i] = factorial[i - 1] * i % MOD;
+        for (int i = 0; i < MAX_N; ++i) {
+            factorial[i + 1] = mul_mod(factorial[i], i + 1);
         }
         factorial_inv[MAX_N] = mod_inverse(factorial[MAX_N], MOD);
         for (int i = MAX_N - 1; i >= 0; i--) {
@@ -37,7 +46,7 @@ public:
             より、
             (i!)^(-1) == ((i+1)!)^(-1) * (i+1)
             */
-            factorial_inv[i] = factorial_inv[i + 1] * (i + 1) % MOD;
+            factorial_inv[i] = mul_mod(factorial_inv[i + 1], i + 1);
         }
     }
 
@@ -45,7 +54,8 @@ public:
         if (N < K || N < 0 || K < 0) {
             return 0;
         }
-        return factorial[N] * (factorial_inv[K] * factorial_inv[N - K] % MOD) % MOD;
+        assert(N <= MAX_N);
+        return mul_mod(factorial[N], mul_mod(factorial_inv[K], factorial_inv[N - K]));
     }
 };
 

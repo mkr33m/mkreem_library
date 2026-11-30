@@ -16,13 +16,18 @@ class RollingHash {
      * @param hase 部分文字列のハッシュ値  hash[i] で S[0, i) をハッシュ化したもの
      * @param S ハッシュ化する文字列
      * @param N ハッシュ化した文字列の長さ
-     * @param initialized // 基底 base を各インスタンスで共有するためのフラグ
      **/
-    inline static ull base = 0; // 初期化
+    static ull hash_base() {
+        static const ull base = [] {
+            std::mt19937_64 mt{std::random_device{}()};
+            return std::uniform_int_distribution<ull>(256, MOD - 2)(mt);
+        }();
+        return base;
+    }
+
     std::vector<ull> hash, rhash, power;
     std::string S;
     int N;
-    inline static bool initialized = false; // 初期化
 
 public:
     /**
@@ -59,13 +64,7 @@ public:
     }
 
     RollingHash(const std::string& S) : S(S), N((int)S.size()) {
-        if (!initialized) {
-            std::mt19937_64 mt{ std::random_device{}() };
-            std::uniform_int_distribution<long long> ran(0, std::numeric_limits<long long>::max());
-            base = ran(mt) % MOD; // 基底を（ランダムに）設定。MOD 未満で取ってくる。
-            initialized = true;
-        }
-
+        const ull base = hash_base();
         std::string revS = S;
         std::reverse(revS.begin(), revS.end());
         hash.assign(N + 1, 0);
@@ -76,11 +75,11 @@ public:
             power[i + 1] = mul(power[i], base); // 基数の累乗を計算
             // hash(S[0, N+1)) = hash(S[0, N)) * base + S[N]
             // hash(S[l, r)) = hash(S[0, r)) - hash(S[0, l)) * base^{r-l}
-            hash[i + 1] = mul(hash[i], base) + S[i];
+            hash[i + 1] = mul(hash[i], base) + static_cast<unsigned char>(S[i]);
             if (hash[i + 1] >= MOD) {
                 hash[i + 1] -= MOD;
             }
-            rhash[i + 1] = mul(rhash[i], base) + revS[i];
+            rhash[i + 1] = mul(rhash[i], base) + static_cast<unsigned char>(revS[i]);
             if (rhash[i + 1] >= MOD) {
                 rhash[i + 1] -= MOD;
             }
@@ -125,6 +124,7 @@ public:
      * @brief 既存の文字列に新しい文字列を結合し、ハッシュテーブルを再構成（M 延長して、idx の N 以降を構築する）。
      */ 
     void rebuild(const std::string& T) {
+        const ull base = hash_base();
         int prevN = N;
         int M = (int)T.size();
         S += T; // S の更新
@@ -135,7 +135,7 @@ public:
 
         for (int i = prevN; i < N; i++) {
             power[i + 1] = mul(power[i], base);
-            hash[i + 1] = mul(hash[i], base) + T[i - prevN];
+            hash[i + 1] = mul(hash[i], base) + static_cast<unsigned char>(T[i - prevN]);
             if (hash[i + 1] >= MOD) {
                 hash[i + 1] -= MOD;
             }
@@ -143,7 +143,7 @@ public:
         std::string revS = S;
         std::reverse(revS.begin(), revS.end());
         for (int i = 0; i < N; i++) {
-            rhash[i + 1] = mul(rhash[i], base) + revS[i];
+            rhash[i + 1] = mul(rhash[i], base) + static_cast<unsigned char>(revS[i]);
             if (rhash[i + 1] >= MOD) {
                 rhash[i + 1] -= MOD;
             }
@@ -155,9 +155,9 @@ public:
      */
     int LCP(const RollingHash& T, int l1, int r1, int l2, int r2) const {
         int len = std::min(r1 - l1, r2 - l2); // 共通部分の長さ
-        int ok = -1, ng = len + 1;
+        int ok = 0, ng = len + 1;
         while (ng - ok > 1) {
-            int mid = (ok + ng) >> 1;
+            int mid = ok + (ng - ok) / 2;
             if (get(l1, l1 + mid) == T.get(l2, l2 + mid)) {
                 ok = mid;
             } else {

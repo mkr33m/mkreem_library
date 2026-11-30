@@ -5,7 +5,7 @@ documentation_of: //Others/Ops.hpp
 
 ## 概要
 
-`Matrix<Ops>` に渡す演算と単位元を定義します。現在のインクルード順に依存するため、使うときは `Math/Matrix.hpp` を先にインクルードしてください。`Others/Ops.hpp` を先に読むと、行列側から未宣言の `AddMulOps` が参照されます。
+`Matrix<Ops>` に渡す演算と単位元を定義します。各演算は単体でも利用できます。
 
 ## API
 
@@ -47,4 +47,4 @@ struct MaxPlusOps {
 
 ## 注意点
 
-数学的な min-plus と max-plus の加法単位元はそれぞれ $+\infty$ と $-\infty$ で、乗法の吸収元でもあります。実装の有限番兵に対する `mul` は普通の加算です。例えば min-plus では負値を足すと到達不能の番兵より小さくなり、max-plus では正値を足すと到達不能の番兵より大きくなります。演算結果が `long long` に収まることに加え、番兵を含める計算で抽象的な半環の法則が成立するとは仮定できません。
+min-plus では `LLINF` が $+\infty$、max-plus では `-LLINF` が $-\infty$ を表します。どちらも `mul` の一方が番兵なら番兵を返します。有限値と有限値同士の和は min-plus なら `LLINF` 未満、max-plus なら `-LLINF` より大きく、`long long` に収まる必要があります。

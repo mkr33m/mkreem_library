@@ -12,7 +12,7 @@ verify
 
 class UnionFind {
 private:
-    int N_;
+    int N_ = 0;
     std::vector<int> parent_;
     std::vector<int> size_;
 
@@ -23,16 +23,16 @@ public:
     }
 
     int root(int v) {
-        static std::vector<int> tmp;
-        while (parent_[v] != v) { // 根まで辿っていく
-            tmp.push_back(v);
-            v = parent_[v];
+        int r = v;
+        while (parent_[r] != r) {
+            r = parent_[r];
         }
-        while (!tmp.empty()) { // 経路圧縮
-            parent_[tmp.back()] = v;
-            tmp.pop_back();
+        while (v != r) {
+            int p = parent_[v];
+            parent_[v] = r;
+            v = p;
         }
-        return v;
+        return r;
     }
 
     bool same(int u, int v) {

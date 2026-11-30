@@ -1,64 +1,35 @@
 #ifndef ArgSort_HPP
 #define ArgSort_HPP
 
-#include <array>
-#include <cassert>
-#include <cmath>
-#include <tuple>
-
-#include "Others/macros.hpp"
+#include <utility>
 
 template <int dx = 1, int dy = 0, bool cw = false, typename T = long long>
 bool argcmp(const std::pair<T, T> a, const std::pair<T, T> b) {
-    static_assert((dx == 0 or dy == 0) and (std::abs(dx) + std::abs(dy) == 1),
-            "basis must be one of (1,0),(0,1),(-1,0),(0,-1)");
-    
-    std::array<int, 4> mp{};
-    if (dx == 1 and dy == 0) {
-        if (cw) {
-            mp = {3, 2, 1, 0};
-        } else {
-            mp = {0, 1, 2, 3};
-        }
-    } else if (dx == 0 and dy == 1) {
-        if (cw) {
-            mp = {0, 3, 2, 1};
-        } else {
-            mp = {3, 0, 1, 2};
-        }
-    } else if (dx == -1 and dy == 0) {
-        if (cw) {
-            mp = {1, 0, 3, 2};
-        } else {
-            mp = {2, 3, 0, 1};
-        }
-    } else if (dx == 0 and dy == -1) {
-        if (cw) {
-            mp = {2, 1, 0, 3};
-        } else {
-            mp = {1, 2, 3, 0};
-        }
-    }
+    static_assert(
+        (dx == 0 && (dy == -1 || dy == 1)) ||
+        (dy == 0 && (dx == -1 || dx == 1)),
+        "basis must be one of (1,0),(0,1),(-1,0),(0,-1)"
+    );
 
-    auto shogen = [&](const T& x, const T& y) {
-        bool xp = (x >= 0), yp = (y >= 0);
-        if ( xp and  yp) return mp[0];
-        if (!xp and  yp) return mp[1];
-        if (!xp and !yp) return mp[2];
-        return mp[3]; // (xp and !yp)
+    const __int128 x1 = a.first, y1 = a.second, x2 = b.first, y2 = b.second;
+    const bool zero_a = x1 == 0 && y1 == 0;
+    const bool zero_b = x2 == 0 && y2 == 0;
+    if (zero_a || zero_b) {
+        return zero_a && !zero_b;
+    }
+    auto second_half = [](__int128 x, __int128 y) {
+        __int128 along = dx * x + dy * y;
+        __int128 across = dx * y - dy * x;
+        return (cw ? across > 0 : across < 0) || (across == 0 && along < 0);
     };
-
-    const T x1 = a.first, y1 = a.second, x2 = b.first, y2 = b.second;
-    const int s1 = shogen(x1, y1), s2 = shogen(x2, y2);
-    if (s1 != s2) {
-        return s1 < s2;
+    const bool half_a = second_half(x1, y1);
+    const bool half_b = second_half(x2, y2);
+    if (half_a != half_b) {
+        return !half_a;
     }
 
-    __int128 c = cross(x1, y1, x2, y2);
-    if (cw) {
-        return c < 0;
-    }
-    return c > 0;
+    const __int128 cross = x1 * y2 - y1 * x2;
+    return cw ? cross < 0 : cross > 0;
 }
 
 #endif // ArgSort_HPP

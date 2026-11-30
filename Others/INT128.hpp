@@ -1,72 +1,66 @@
 #ifndef INT128_HPP
 #define INT128_HPP
 
+#include <cstdint>
 #include <iostream>
-#include <vector>
+#include <stdexcept>
 #include <string>
-#include <algorithm>
 
-/**
- * @remark __int128_t 型整数について
- * 標準入力からの受け取り・標準出力への出力は、他の整数型と同様に行う
- * プログラムに __int128_t 型整数を埋め込むときは、文字列とする必要がある。演算をするなら、parse関数で __int128_t 型に変換したものを __int128_t 型変数に格納する。
- */
-/**
- * @brief 入力演算子を、__int128_t 型用にオーバーロード
- */
-std::istream& operator>>(std::istream& is, __int128_t& value) {
+inline __int128_t parse(const std::string& s) {
+    const bool negative = !s.empty() && s.front() == '-';
+    std::size_t i = !s.empty() && (s.front() == '-' || s.front() == '+') ? 1 : 0;
+    if (i == s.size()) {
+        throw std::invalid_argument("expected a decimal integer");
+    }
+    const __uint128_t max_negative_magnitude = __uint128_t{1} << 127;
+    const __uint128_t limit = negative ? max_negative_magnitude : max_negative_magnitude - 1;
+    __uint128_t magnitude = 0;
+    for (; i < s.size(); ++i) {
+        if (s[i] < '0' || s[i] > '9') {
+            throw std::invalid_argument("expected a decimal integer");
+        }
+        unsigned digit = s[i] - '0';
+        if (magnitude > (limit - digit) / 10) {
+            throw std::out_of_range("decimal integer is outside the signed 128-bit range");
+        }
+        magnitude = magnitude * 10 + digit;
+    }
+    if (negative && magnitude != 0) {
+        return -static_cast<__int128_t>(magnitude - 1) - 1;
+    }
+    return static_cast<__int128_t>(magnitude);
+}
+
+inline std::istream& operator>>(std::istream& is, __int128_t& value) {
     std::string s;
-    is >> s;
-    value = 0;
-    int start = 0;
-    bool is_negative = false;
-
-    if (s[0] == '-') {
-        is_negative = true;
-        start = 1;
+    if (is >> s) {
+        try {
+            value = parse(s);
+        } catch (const std::logic_error&) {
+            is.setstate(std::ios::failbit);
+        }
     }
-
-    for (size_t i = start; i < s.size(); ++i) {
-        value = 10 * value + (s[i] - '0');
-    }
-
-    if (is_negative) {
-        value = -value;
-    }
-
     return is;
 }
-/**
- * @brief 出力演算子を、__int128_t型用にオーバーロード
- */
-std::ostream& operator<<(std::ostream& os, __int128_t value) {
-    if (value == 0) return os << 0;
 
-    static char buffer[128];
-    if (value < 0) {
-        os << '-';
-        value = -value;
+inline std::ostream& operator<<(std::ostream& os, __int128_t value) {
+    __uint128_t magnitude = static_cast<__uint128_t>(value);
+    const bool negative = value < 0;
+    if (negative) {
+        magnitude = 0 - magnitude;
     }
 
-    int itr = 0;
-    while (value > 0) {
-        buffer[itr++] = value % 10 + '0';
-        value /= 10;
+    char buffer[41];
+    char* out = buffer + sizeof(buffer);
+    *--out = '\0';
+    do {
+        *--out = static_cast<char>('0' + magnitude % 10);
+        magnitude /= 10;
+    } while (magnitude != 0);
+    if (negative) {
+        *--out = '-';
     }
-    std::reverse(buffer, buffer + itr);
-    buffer[itr] = 0;
-
-    return os << buffer;
-}
-/**
- * @brief string型の10進非負整数を、__128_t型に変換する
- */
-__int128_t parse(const std::string& s) {
-    __int128_t res = 0;
-    for (size_t i = 0; i < s.length(); i++) {
-        res = 10 * res + (s[i] - '0');
-    }
-    return res;
+    return os << out;
 }
 
 #endif // INT128_HPP

@@ -11,7 +11,16 @@ template<typename T> // 各要素の型
 class Grid {
 private:
     std::vector<std::vector<T>> grid;
-    int offset_i_, offset_j_;
+    std::size_t width_ = 0;
+    int offset_i_ = 0, offset_j_ = 0;
+
+    static int normalize(long long delta, int size) {
+        if (size == 0) {
+            return 0;
+        }
+        int result = (int)(delta % size);
+        return result < 0 ? result + size : result;
+    }
 
     static void pad_strings(std::vector<std::string>& grid_arg) {
         size_t maxlen = 0;
@@ -25,11 +34,17 @@ private:
 
 public:
     Grid() {}
-    Grid(const std::vector<std::vector<T>>& grid_arg) : grid(grid_arg), offset_i_(0), offset_j_(0) {}
-    Grid(std::vector<std::string> grid_arg) : offset_i_(0), offset_j_(0) {
+    Grid(const std::vector<std::vector<T>>& grid_arg)
+        : grid(grid_arg), width_(grid.empty() ? 0 : grid[0].size()) {
+        for (const auto& row : grid) {
+            assert(row.size() == width_);
+        }
+    }
+    Grid(std::vector<std::string> grid_arg) {
         pad_strings(grid_arg);
-        int H = grid_arg.size();
-        int W = grid_arg[0].size();
+        int H = (int)grid_arg.size();
+        width_ = grid_arg.empty() ? 0 : grid_arg[0].size();
+        int W = (int)width_;
         grid.assign(H, std::vector<T>(W));
         for (int i = 0; i < H; ++i) {
             for (int j = 0; j < W; ++j) {
@@ -55,7 +70,7 @@ public:
     }
 
     size_t get_W() const {
-        return grid[0].size();
+        return width_;
     }
 
     const std::vector<std::vector<T>>& get_data() const {
@@ -88,6 +103,10 @@ public:
             }
         }
         grid.swap(new_grid);
+        width_ = H;
+        int old_i = offset_i_;
+        offset_i_ = normalize(-offset_j_, W);
+        offset_j_ = old_i;
     }
 
     // 180度回転
@@ -101,6 +120,8 @@ public:
             }
         }
         grid.swap(new_grid);
+        offset_i_ = normalize(-offset_i_, H);
+        offset_j_ = normalize(-offset_j_, W);
     }
 
     // 時計回りに90度回転
@@ -114,6 +135,10 @@ public:
             }
         }
         grid.swap(new_grid);
+        width_ = H;
+        int old_i = offset_i_;
+        offset_i_ = offset_j_;
+        offset_j_ = normalize(-old_i, H);
     }
 
     // 転置
@@ -127,6 +152,8 @@ public:
             }
         }
         grid.swap(new_grid);
+        width_ = H;
+        std::swap(offset_i_, offset_j_);
     }
 
     // 左右反転
@@ -140,6 +167,7 @@ public:
             }
         }
         grid.swap(new_grid);
+        offset_j_ = normalize(-offset_j_, W);
     }
 
     // 上下反転
@@ -153,25 +181,23 @@ public:
             }
         }
         grid.swap(new_grid);
+        offset_i_ = normalize(-offset_i_, H);
     }
 
     // 平行移動
     void parallel_shift(int di, int dj) {
         int H = (int)get_H();
         int W = (int)get_W();
-        offset_i_ = (offset_i_ + di % H + H) % H;
-        offset_j_ = (offset_j_ + dj % W + W) % W;
+        if (H == 0 || W == 0) {
+            return;
+        }
+        offset_i_ = normalize((long long)offset_i_ + di, H);
+        offset_j_ = normalize((long long)offset_j_ + dj, W);
         std::vector<std::vector<T>> new_grid(H, std::vector<T>(W));
         for (int i = 0; i < H; i++) {
             for (int j = 0; j < W; j++) {
-                int ni = (i + di) % H;
-                int nj = (j + dj) % W;
-                if (ni < 0) {
-                    ni += H;
-                }
-                if (nj < 0) {
-                    nj += W;
-                }
+                int ni = normalize((long long)i + di, H);
+                int nj = normalize((long long)j + dj, W);
                 new_grid[ni][nj] = grid[i][j];
             }
         }

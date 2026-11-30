@@ -10,6 +10,7 @@ verify
 #include <set>
 #include <limits>
 #include <iostream>
+#include <iterator>
 
 #include "../Others/macros.hpp"
 
@@ -121,9 +122,7 @@ public:
             if (itv->first < l) { // l 側での itv のはみだし部分が存在する
                 intervals.emplace(itv->first, l);
             }
-            if (r < itv->second) { // r 側での itv のはみだし部分が存在する
-                intervals.emplace(r, itv->second);
-            }
+            intervals.emplace(r, itv->second);
             intervals.erase(itv);
             sum_width -= r - l;
             return r - l;
@@ -143,11 +142,9 @@ public:
             sum_erased_width += itv->second - itv->first;
             itv = intervals.erase(itv);
         }
-        if (itv->first <= r && r < itv->second) { // [l, r) が、l 側で itv と共通部分を持つ場合
+        if (itv->first < r && r < itv->second) {
             sum_erased_width += r - itv->first;
-            if (r < itv->second) { // r 側での itv のはみだし部分が存在する
-                intervals.emplace(r, itv->second);
-            }
+            intervals.emplace(r, itv->second);
             intervals.erase(itv);
         }
         sum_width -= sum_erased_width;
@@ -201,7 +198,7 @@ public:
 
     void output() const {
         for (const auto& interval : intervals) {
-            if (interval.first == -INF || interval.second == INF) {
+            if (interval.first == -TINF || interval.first == TINF) {
                 continue;
             }
             std::cout << "[" << interval.first << ", " << interval.second << ")" << '\n';

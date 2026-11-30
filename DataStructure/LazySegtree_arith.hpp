@@ -23,17 +23,17 @@ struct F {
     ll a, b;
 };
 S mapping(F f, S s) {
-    if (f.a == LLINF) {
+    if (f.a == LLINF || s.l >= s.r) {
         return s;
     }
-    ll m = f.a * s.l + f.b;
-    ll M = f.a * (s.r - 1) + f.b;
+    __int128 m = (__int128)f.a * s.l + f.b;
+    __int128 M = (__int128)f.a * (s.r - 1) + f.b;
     if (f.a < 0) {
         std::swap(M, m);
     }
     return S{
-        M, m,
-        (f.a * (s.l + s.r - 1) + f.b * 2) * (s.r - s.l) / 2,
+        (ll)M, (ll)m,
+        (ll)((m + M) * (s.r - s.l) / 2),
         s.l, s.r
         };
 }
@@ -71,16 +71,19 @@ struct LazySegtree_arith : lazy {
     }
 
     /**
-     * @brief b, a+b, ..., (r-l)a + b で更新
+     * @brief b, a+b, ..., (r-l-1)a + b で更新
      */
     void apply(int l, int r, F f) {
-        lazy::apply(l, r, F{f.a, f.b - f.a * get(l).l});
+        if (l != r && f.a != LLINF) {
+            f.b = (ll)((__int128)f.b - (__int128)f.a * l);
+        }
+        lazy::apply(l, r, f);
     }
     /**
      * @brief la + b, (l+1)a + b, ..., (r-1)a + b で更新
      */
     void apply_idx(int l, int r, F f) {
-        lazy::apply(l, r, F{f.a, f.b - f.a * get(l).l});
+        lazy::apply(l, r, f);
     }
 };
 

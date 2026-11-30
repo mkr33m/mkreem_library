@@ -12,9 +12,9 @@ template <typename T>
 bool next_pairing(std::vector<T>& vec);
 ```
 
-`vec` は上記の条件を満たす置換で、全列挙時の初期値は $0,\ldots,2M-1$ の昇順です。`T` にはこれらの非負整数を表現できる整数型を用います。ビットの生成に `1 << vec[i]` を使うため、$2M\le\texttt{std::numeric_limits<int>::digits}$ とします。通常の 32 ビット `int` では $M\le15$ です。
+`vec` は上記の条件を満たす置換で、全列挙時の初期値は $0,\ldots,2M-1$ の昇順です。`T` にはこれらの非負整数を表現できる整数型を用い、$2M$ は `int` に収めます。
 
-次があれば `vec` を更新して `true`、最後なら変更せずに `false` を返します。空列では `false` です。時間 $O(M+1)$、追加空間 $O(1)$ です。
+次があれば `vec` を更新して `true`、最後なら変更せずに `false` を返します。空列では `false` です。時間・追加空間は $O(M+1)$ です。
 
 ## Verify
 

@@ -2,17 +2,19 @@
 #define kth_root_integer_HPP
 
 #include <stdint.h>
+#include <cassert>
 
 /**
  * @brief floor(a^{1/k}) を返す
  * @remark a<2^64, K<=64
  */
 uint64_t kth_root_integer(uint64_t a, int k) {
+    assert(k >= 1);
     if (k == 1) {
         return a;
     }
     if (k >= 64) { // K>=64 なら、x^k<=a を満たす x は 1 しかない
-        return 1;
+        return a != 0;
     }
     // x^k <= a
     // x^{k+1} > a

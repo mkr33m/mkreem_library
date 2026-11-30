@@ -11,7 +11,7 @@ template<typename T>
 std::vector<std::pair<T, int>> prime_factorize_vector(T N) {
     std::vector<std::pair<T, int>> res;
 
-    for (T i = 2; i * i <= N; i++) {
+    for (T i = 2; i <= N / i; i++) {
         if(N % i != 0) {
             continue;
         }

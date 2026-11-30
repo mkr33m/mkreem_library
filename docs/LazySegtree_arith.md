@@ -44,10 +44,10 @@ struct LazySegtree_arith : lazy {
 
 ## 区間更新
 
-- `apply` は各 $i\in[l,r)$ に $a(i-l)+b$ を代入します。$0\le l\le r\le N$ かつ $l<N$ が必要です。空区間でも内部で `get(l)` を呼びます。
-- `apply_idx` は現行実装では `apply` と同じ相対添字の更新です。制約も `apply` と同じです。絶対添字 $i$ に対する $ai+b$ を指定する場合は、基底型 `lazy` の区間 `apply` を呼びます。
+- `apply` は各 $i\in[l,r)$ に $a(i-l)+b$ を代入します。$0\le l\le r\le N$ とし、空区間は変更しません。
+- `apply_idx` は各 $i\in[l,r)$ に $ai+b$ を代入します。$0\le l\le r\le N$ とし、空区間は変更しません。
 
-いずれも $O(\log(N+1))$ 時間です。端点を番兵と区別できるよう $0\le N<\texttt{INF}$ とし、内部の `int` および `ll` の計算が途中式を含めて各型の範囲に収まる必要があります。集計する値は $[-\texttt{LLINF},\texttt{LLINF}]$ に収めます。空区間の番兵に対して恒等作用以外の `mapping` を直接呼ぶと、正しい空区間の集計になりません。
+いずれも $O(\log(N+1))$ 時間です。端点を番兵と区別できるよう $0\le N<\texttt{INF}$ とします。値は $[-\texttt{LLINF},\texttt{LLINF}]$ に収め、区間和と `apply` の内部で求める $b-al$ は `ll` に収めます。`mapping` は空区間の集計をそのまま返します。
 
 ## ACL から継承する操作
 

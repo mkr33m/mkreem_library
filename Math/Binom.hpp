@@ -1,13 +1,14 @@
 #ifndef Binom_HPP
 #define Binom_HPP
 
+#include <cassert>
 #include <vector>
 
 #include "../Others/macros.hpp"
 
 struct Binom {
 private:
-    int N;
+    int N = -1;
     std::vector<std::vector<ll>> C;
 
 public:
@@ -28,6 +29,7 @@ public:
         if (i < j || i < 0 || j < 0) {
             return 0LL;
         }
+        assert(i <= N);
         return C[i][j];
     }
 };

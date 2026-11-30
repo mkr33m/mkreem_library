@@ -39,14 +39,14 @@ struct Mo {
             while (cur_l > q.l) {
                 cur_l--; add(cur_l);
             }
+            while (cur_r < q.r) {
+                add(cur_r); cur_r++;
+            }
             while (cur_l < q.l) {
                 del(cur_l); cur_l++;
             }
             while (cur_r > q.r) {
                 cur_r--; del(cur_r);
-            }
-            while (cur_r < q.r) {
-                add(cur_r); cur_r++;
             }
 
             output(q.id);

@@ -7,26 +7,30 @@
 namespace math {
 
     ll pow(ll N, ll e) {
+        assert(e >= 0);
         ll res = 1;
         while (e) {
             if (e & 1) {
                 res *= N;
             }
-            N *= N;
             e >>= 1;
+            if (e != 0) {
+                N *= N;
+            }
         }
         return res;
     }
 
     template <typename T>
     T floor (const T& x, const T& m) {
-        T r = (x % m + m) % m;
-        return (x - r) / m;
+        assert(m > 0);
+        return x / m - (x % m < 0);
     }
 
     template <typename T>
     T ceil (const T& x, const T& m) {
-        return floor(x + m - 1, m);
+        assert(m > 0);
+        return x / m + (x % m > 0);
     }
 
     /**
@@ -35,14 +39,15 @@ namespace math {
     template <typename T>
     T sqrt_floor(T N) {
         assert(N >= 0);
-        ll R = sqrt(N);
-        // R*R>N なら大きすぎるので減らす
-        while (R * R > N) {
-            R--;
+        if (N < 2) {
+            return N;
         }
-        // 二乗して N を超えないギリギリまで増やす
-        while ((R + 1) * (R + 1) <= N) {
-            R++;
+        T R = static_cast<T>(std::sqrt(static_cast<long double>(N)));
+        while (R > N / R) {
+            --R;
+        }
+        while (R + 1 <= N / (R + 1)) {
+            ++R;
         }
         return R;
     }
@@ -52,7 +57,7 @@ namespace math {
      */
     template <typename T>
     T sqrt_ceil(T N) {
-        ll R = sqrt_floor(N);
+        T R = sqrt_floor(N);
         if (R * R == N) {
             return R;
         }

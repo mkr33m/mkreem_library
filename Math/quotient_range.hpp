@@ -17,6 +17,9 @@ std::vector<std::tuple<T, T, T>> quotient_range(T N) {
     while (L <= N) {
         T p = N / L, R = N / p;
         res.emplace_back(p, L, R);
+        if (R == N) {
+            break;
+        }
         L = R + 1;
     }
     return res;
