@@ -17,7 +17,7 @@ uf.merge(0, 3);
 uf.merge(3, 4);
 bool connected = uf.same(0, 4);   // true
 int count = uf.size(3);           // 3
-auto groups = uf.groups();       // {{0, 3, 4}, {1}, {2}}
+auto groups = uf.groups();       // 成分は {0, 3, 4}、{1}、{2}。
 ```
 
 ## コンストラクタと操作

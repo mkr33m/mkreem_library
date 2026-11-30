@@ -12,7 +12,7 @@ documentation_of: //Math/prime_factorize_vector.hpp
 ```cpp
 #include "Math/prime_factorize_vector.hpp"
 
-auto p = prime_factorize_vector(60LL);  // {{2,2}, {3,1}, {5,1}}
+auto p = prime_factorize_vector(60LL);  // (2,2), (3,1), (5,1) の順。
 auto [prime, exponent] = p.front();    // 2, 2
 ```
 

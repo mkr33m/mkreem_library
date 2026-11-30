@@ -12,7 +12,7 @@ documentation_of: //Math/prime_factorize_map.hpp
 ```cpp
 #include "Math/prime_factorize_map.hpp"
 
-auto p = prime_factorize_map(60LL);  // {{2,2}, {3,1}, {5,1}}
+auto p = prime_factorize_map(60LL);  // 2 → 2、3 → 1、5 → 1。
 int twos = p.at(2);                 // 2。60 = 2^2 * 3^1 * 5^1。
 ```
 

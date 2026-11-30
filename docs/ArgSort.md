@@ -15,7 +15,7 @@ documentation_of: //Geometry/ArgSort.hpp
 #include "Geometry/ArgSort.hpp"
 
 using Point = std::pair<int, int>;
-std::vector<Point> points{{0, -1}, {-1, 0}, {0, 1}, {1, 0}};
+std::vector<Point> points = { {0, -1}, {-1, 0}, {0, 1}, {1, 0} };
 std::sort(points.begin(), points.end(), argcmp<1, 0, false, int>);
 // {(1,0), (0,1), (-1,0), (0,-1)}
 ```
