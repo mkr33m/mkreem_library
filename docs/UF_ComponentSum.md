@@ -5,45 +5,27 @@ documentation_of: //DataStructure/UF_ComponentSum.hpp
 
 ## 概要
 
-連結成分に情報（sum）を持たせた上で、merge を行う。merge 後の連結成分の sum は、merge 前の 2 連結成分の sum を基に計算を行う。
+Union-Find で異なる連結成分を結合するとき、残る代表元と消える代表元をコールバックへ渡します。連結成分ごとの値は呼び出し側で管理します。
 
-## テンプレート引数
-```cpp
-template <typename T, merge_function<T> f>
-```
-連結成分に持たせる sum の型と、merge のときの sum の計算を行う関数を渡す。**T は可換でないといけない**。
-また、**ラムダ関数をテンプレート引数として使用することはできない**ため、外部引数を渡すこと。
-
-## コンストラクタ
+## テンプレート引数とコンストラクタ
 
 ```cpp
-    UF_ComponentSum() = default;
-    UF_ComponentSum(const std::vector<T>& init) : 
-        UnionFind((int)init.size()), sum_(init) {}
+template <typename Op>
+class UF_ComponentSum : public UnionFind;
 ```
-各連結成分の sum の情報は、vector として保持しておくが、その初期値を引数として渡す。
-
-## `merge_function`
 
 ```cpp
-template <typename T>
-using merge_function = void(*)(T& component_sum1, T component_sum2);
+UF_ComponentSum(int N, const Op& op);
 ```
 
-2 つの引数両方に、merge の計算のときのオペランド（つまり、被 merge 連結成分の sum）を渡す。第一引数の方の sum を、merge 後の連結成分の sum として再利用することに注意。
+$N\ge0$ 個の単独頂点を構築し、`op` をコピーします。`op(remaining, removed)` は成分を本当に結合した場合に一度だけ呼ばれます。成分の値を結合順によらず集約する場合は、コールバック側の演算に結合性と可換性を持たせます。構築時間・空間は $O(N+1)$ です。
 
-## 機能
-
-### merge
+## 操作
 
 ```cpp
-bool merge (const int& u, const int& v)
+bool merge(int u, int v);
 ```
-`u` の属する連結成分と `v` の属する連結成分を merge する。このとき、merge 後に生成される連結成分の sum も同時に計算する。
 
-### sum
-```cpp
-T sum (const int& v) const 
-```
-`v` が属する連結成分の sum を返す。
+$0\le u,v<N$。異なる成分を結合して `true` を返します。同じ成分ならコールバックを呼ばず `false` を返します。時間はコールバックを除き償却 $O(\alpha(N))$ です。
 
+基底クラスの `root`, `same`, `size`, `groups` も利用できます。基底型 `UnionFind` を通じて `merge` を呼ぶとコールバックは実行されません。
