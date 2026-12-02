@@ -13,12 +13,13 @@ verify
 class UnionFind {
 private:
     int N_ = 0;
+    int component_count_ = 0;
     std::vector<int> parent_;
     std::vector<int> size_;
 
 public:
     UnionFind() = default;
-    UnionFind(int N) : N_(N), parent_(N), size_(N, 1) {
+    UnionFind(int N) : N_(N), component_count_(N), parent_(N), size_(N, 1) {
         std::iota(parent_.begin(), parent_.end(), 0);
     }
 
@@ -51,11 +52,16 @@ public:
         }
         size_[root_u] += size_[root_v];
         parent_[root_v] = root_u;
+        --component_count_;
         return root_u;
     }
 
     int size(int v) {
         return size_[root(v)];
+    }
+
+    int component_count() const {
+        return component_count_;
     }
 
     std::vector<std::vector<int>> groups() {
