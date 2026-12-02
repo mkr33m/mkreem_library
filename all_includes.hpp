@@ -18,6 +18,7 @@
 #include "DataStructure/UnionFind.hpp"
 #include "Geometry/ArgSort.hpp"
 #include "Geometry/geometry.hpp"
+#include "Geometry/geometry_integer.hpp"
 #include "Graph/EulerTour_Group.hpp"
 #include "Graph/EulerTour_Monoid.hpp"
 #include "Graph/Graph.hpp"

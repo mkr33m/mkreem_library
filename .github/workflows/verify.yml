@@ -18,7 +18,7 @@ jobs:
   build:
     name: Build reference
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       CPLUS_INCLUDE_PATH: ${{ github.workspace }}/ac-library
     outputs:
@@ -44,13 +44,19 @@ jobs:
         # verification-helper 5.6 imports pkg_resources, removed in setuptools 81.
         run: python -m pip install 'online-judge-verify-helper==5.6.0' 'setuptools>=80,<81'
 
+      - name: Run geometry regressions
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+            tests/geometry.cpp tests/geometry_other_tu.cpp -o "$RUNNER_TEMP/geometry"
+          "$RUNNER_TEMP/geometry"
+
       - name: Verify the library
         id: verify
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 20
         env:
           YUKICODER_TOKEN: ${{ secrets.YUKICODER_TOKEN }}
-        run: env -u GITHUB_TOKEN oj-verify run --timeout 180
+        run: env -u GITHUB_TOKEN oj-verify run
 
       - name: Generate the reference
         # Without GITHUB_TOKEN, this command generates files locally for the artifact.

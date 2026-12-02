@@ -10,7 +10,7 @@ header_files = []
 for filepath in header_dir.rglob('*.hpp'):
     if filepath.name == 'all_includes.hpp':
         continue
-    if 'ac-library' in filepath.parts:
+    if any(part in filepath.parts for part in ('ac-library', 'detail', 'tests')):
         continue
     include_path = f'{filepath.relative_to(header_dir).as_posix()}'
     header_files.append(include_path)

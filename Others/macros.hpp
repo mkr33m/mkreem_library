@@ -129,7 +129,7 @@ bool chmin(T1 &a, const T2& b){
  * @remark 弧度法で、[0, 2π) の範囲で返す
  * @remark cw=true なら時計回り
  */
-ld calc_arg(ld x, ld y, ld dx = 1, ld dy = 0, bool cw = false) {
+inline ld calc_arg(ld x, ld y, ld dx = 1, ld dy = 0, bool cw = false) {
     assert(x != 0 or y != 0);
     assert(dx != 0 or dy != 0);
     
@@ -141,20 +141,20 @@ ld calc_arg(ld x, ld y, ld dx = 1, ld dy = 0, bool cw = false) {
     }
     return theta;
 }
-__int128 cross(__int128 x1, __int128 y1, __int128 x2, __int128 y2) { return x1 * y2 - y1 * x2; };
-bool is_clockwise(__int128 x1, __int128 y1, __int128 x2, __int128 y2) { return cross(x1, y1, x2, y2) < 0; }
-bool is_counter_clockwise(__int128 x1, __int128 y1, __int128 x2, __int128 y2) { return cross(x1, y1, x2, y2) > 0; }
-bool is_collinear(__int128 x1, __int128 y1, __int128 x2, __int128 y2) { return cross(x1, y1, x2, y2) == 0; }
+inline __int128 cross(__int128 x1, __int128 y1, __int128 x2, __int128 y2) { return x1 * y2 - y1 * x2; }
+inline bool is_clockwise(__int128 x1, __int128 y1, __int128 x2, __int128 y2) { return cross(x1, y1, x2, y2) < 0; }
+inline bool is_counter_clockwise(__int128 x1, __int128 y1, __int128 x2, __int128 y2) { return cross(x1, y1, x2, y2) > 0; }
+inline bool is_collinear(__int128 x1, __int128 y1, __int128 x2, __int128 y2) { return cross(x1, y1, x2, y2) == 0; }
 /**
  * @brief 弧度法 -> 度数法
  */
-ld rad_to_deg(ld rad) {
+inline ld rad_to_deg(ld rad) {
     return rad * 180.0L / PI;
 }
 /**
  * @brief 度数法 -> 弧度法
  */
-ld deg_to_rad(ld deg) {
+inline ld deg_to_rad(ld deg) {
     return deg * PI / 180.0L;
 }
 
@@ -163,7 +163,7 @@ const int dj4[4] = {1, 0, -1, 0};
 const int di8[8] = {0, -1, -1, -1, 0, 1, 1, 1};
 const int dj8[8] = {1, 1, 0, -1, -1, -1, 0, 1};
 
-bool out_of_grid(const int& i, const int& j, const int& h, const int& w){
+inline bool out_of_grid(const int& i, const int& j, const int& h, const int& w){
     if(i < 0 || j < 0 || i >= h || j >= w) return true;
     return false;
 }
