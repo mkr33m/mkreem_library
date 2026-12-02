@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <utility>
 #include <vector>
 #include "./Tree.hpp"
 
@@ -54,6 +55,28 @@ public:
             }
         }
         return par[0][u];
+    }
+    /**
+     * @brief r を根とみなしたときの u, v の最小共通祖先を返す
+     */
+    int lca(int u, int v, int r) {
+        int uv = lca(u, v);
+        int ur = lca(u, r);
+        int vr = lca(v, r);
+        // 元の根での 3 つの LCA のうち、最も深い頂点を選ぶ。
+        if (uv == ur) {
+            return vr;
+        }
+        if (uv == vr) {
+            return ur;
+        }
+        return uv;
+    }
+    /**
+     * @brief u, v, w の各組を結ぶ 3 つのパスに共通する頂点を返す
+     */
+    int median(int u, int v, int w) {
+        return lca(u, v, w);
     }
     /**
      * @brief u, v 間の距離を返す
@@ -112,6 +135,56 @@ public:
             return kth_ancestor(u, k);
         }
         return kth_ancestor(v, dist - k);
+    }
+    /**
+     * @brief u から v への単純パス上の頂点を、両端を含めて順に返す
+     */
+    std::vector<int> get_path(int u, int v) {
+        int w = lca(u, v);
+        int du = tree.get_depth(u) - tree.get_depth(w);
+        int dv = tree.get_depth(v) - tree.get_depth(w);
+        std::vector<int> path(du + dv + 1);
+        for (int i = 0; i < du; i++) {
+            path[i] = u;
+            u = par[0][u];
+        }
+        path[du] = w;
+        for (int i = du + dv; i > du; i--) {
+            path[i] = v;
+            v = par[0][v];
+        }
+        return path;
+    }
+    /**
+     * @brief 2 つのパスの共通部分の両端を u から v への順に返す
+     * @remark 1 頂点 a のみなら {a, a}、共通部分がなければ {-1, -1} を返す
+     */
+    std::pair<int, int> path_intersection(int u, int v, int x, int y) {
+        int a = median(u, v, x);
+        int b = median(u, v, y);
+        // 射影先が異なれば、x から y へのパスは a から b を通る。
+        if (a == b) {
+            if (!is_on_path(x, y, a)) {
+                return {-1, -1};
+            }
+        } else if (get_dist(u, a) > get_dist(u, b)) {
+            std::swap(a, b);
+        }
+        return {a, b};
+    }
+    /**
+     * @brief r を根とみなしたときの v の部分木の頂点数を返す
+     */
+    int get_subtree_size(int v, int r) {
+        if (v == r) {
+            return N;
+        }
+        if (!is_ancestor(v, r)) {
+            return tree.get_size(v);
+        }
+        // r が属する元の子部分木を除く。
+        int child = kth_ancestor(r, tree.get_depth(r) - tree.get_depth(v) - 1);
+        return N - tree.get_size(child);
     }
 };
 
