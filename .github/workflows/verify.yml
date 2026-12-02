@@ -30,6 +30,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Check LCA queries against naive results
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra tests/lca.cpp -o "$RUNNER_TEMP/lca-test"
+          "$RUNNER_TEMP/lca-test"
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
