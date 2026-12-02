@@ -3,6 +3,8 @@ title: geometry
 documentation_of: //Geometry/geometry.hpp
 ---
 
+点・直線・線分・円・多角形を実数座標で扱います。直線や線分の共通部分には `intersection`、円周との交点には `cross_point`、凸多角形への内外判定を繰り返すときは `convex_contains` を使います。
+
 ## 使用例
 
 ```cpp

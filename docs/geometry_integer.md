@@ -3,13 +3,15 @@ title: geometry_integer
 documentation_of: //Geometry/geometry_integer.hpp
 ---
 
+整数座標の向き・交差・内外判定、凸包、最近点対・最遠点対を厳密に求めます。向きだけなら `orientation`、同一直線上の位置まで区別するなら `ccw`、最小包含円の円周上や内外を判定するなら `minimum_enclosing_circle` と `contains` を使います。
+
 ## 使用例
 
 ```cpp
 #include "Geometry/geometry_integer.hpp"
 
 using namespace geom_int;
-Polygon points = {{0, 0}, {4, 0}, {4, 3}, {0, 3}, {2, 0}};
+Polygon points = {Point{0, 0}, {4, 0}, {4, 3}, {0, 3}, {2, 0}};
 Polygon hull = convex_hull(points);
 Wide twice = area_twice(hull); // 24
 auto [i, j] = farthest_pair(points).value(); // 対角線となる添字対
