@@ -1,40 +1,84 @@
 #ifndef osa_k_HPP
 #define osa_k_HPP
 
-#include <vector>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <map>
 #include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 struct osa_k {
 private:
     using ll = long long;
-    ll N;
-    std::vector<int> min_factor;
-    std::vector<int> primes;
+    // 合成数の最小素因数は平方根以下なので、32 ビット int なら 16 ビットで足りる。
+    using StoredFactor = std::conditional<
+        (std::numeric_limits<int>::digits <= 32), std::uint_least16_t, int>::type;
+    // 添字 i / 2 に奇数 i の最小素因数を格納する。素数と 1 は 0 のまま。
+    std::vector<StoredFactor> min_factor;
+
+    struct FactorPower {
+        int prime, exponent;
+    };
+    // 素因数はすべて 2 以上なので、この個数を超えることはない。
+    static constexpr int max_factors = std::numeric_limits<int>::digits;
+
+    int factorize_into(int n, FactorPower (&factors)[max_factors]) const {
+        int count = 0;
+        if ((n & 1) == 0) {
+            int exponent = 0;
+            do {
+                n >>= 1;
+                ++exponent;
+            } while ((n & 1) == 0);
+            factors[count++] = {2, exponent};
+        }
+        while (n > 1) {
+            int prime = min_factor[n / 2];
+            if (prime == 0) {
+                factors[count++] = {n, 1};
+                break;
+            }
+            int exponent = 0;
+            do {
+                n /= prime;
+                ++exponent;
+            } while (min_factor[n / 2] == prime);
+            // n が prime そのものになった場合、表では 0 になっている。
+            if (n == prime) {
+                n = 1;
+                ++exponent;
+            }
+            factors[count++] = {prime, exponent};
+        }
+        return count;
+    }
 
 public:
     /**
-     * @rem O(Nlog(N))
+     * @remark O(N+1)
      */
-    osa_k(ll N) : N(N) {
-        min_factor.assign(N + 1, 0);
-        for (int i = 2; i <= N; i++) {
-            if (min_factor[i] == 0) {
-                min_factor[i] = i;
+    osa_k(ll N) : min_factor((N + 1) / 2) {
+        std::vector<int> primes;
+        // 3 より小さい奇素数はないので、N / 3 を超える i からは合成数を作れない。
+        const int limit = static_cast<int>(N / 3);
+        for (int i = 3; i <= limit; i += 2) {
+            int smallest = min_factor[i / 2];
+            if (smallest == 0 && static_cast<ll>(i) * i <= N) {
                 primes.push_back(i);
             }
             for (int p : primes) {
-                if (p > min_factor[i] || (ll)i * p > N) {
+                ll product = static_cast<ll>(i) * p;
+                if (product > N) {
                     break;
                 }
-                min_factor[i * p] = p;
+                min_factor[product / 2] = static_cast<StoredFactor>(p);
+                if (p == smallest) {
+                    break;
+                }
             }
-        }
-        if (N >= 0) {
-            min_factor[0] = -1;
-        }
-        if (N >= 1) {
-            min_factor[1] = -1;
         }
     }
 
@@ -42,15 +86,12 @@ public:
      * @rem O(log(N))
      */
     std::vector<std::pair<ll, ll>> prime_factorize(ll N) {
+        FactorPower factors[max_factors];
+        int count = factorize_into(static_cast<int>(N), factors);
         std::vector<std::pair<ll, ll>> ret;
-        while (N != 1) {
-            int factor = min_factor[N];
-            if (ret.empty() || ret.back().first != factor) {
-                ret.push_back({factor, 1});
-            } else {
-                ret.back().second++;
-            }
-            N /= factor;
+        ret.reserve(count);
+        for (int i = 0; i < count; ++i) {
+            ret.emplace_back(factors[i].prime, factors[i].exponent);
         }
         return ret;
     }
@@ -74,14 +115,25 @@ public:
     }
 
     std::vector<ll> enum_divisors(ll N) {
-        std::vector<std::pair<ll, ll>> pf_N = prime_factorize(N);
-        ll total = 1;
-        for (const auto& p : pf_N) {
-            total *= (p.second + 1);
+        FactorPower factors[max_factors];
+        int count = factorize_into(static_cast<int>(N), factors);
+        std::size_t total = 1;
+        for (int i = 0; i < count; ++i) {
+            total *= factors[i].exponent + 1;
         }
         std::vector<ll> divs_N;
         divs_N.reserve(total);
-        dfs(pf_N, divs_N);
+        divs_N.push_back(1);
+        // 大きい素因数から展開すると、従来の dfs と同じ順番になる。
+        for (int i = count - 1; i >= 0; --i) {
+            std::size_t block_size = divs_N.size();
+            for (int e = 0; e < factors[i].exponent; ++e) {
+                std::size_t start = e * block_size;
+                for (std::size_t j = 0; j < block_size; ++j) {
+                    divs_N.push_back(divs_N[start + j] * factors[i].prime);
+                }
+            }
+        }
         return divs_N; // 未ソート
     }
 };
