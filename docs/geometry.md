@@ -3,79 +3,90 @@ title: geometry
 documentation_of: //Geometry/geometry.hpp
 ---
 
-## 概要
-
-平面上の点を `geom::Point(x, y)` で表し、向きの判定、直線への射影、直線同士の交点などを求めます。直線や線分は通る二点で指定できます。
-
 ## 使用例
 
 ```cpp
 #include "Geometry/geometry.hpp"
 
 using namespace geom;
-Line axis(Point(0, 0), Point(1, 0));
-Point foot = projection(axis, Point(2, 3));       // (2, 0)
-Point p = cross_point(axis, Line(1, 0, 1));       // (1, 0)
-int turn = ccw(Point(0, 0), Point(1, 0), Point(0, 1));
-// turn == 1。反時計回り。
+Polygon hull = convex_hull({{0, 0}, {3, 0}, {3, 2}, {0, 2}, {1, 1}});
+auto position = convex_contains(hull, Point(1, 1)); // INSIDE
+
+Segment a({0, 0}, {3, 0}), b({2, 0}, {4, 0});
+auto common = intersection(a, b);
+if (auto overlap = std::get_if<Segment>(&common)) {
+    // overlap->a == Point(2, 0), overlap->b == Point(3, 0)
+}
 ```
 
-## 型とコンストラクタ
+## 型と数値の扱い
 
-型と関数は名前空間 `geom` に属します。`ld` は `long double` です。
+すべて名前空間 `geom` に属します。`ld` は `long double` です。
 
-```cpp
-using Point = std::complex<ld>;
-const ld EPS = 1e-7;
+| 型・定数 | 意味 |
+| --- | --- |
+| `Point = std::complex<ld>` | 実部が $x$、虚部が $y$。 |
+| `Line(a, b)` | 2 点を通る有向直線。`Line(A, B, C)` は $Ax+By=C$ を表し、$A,B$ の少なくとも一方が非零。係数指定では、保持する 2 点を使用する座標精度で区別できること。 |
+| `Segment(a, b)` | 両端を含む線分。`Line` を継承しています。`a == b` の直線・線分は一点集合として扱います。 |
+| `Circle(p, r)` | 中心 `p` と非負の半径 `r`。既存コンストラクタとの互換のため $-\mathrm{EPS}\le r<0$ は $0$ に丸めます。既定値は原点・半径 $0$。 |
+| `Polygon = std::vector<Point>` | 境界を巡回順に並べた頂点列。始点の再掲は不要です。 |
+| `Containment` | `OUTSIDE = 0`、`BOUNDARY = 1`、`INSIDE = 2`。 |
+| `EPS = 1e-7` | `equal(a, b)` は $\lvert a-b\rvert<\mathrm{EPS}$。 |
 
-struct Line {
-    Point a, b;
-    Line() = default;
-    Line(Point a, Point b);
-    Line(ld A, ld B, ld C);
-};
+入力は有限で、演算途中の差・積・距離と生成される座標が `long double` で表現できる範囲を想定します。交差・内外判定の外積の符号は積の大きさに応じた丸め誤差を許容し、線分の座標範囲は順序比較で判定します。円の距離比較には、比較値の絶対値の最大を $S$ として $\mathrm{EPS}\min(1,S)+8\epsilon S$ を使います。$\epsilon$ は型の機械イプシロンです。ソートは通常の厳密な辞書順で行い、凸包の向き判定は計算した外積を $0$ と直接比較します。厳密な整数座標判定には整数版を使えます。
 
-struct Segment : Line {
-    Segment() = default;
-    Segment(Point a, Point b);
-};
+## 基本演算・直線・線分
 
-struct Circle {
-    Point p;
-    ld r;
-    Circle() = default;
-    Circle(Point p, ld r);
-};
-```
+以下の関数は時間・追加空間 $O(1)$ です。引数の組は代表的な順序で示しています。`is_intersect`・`distance` は、表記を入れ替えた順序にも対応します。
 
-- `Point` の実部を $x$、虚部を $y$ とします。
-- `Line` の `a`, `b` は直線上の異なる二点です。係数指定では $Ax+By=C$ を表します。$A,B$ の少なくとも一方は非零とします。絶対値の大きい係数で割り、軸上の一点と、それから直線方向に進んだ別の一点を保持します。
-- `Segment` は両端点 `a`, `b` を持つ線分です。直線に委譲する演算では端点が異なることが必要です。
-- `Circle` は中心 `p` と半径 `r` を持ちます。半径は $r\ge0$ を指定します。実装のアサートは $r\ge-\mathrm{EPS}$ です。デフォルト構築時は `r` を使う前に設定します。
+| API | 結果・退化時の動作 |
+| --- | --- |
+| `dot(a, b)` / `cross(a, b)` | 内積 / 外積の符号付きスカラー $a_xb_y-a_yb_x$。 |
+| `rotate(p, theta)` | 原点のまわりに反時計回りに `theta` ラジアン回転。 |
+| `ccw(p, q, r)` | $u=q-p, v=r-p$ として、外積が $\mathrm{EPS}$ より大なら `COUNTER_CLOCKWISE = 1`、$-\mathrm{EPS}$ 未満なら `CLOCKWISE = -1`。続いて内積が負なら `ONLINE_BACK = -2`、$\lvert u\rvert^2<\lvert v\rvert^2$ なら `ONLINE_FRONT = 2`、その他は `ON_SEGMENT = 3`。従来の戻り値を維持します。 |
+| `projection(line, p)` / `projection(segment, p)` | 支持直線への射影。端点の等しいときはその端点。 |
+| `reflection(line, p)` / `refrection(line, p)` | 直線に関する鏡映。同一点を両端に持つ直線ではその点に関する点対称。従来の綴りは別名です。 |
+| `is_parallel(line, line)` / `is_orthogonal(line, line)` | 平行 / 直交の判定。長さ $0$ の方向はどちらも `false`。 |
+| `intersection(Line, Line)` / `intersection(Line, Segment)` / `intersection(Segment, Segment)` | `Intersection = std::variant<std::monostate, Point, Segment, Line>`。順に空集合、一点、端点が辞書順の重複線分（二線分の場合）、一致する直線。直線と線分が重なるときは線分をそのまま返します。`(Segment, Line)` にも対応します。 |
+| `cross_point(Line, Line)` | 一点ならその点、一致する二直線なら第 2 引数の `a`。共通点がなければ `std::domain_error`。 |
+| `cross_point(Segment, Segment)` | 線分の共通点が一点ならその点。重なりでは第 2 線分の `a` が重なりに属する場合はその点、その他は重なりの辞書順先頭。共通点がなければ従来どおり支持直線版に委譲します。線分上に共通点があるかまで調べる場合は `intersection` を使います。 |
+| `is_intersect` | 点と直線、点と線分、または上記の直線・線分の各組に共通点があるか判定。 |
+| `distance` | 点同士、点と直線、点と線分、または上記の直線・線分の各組の最短距離。線分と点の距離では端点の外側を丸めます。 |
+| `distance_squared(a, b)` | 2 点間の距離の二乗。 |
 
-## 関数
+## 多角形と点集合
 
-```cpp
-inline bool equal(const ld& a, const ld& b);
-ld dot(const Point& a, const Point& b);
-ld cross(const Point& a, const Point& b);
-Point rotate(const Point& p, const ld& theta);
-int ccw(const Point& p, Point q, Point r);
-Point projection(const Line& l, const Point& p);
-Point projection(const Segment &l, const Point &p);
-Point refrection(const Line& l, const Point& p);
-bool is_orthogonal(const Line& s, const Line& t);
-bool is_parallel(const Line& s, const Line& t);
-Point cross_point(const Line& s, const Line& t);
-Point cross_point(const Segment& s, const Segment& t);
-Point gaisin(Point p, Point q, Point r);
-```
+一般の多角形 API では単純多角形を使います。頂点数は `int` の範囲内を想定します。
 
-- `equal` は $|a-b|<\mathrm{EPS}$ を判定します。`dot` は内積、`cross` は外積の符号付きスカラー $a_xb_y-a_yb_x$、`rotate` は原点のまわりに反時計回りに $\theta$ ラジアン回転した点を返します。
-- `ccw` は $u=q-p,\ v=r-p$ として、外積が $\mathrm{EPS}$ より大きければ $1$、$-\mathrm{EPS}$ 未満なら $-1$、次に内積が負なら $-2$、$|u|^2<|v|^2$ なら $2$、それ以外は $3$ を返します。$p\ne q$ の厳密な共線の場合、最後の値は $r$ が線分 $pq$ 上にあることを表します。
-- `projection` は点 `p` から直線への垂線の足を返します。線分を渡した場合も支持直線に射影し、端点への丸めは行いません。`refrection` は直線に関する鏡映を返します。
-- `is_orthogonal` と `is_parallel` は方向ベクトルの内積または外積を `equal` でゼロと比較します。いずれも二点が異なる直線を用います。
-- `cross_point` は二直線の交点を返します。分母の外積と対応する分子がともに $0$ になると `t.a` を返します。平行で別の直線の場合は一意な交点が存在しないため使用できません。線分版は支持直線の交点を計算し、線分上にあるかを検査しません。
-- `gaisin` は三点を通る円の外心を返します。三点は相異なり、非共線で、垂直二等分線の交点を数値的に計算できる必要があります。
+| API | 結果・前提 | 時間 |
+| --- | --- | --- |
+| `signed_area(p)` / `area(p)` | 符号付き面積（反時計回りが正） / 面積の絶対値。3 点未満なら $0$。 | $O(N)$ |
+| `perimeter(p)` | 閉じた周長。空・一点なら $0$、二点なら線分長の 2 倍。 | $O(N)$ |
+| `is_convex(p)` | 回転方向が一貫しているか。時計回り・反時計回り、共線な連続辺を許容。空・一点・二点では `true`。 | $O(N)$ |
+| `contains(p, x)` | 内外または境界。空なら外部、一点・二点なら一致する範囲が境界。 | $O(N)$ |
+| `convex_hull(points, keep_boundary = false)` | 辞書順最小を先頭とする反時計回りの頂点列。重複を除きます。`true` は辺上の点も残します。全点共線なら `false` は両端、`true` は全ての異なる点を辞書順に返します。 | $O(N\log N)$ |
+| `convex_diameter(hull)` | 巡回順の凸多角形の最大頂点間距離。両方の向き、連続重複、共線な辺上点を許容し、座標の丸めでほぼ一直線になった中間点も取り除きます。空・一点では $0$。 | $O(N)$ |
+| `convex_cut(hull, line)` | 有向直線の左側とその境界を残します。結果が一点・線分・空になる場合もあります。線を指定する 2 点が同一なら全体を残します。 | $O(N)$ |
+| `convex_contains(hull, x)` | `convex_hull(points)` のように、辺上の中間点・重複を除いた凸多角形での内外判定。時計回りにも対応。頂点数 $0$～$2$ も使用可。 | $O(\log N)$ |
+| `closest_pair(points)` / `farthest_pair(points)` | 入力順の相異なる添字対を `std::optional<std::pair<int, int>>` で返します。2 点未満は `std::nullopt`。重複や同率の候補を許容します。 | $O(N\log N)$ |
+| `minimum_enclosing_circle(points, seed)` | 最小包含円を `std::optional<Circle>` で返します。空は `std::nullopt`、一点や全点一致は半径 $0$。任意の乱数シードを指定でき、省略時は `std::random_device` を使用。最後に計算された中心で全点を含むよう半径を丸めます。 | 期待 $O(N)$、最悪 $O(N^3)$ |
 
-すべて時間・追加空間 $O(1)$ です。比較に絶対誤差を用いるため、座標や方向ベクトルのスケールにより近接判定の結果は変わります。
+凸包の構築、直径、切断、最近・最遠点対、最小包含円は追加空間 $O(N)$ を使用します。他の多角形クエリは追加空間 $O(1)$ です。
+
+## 円と三角形
+
+円の交差・交点 API は **円周** を対象とします。線分全体が円の内部にある場合、円周と線分に共通点はありません。`contains` は内部・境界・外部を区別します。
+
+| API | 結果 |
+| --- | --- |
+| `contains(Circle, Point)` | 円の内外・境界。半径 $0$ では中心のみ境界。 |
+| `circle_relation(a, b)` | `CircleRelation` の `CONTAINED`（一方が他方の内側）、`INTERNALLY_TANGENT`、`SECANT`、`EXTERNALLY_TANGENT`、`SEPARATE`、`COINCIDENT`。中心と半径の双方が等しい円は一致。点円が正半径の円周上にある場合は内接扱い。 |
+| `is_intersect(Circle, Line/Segment/Circle)` | 円周と直線・線分・円周に共通点があるか。`(Line/Segment, Circle)` にも対応。円が一致する場合も `true`。 |
+| `cross_point(Circle, Line/Segment/Circle)` | `std::vector<Point>` で交点を返します。空・接点 1 個・交点 2 個。直線・線分版は有向直線に沿う順序で、円同士の順序は任意です。正半径の一致する円の円周には無限個の共通点があり、空ベクトルを返します。一致する点円はその一点を返します。`(Line/Segment, Circle)` にも対応。 |
+| `tangent_points(c, p)` | 点から円に引ける接線の接点。内部・境界・外部からはそれぞれ 0、1、2 個。点円では中心 1 個。 |
+| `common_tangents(a, b)` | 共通接線の `std::vector<Line>`。`line.a` が第 1 円の接点。接線が無限にある同心・同半径では空。同心・異半径でも空。異なる点円同士は両中心を通る 1 本、片方が点円ならその点を通るもう一方の円の接線。 |
+| `circumcenter(a, b, c)` / `gaisin(a, b, c)` / `circumcircle(a, b, c)` | 三角形の外心 / 従来名 / 外接円。共線または重複により三角形が退化する場合は `std::domain_error`。 |
+| `incenter(a, b, c)` / `incircle(a, b, c)` | 三角形の内心 / 内接円。退化時は `std::domain_error`。 |
+| `intersection_area(Circle, Circle)` / `intersection_area(Circle, Polygon)` | 円盤の共通面積 / 円盤と単純多角形の共通面積。時間はそれぞれ $O(1)$、$O(N)$。 |
+
+共通面積の多角形版を除き、円と三角形の演算はいずれも時間 $O(1)$ です。追加空間はいずれも $O(1)$ です。
