@@ -56,6 +56,9 @@ jobs:
         # Without GITHUB_TOKEN, this command generates files locally for the artifact.
         run: |
           env -u GITHUB_TOKEN oj-verify docs
+          # Link the displayed source to the commit that generated the page.
+          sed -i "s@{{ site[.]github[.]repository_url }}/blob/master/@$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/@" \
+            .verify-helper/markdown/_includes/document_header.html
           printf '%s\n' "$GITHUB_SHA" > .verify-helper/markdown/source-revision.txt
 
       - name: Render HTML with Jekyll
@@ -66,34 +69,7 @@ jobs:
           verbose: false
 
       - name: Check the rendered reference
-        run: |
-          python - <<'PY'
-          import os
-          from pathlib import Path
-
-          import yaml
-
-          docs = sorted(Path("docs").glob("*.md"))
-          generated = Path(".verify-helper/markdown")
-          site = Path("_site")
-          if not docs or not (site / "index.html").is_file():
-              raise SystemExit("The reference or its rendered index is missing.")
-
-          for doc in docs:
-              _, header, body = doc.read_text(encoding="utf-8").split("---\n", 2)
-              target = yaml.safe_load(header)["documentation_of"].removeprefix("//")
-              generated_page = generated / f"{target}.md"
-              html = site / f"{target}.html"
-              if not generated_page.is_file() or not html.is_file():
-                  raise SystemExit(f"No generated reference for {doc}: {target}")
-              if not body.strip() or body.strip() not in generated_page.read_text(encoding="utf-8"):
-                  raise SystemExit(f"The generated reference omits the content of {doc}.")
-
-          print(f"Checked {len(docs)} rendered reference pages.")
-          revision = (site / "source-revision.txt").read_text(encoding="ascii").strip()
-          if revision != os.environ["GITHUB_SHA"]:
-              raise SystemExit("The rendered source revision does not match this build.")
-          PY
+        run: python .github/scripts/check_reference.py
 
       - name: Upload the Pages artifact
         if: github.ref == 'refs/heads/main'

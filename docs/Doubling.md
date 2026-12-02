@@ -38,7 +38,7 @@ Doubling(const std::vector<int>& P);                         // S = void
 Doubling(const std::vector<int>& P, const std::vector<S>& V); // S != void
 ```
 
-$N=|P|$ とし、`P[i]` を頂点 `i` の行き先とします。$0\le P_i<N$。`V` を渡す場合は各頂点の値を格納し、$|V|=N$ とします。構築時間と空間はともに $O(60(N+1))$ です。
+$N=\lvert P\rvert$ とし、`P[i]` を頂点 `i` の行き先とします。$0\le P_i<N$。`V` を渡す場合は各頂点の値を格納し、$\lvert V\rvert=N$ とします。構築時間と空間はともに $O(60(N+1))$ です。
 
 ## 操作
 
