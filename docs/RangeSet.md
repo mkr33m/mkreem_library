@@ -47,7 +47,7 @@ template <typename T>
 struct RangeSet;
 ```
 
-`T` には `int` や `long long` を使います。$B=\lfloor\texttt{std::numeric_limits<T>::max()}/2\rfloor$ とし、渡す区間は $-B<l\le r<B$ とします。点操作は $[x,x+1)$ を表し、同じ端点制約を適用します。
+`T` には `int` や `long long` を使います。`std::numeric_limits<T>::max()` を $M$ として $B=\lfloor M/2\rfloor$ とし、渡す区間は $-B<l\le r<B$ とします。点操作は $[x,x+1)$ を表し、同じ端点制約を適用します。
 
 ## コンストラクタと操作
 

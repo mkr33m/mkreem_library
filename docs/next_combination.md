@@ -26,4 +26,4 @@ do {
 bool next_combination(std::vector<int>& idx, int N);
 ```
 
-$K=|\mathrm{idx}|$ として $0\le K\le N$、$0\le \mathrm{idx}_0<\cdots<\mathrm{idx}_{K-1}<N$。次があれば `idx` を更新して `true`、最後なら `idx` を保って `false` を返します。$K=0$ の組合せは空列の一通りです。時間 $O(K+1)$、追加空間 $O(1)$ です。
+`idx` の長さを $K$、`idx[j]` を $i_j$ として $0\le K\le N$、$0\le i_0<\cdots<i_{K-1}<N$ とします。次があれば `idx` を更新して `true`、最後なら `idx` を保って `false` を返します。$K=0$ の組合せは空列の一通りです。時間 $O(K+1)$、追加空間 $O(1)$ です。

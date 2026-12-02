@@ -9,7 +9,7 @@ documentation_of: //Geometry/geometry.hpp
 #include "Geometry/geometry.hpp"
 
 using namespace geom;
-Polygon hull = convex_hull({{0, 0}, {3, 0}, {3, 2}, {0, 2}, {1, 1}});
+Polygon hull = convex_hull({ {0, 0}, {3, 0}, {3, 2}, {0, 2}, {1, 1}});
 auto position = convex_contains(hull, Point(1, 1)); // INSIDE
 
 Segment a({0, 0}, {3, 0}), b({2, 0}, {4, 0});
