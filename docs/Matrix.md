@@ -60,7 +60,7 @@ template <typename Ops>
 std::vector<typename Ops::T> mat_mul_vec(const Matrix<Ops>& A, const std::vector<typename Ops::T>& x);
 ```
 
-$A$ の列数と $|x|$ が同じとき $Ax$ を返します。時間 $O(1+N(M+1))$、結果を含む追加空間 $O(N+1)$ です。上記の計算量は要素演算とコピーを定数時間とします。
+$A$ の列数と $\lvert x\rvert$ が同じとき $Ax$ を返します。時間 $O(1+N(M+1))$、結果を含む追加空間 $O(N+1)$ です。上記の計算量は要素演算とコピーを定数時間とします。
 
 ## アフィン変換
 

@@ -71,8 +71,8 @@ Point cross_point(const Segment& s, const Segment& t);
 Point gaisin(Point p, Point q, Point r);
 ```
 
-- `equal` は $|a-b|<\mathrm{EPS}$ を判定します。`dot` は内積、`cross` は外積の符号付きスカラー $a_xb_y-a_yb_x$、`rotate` は原点のまわりに反時計回りに $\theta$ ラジアン回転した点を返します。
-- `ccw` は $u=q-p,\ v=r-p$ として、外積が $\mathrm{EPS}$ より大きければ $1$、$-\mathrm{EPS}$ 未満なら $-1$、次に内積が負なら $-2$、$|u|^2<|v|^2$ なら $2$、それ以外は $3$ を返します。$p\ne q$ の厳密な共線の場合、最後の値は $r$ が線分 $pq$ 上にあることを表します。
+- `equal` は $\lvert a-b\rvert<\mathrm{EPS}$ を判定します。`dot` は内積、`cross` は外積の符号付きスカラー $a_xb_y-a_yb_x$、`rotate` は原点のまわりに反時計回りに $\theta$ ラジアン回転した点を返します。
+- `ccw` は $u=q-p,\ v=r-p$ として、外積が $\mathrm{EPS}$ より大きければ $1$、$-\mathrm{EPS}$ 未満なら $-1$、次に内積が負なら $-2$、$\lvert u\rvert^2<\lvert v\rvert^2$ なら $2$、それ以外は $3$ を返します。$p\ne q$ の厳密な共線の場合、最後の値は $r$ が線分 $pq$ 上にあることを表します。
 - `projection` は点 `p` から直線への垂線の足を返します。線分を渡した場合も支持直線に射影し、端点への丸めは行いません。`refrection` は直線に関する鏡映を返します。
 - `is_orthogonal` と `is_parallel` は方向ベクトルの内積または外積を `equal` でゼロと比較します。いずれも二点が異なる直線を用います。
 - `cross_point` は二直線の交点を返します。分母の外積と対応する分子がともに $0$ になると `t.a` を返します。平行で別の直線の場合は一意な交点が存在しないため使用できません。線分版は支持直線の交点を計算し、線分上にあるかを検査しません。
