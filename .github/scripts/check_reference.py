@@ -59,7 +59,7 @@ def check_page(doc, body, html, source_url):
     expected_formulas = INLINE_MATH.findall(prose)
     for expected, actual in zip_longest(expected_formulas, page.formulas):
         if expected != actual:
-            raise SystemExit(f"{doc}: expected formula {expected!r}, rendered {actual!r}")
+            raise ValueError(f"{doc}: expected formula {expected!r}, rendered {actual!r}")
 
     expected_tables = []
     for block in re.findall(r"(?m)(?:^\|[^\n]*\|$\n?)+", prose):
@@ -67,13 +67,13 @@ def check_page(doc, body, html, source_url):
         # The second line is the Markdown delimiter, so it has no HTML row.
         expected_tables.append([len(re.split(r"(?<!\\)\|", row)) for row in rows[:1] + rows[2:]])
     if expected_tables != page.tables:
-        raise SystemExit(f"{doc}: expected table rows {expected_tables}, rendered {page.tables}")
+        raise ValueError(f"{doc}: expected table rows {expected_tables}, rendered {page.tables}")
     # verification-helper also emits the source and bundled source as code blocks.
     if page.code_blocks != examples + 2:
-        raise SystemExit(f"{doc}: expected {examples} code examples and two source blocks")
+        raise ValueError(f"{doc}: expected {examples} code examples and two source blocks")
     expected_links = set(re.findall(r"\]\((https?://[^\s)]+)\)", prose)) | {source_url}
     if missing := expected_links - page.links:
-        raise SystemExit(f"{doc}: missing links {sorted(missing)}")
+        raise ValueError(f"{doc}: missing links {sorted(missing)}")
     return len(expected_formulas)
 
 
@@ -87,6 +87,7 @@ def main():
         raise SystemExit("The reference or its rendered index is missing.")
 
     total_formulas = 0
+    errors = []
     for doc in docs:
         _, header, body = doc.read_text(encoding="utf-8").split("---\n", 2)
         target = yaml.safe_load(header)["documentation_of"].removeprefix("//")
@@ -96,8 +97,13 @@ def main():
             raise SystemExit(f"No generated reference for {doc}: {target}")
         if not body.strip() or body.strip() not in generated_page.read_text(encoding="utf-8"):
             raise SystemExit(f"The generated reference omits the content of {doc}.")
-        total_formulas += check_page(doc, body, html.read_text(encoding="utf-8"), f"{source_url}/{target}")
+        try:
+            total_formulas += check_page(doc, body, html.read_text(encoding="utf-8"), f"{source_url}/{target}")
+        except ValueError as error:
+            errors.append(str(error))
 
+    if errors:
+        raise SystemExit("\n".join(errors))
     if (site / "source-revision.txt").read_text(encoding="ascii").strip() != revision:
         raise SystemExit("The rendered source revision does not match this build.")
     print(f"Checked {len(docs)} rendered reference pages and {total_formulas} inline formulas.")

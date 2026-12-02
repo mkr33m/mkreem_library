@@ -69,7 +69,7 @@ jobs:
           verbose: false
 
       - name: Check the rendered reference
-        run: python tests/check_reference.py
+        run: python .github/scripts/check_reference.py
 
       - name: Upload the Pages artifact
         if: github.ref == 'refs/heads/main'
