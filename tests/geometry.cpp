@@ -126,7 +126,9 @@ void check_boundary_cases() {
             decimal_diamond.push_back(p);
         }
     }
+    assert(is_convex(decimal_diamond));
     assert(equal(convex_diameter(decimal_diamond), 20));
+    assert(!is_convex({Point(1, 1), Point(2, 2), Point(0, 2), o, Point(2, 0), Point(1, 1)}));
 
     constexpr std::int64_t bnd = std::int64_t{1} << 61;
     const gi::Point lo{-bnd, -bnd}, hi{bnd, bnd}, up{-bnd, bnd}, down{bnd, -bnd};

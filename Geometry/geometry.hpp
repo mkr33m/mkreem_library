@@ -111,6 +111,17 @@ inline int side(Point a, Point b, Point p) {
     return cross_sign(b - a, p - a);
 }
 
+inline bool flat_forward_turn(Point a, Point b, Point c) {
+    Point u = b - a, v = c - b;
+    if (dot(u, v) <= 0) return false;
+    // Account for rounding of the coordinates before subtracting nearby vertices.
+    ld x_scale = std::max({std::abs(a.real()), std::abs(b.real()), std::abs(c.real())});
+    ld y_scale = std::max({std::abs(a.imag()), std::abs(b.imag()), std::abs(c.imag())});
+    ld tolerance = roundoff * (x_scale * (std::abs(u.imag()) + std::abs(v.imag()))
+        + y_scale * (std::abs(u.real()) + std::abs(v.real())));
+    return std::abs(cross(u, v)) <= tolerance;
+}
+
 inline int compare_lengths(ld a, ld b) {
     ld scale = std::max(std::abs(a), std::abs(b));
     ld tolerance = EPS * std::min(1.0L, scale) + roundoff * scale;
@@ -320,9 +331,19 @@ inline ld perimeter(const Polygon& p) {
 }
 
 inline bool is_convex(const Polygon& p) {
+    if (p.size() < 3) return true;
+    std::size_t n = p.size();
+    while (n > 0 && p[n - 1] == p.front()) --n;
+    if (n == 0) return true;
+    Point previous = p[n - 1], current = p.front();
     int direction = 0;
-    for (std::size_t i = 0, n = p.size(); i < n; ++i) {
-        int turn = detail::side(p[i], p[(i + 1) % n], p[(i + 2) % n]);
+    for (std::size_t i = 1; i <= n; ++i) {
+        Point next = p[i % n];
+        if (current == next) continue;
+        int turn = detail::flat_forward_turn(previous, current, next)
+            ? 0 : detail::side(previous, current, next);
+        previous = current;
+        current = next;
         if (turn == 0) continue;
         if (direction != 0 && turn != direction) return false;
         direction = turn;
@@ -355,17 +376,6 @@ inline std::pair<int, int> diameter_indices(const Polygon& hull) {
     return geometry_detail::diameter_indices(static_cast<int>(hull.size()),
         [&](int a, int b, int c, int d) { return cross(hull[b] - hull[a], hull[d] - hull[c]); },
         [&](int a, int b) { return distance_squared(hull[a], hull[b]); });
-}
-
-inline bool flat_forward_turn(Point a, Point b, Point c) {
-    Point u = b - a, v = c - b;
-    if (dot(u, v) <= 0) return false;
-    // Account for rounding of the coordinates before subtracting nearby vertices.
-    ld x_scale = std::max({std::abs(a.real()), std::abs(b.real()), std::abs(c.real())});
-    ld y_scale = std::max({std::abs(a.imag()), std::abs(b.imag()), std::abs(c.imag())});
-    ld tolerance = roundoff * (x_scale * (std::abs(u.imag()) + std::abs(v.imag()))
-        + y_scale * (std::abs(u.real()) + std::abs(v.real())));
-    return std::abs(cross(u, v)) <= tolerance;
 }
 
 } // namespace detail
