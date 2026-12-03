@@ -35,6 +35,12 @@ jobs:
           g++ -std=c++17 -O2 -Wall -Wextra tests/lca.cpp -o "$RUNNER_TEMP/lca-test"
           "$RUNNER_TEMP/lca-test"
 
+      - name: Check Tree queries against naive results
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+            tests/tree.cpp -o "$RUNNER_TEMP/tree-test"
+          "$RUNNER_TEMP/tree-test"
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
