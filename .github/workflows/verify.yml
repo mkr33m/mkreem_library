@@ -41,6 +41,12 @@ jobs:
             tests/tree.cpp -o "$RUNNER_TEMP/tree-test"
           "$RUNNER_TEMP/tree-test"
 
+      - name: Check Grid operations against naive results
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+            tests/grid.cpp -o "$RUNNER_TEMP/grid-test"
+          "$RUNNER_TEMP/grid-test"
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -55,6 +61,9 @@ jobs:
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
             tests/geometry.cpp tests/geometry_other_tu.cpp -o "$RUNNER_TEMP/geometry"
           "$RUNNER_TEMP/geometry"
+
+      - name: Download public AtCoder samples
+        run: python .github/scripts/download_atcoder_samples.py
 
       - name: Verify the library
         id: verify
