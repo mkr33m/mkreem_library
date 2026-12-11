@@ -3,82 +3,80 @@ title: Grid
 documentation_of: //String/Grid.hpp
 ---
 
-## 概要
-
-文字列グリッドなどの回転・転置・反転・循環移動を行います。`get(i, j)` で結果の一マスを、`get_data()` で変換後の配列全体を取得できます。
-
 ## 使用例
 
 ```cpp
 #include "String/Grid.hpp"
 
-Grid<char> g(std::vector<std::string>{"abc", "def"});
-g.rotate90();   // 反時計回り。行は "cf", "be", "ad"。
-char cell = g.get(0, 1);            // 'f'
-auto height = g.get_H();            // 3
-const auto& board = g.get_data();   // 変換後の 3 行 2 列。
+Grid<char> g({"abc", "def"});
+g.rotate90();  // 反時計回り。行は "cf", "be", "ad"。
+char cell = g.get(0, 1);  // 'f'
+auto [i, j] = g.original_to_current(0, 0);  // (2, 0)
+for (auto [ni, nj] : g.neighbors4(i, j)) {
+    g(ni, nj) = '#';
+}
+g.print();
 ```
 
-## 操作早見表
+## 構築・要素アクセス・入出力
 
-元の添字を $(i,j)$、変換前の行数・列数を $H,W$ とします。
+C++17 以降で使えます。座標は $0$ 始まりの行・列です。寸法は非負の `int` に収めます。`Grid<T>(h, w, value)` は全要素を `value` で初期化します。値を省略した場合は `T{}` です。寸法を指定すると $0\times W$ と $H\times0$ も保持できます。`Grid<T>()` や空の行リストは $0\times0$ を作ります。
 
-| 操作 | 元の添字 $(i,j)$ の移動先 |
+`std::vector<std::vector<T>>` からの構築では全行の幅が等しいことが前提です。`std::vector<std::string>` または文字列リテラルのリストから構築すると最長行の幅に揃え、短い行の右側を空白で補います。第 2 引数に補完文字を指定できます。
+
+| 操作 | 内容 |
 | --- | --- |
-| `rotate90` | $(W-1-j,i)$（反時計回り $90^\circ$） |
-| `rotate180` | $(H-1-i,W-1-j)$ |
-| `rotate270` | $(j,H-1-i)$（時計回り $90^\circ$） |
-| `transpose` | $(j,i)$ |
-| `left_right_flip` | $(i,W-1-j)$ |
-| `upside_down` | $(H-1-i,j)$ |
-| `parallel_shift` | $((i+di)\bmod H,(j+dj)\bmod W)$。剰余は非負に正規化します。 |
+| `height()` / `width()` | 行数・列数を `int` で返す。`get_H()` / `get_W()` は従来どおり `std::size_t` を返す。 |
+| `size()` / `empty()` | 総マス数、マスが存在しないかどうか。 |
+| `in_bounds(i, j)` | 座標が範囲内か判定。負数や大きな座標にも対応。 |
+| `g(i, j)` / `get(i, j)` / `set(i, j, x)` | 参照によるアクセス、値の取得、値の更新。`Grid<bool>` の可変アクセスは `std::vector<bool>` のプロキシを使う。 |
+| `get_data()` / `row(i)` | 現在の二次元配列・行の読み取り専用参照。 |
+| `column(j)` | 列をベクトルにコピー。 |
+| `id(i, j)` / `position(id)` | 行優先の一次元番号への変換と逆変換。 |
+| `fill(x)` | 全要素を更新。 |
+| `read(in)` | 構築済みの寸法に従い書式付き入力。既定は標準入力。`char` は空白を読み飛ばすので連続した文字列も読み込める。読み取りが失敗したマス以降は以前の値を保持する。 |
+| `print(space)` / `write(out, space)` | 標準出力・指定ストリームに行ごとに出力。`space` の既定は `false` で、`true` にすると要素間に空白を入れる。 |
+| `to_strings()` | セル値を `char` に変換して文字列の配列にコピー。 |
 
-## コンストラクタ
+座標を受け取る要素アクセス・取得関数には有効な添字を渡します。寸法や要素の参照、境界判定、一次元番号との相互変換は $O(1)$ 時間です。列のコピーは $O(H)$、構築・全体の入出力・`fill` は要素操作が定数時間なら $O(1+H+HW)$ です。
 
-添字 $(i,j)$ は $0$ 始まりの行・列です。`T` は要素型です。
+## 方向と近傍
 
-```cpp
-template<typename T>
-class Grid;
-```
+`neighbors4(i,j)` は上・下・左・右、`neighbors8(i,j)` はさらに左上・右上・左下・右下を含み、この順序で範囲内の座標を返します。`dirs4` と `dirs8` は行・列の差分を保持する定数配列です。`neighbors(i,j,dirs)` は差分の並び順と重複を保ちます。`std::array<Grid<T>::Coord, N>` を渡す場合と 4・8 近傍では固定長の結果を返し、ヒープを確保しません。その他の範囲と初期化子リストでは `std::vector` を返します。時間は方向の個数に比例します。
 
-```cpp
-Grid();
-Grid(const std::vector<std::vector<T>>& grid_arg);
-Grid(std::vector<std::string> grid_arg);
-```
+`Grid<T>::move(i,j,dir)` は差分を加えた座標を `long long` のペアで返します。`wrap(i,j)` は各軸の剰余で正規化し、長さが $0$ の軸には $0$ を返します。`Grid<T>::manhattan_distance(a,b)` と `Grid<T>::chebyshev_distance(a,b)` は距離を `long long` で返します。
 
-ベクトル版では長方形のデータをコピーします。文字列版では各行を最長行に合わせて空白で右側を埋め、文字を `T` に代入します。グリッドのサイズを $H\times W$ とすると、どちらも時間・保持空間 $O(1+H+HW)$ です。デフォルト構築と空の行リストは $0\times0$ のグリッドを作ります。オフセットの初期値は $(0,0)$ です。
+## 変換と座標追跡
 
-## 要素アクセスと出力
+| 操作 | 変換前の添字 $(i,j)$ の移動先 |
+| --- | --- |
+| `rotate90()` / `rotate_ccw()` | $(W-1-j,i)$（反時計回り） |
+| `rotate180()` | $(H-1-i,W-1-j)$ |
+| `rotate270()` / `rotate_cw()` | $(j,H-1-i)$（時計回り） |
+| `transpose()` | $(j,i)$ |
+| `left_right_flip()` / `flip_horizontal()` | $(i,W-1-j)$ |
+| `upside_down()` / `flip_vertical()` | $(H-1-i,j)$ |
+| `shift(di,dj)` / `parallel_shift(di,dj)` | $((i+di)\bmod H,(j+dj)\bmod W)$。正方向は下・右。 |
 
-```cpp
-T get(int i, int j) const;
-void set(int i, int j, T x);
-size_t get_H() const;
-size_t get_W() const;
-const std::vector<std::vector<T>>& get_data() const;
-void print(bool space = false) const;
-```
+`rotate(k)` は反時計回りに $90k$ 度回します。`k` の既定値は $1$ で、負数は時計回りです。`shift` の引数は `long long`、従来の `parallel_shift` は `int` です。空グリッドのシフトは状態を維持します。
 
-`get`, `set` は $0\le i<H,\ 0\le j<W$ の要素を取得、更新します。`get_H`, `get_W` は高さと幅、`get_data` は内部の二次元ベクトルへの読み取り専用参照を返します。値のコピーを $O(1)$ とすると、これらは $O(1)$ 時間です。高さが $0$ の場合も幅を保持します。
+上下反転と行方向だけのシフトは $O(1+H)$ 時間です。左右反転、列シフト、180 度回転、および正方形での転置と 90 度単位の回転は $O(1+H+HW)$ 時間、追加空間 $O(1)$ です。長方形で縦横を交換する場合は時間・追加空間ともに $O(1+H+W+HW)$ です。変換後に要素や行を参照する場合は改めて取得してください。
 
-`print` は行ごとに標準出力へ出力します。`space=true` なら同じ行の要素間に空白を入れます。$H=0$ では何も出力しません。各要素の出力を定数時間とすると時間は $O(1+H+HW)$ です。
+`original_to_current(i,j)` と `current_to_original(i,j)` は、構築直後と現在の有効な座標を $O(1)$ で相互変換します。`offset_i()` と `offset_j()` は、シフトが加えた変位を現在の軸で表した従来の値です。元の左上の移動先には `original_to_current(0,0)` を使います。`rotated`、`transposed`、`flipped_horizontal`、`flipped_vertical`、`shifted` は座標追跡を引き継ぐコピーを返します。
 
-## グリッドの変換
+## 切り出し・検索・対称性
 
-```cpp
-void rotate90();
-void rotate180();
-void rotate270();
-void transpose();
-void left_right_flip();
-void upside_down();
-void parallel_shift(int di, int dj);
-int offset_i();
-int offset_j();
-```
+| 操作 | 内容 |
+| --- | --- |
+| `subgrid(top,bottom,left,right)` | 半開区間の範囲を切り出す。`GridRect` でも指定できる。 |
+| `pad(top,bottom,left,right,value)` | 各辺に指定した厚さの余白を付けたグリッドを返す。値の既定は `T{}`。 |
+| `bounding_box(x)` | 値 `x` の全出現を囲む最小の `GridRect` を返す。存在しない場合は `std::nullopt`。 |
+| `trim(background)` / `trimmed(background)` | 背景値以外の全マスを囲む範囲に縮める。`trim` は自身を更新し、`trimmed` は新しいグリッドを返す。すべて背景値なら $0\times0$。 |
+| `find(x)` / `find_all(x)` | 行優先の最初の座標を `std::optional` で、全座標を `std::vector` で返す。 |
+| `count(x)` / `replace(from,to)` | 出現数を数える・全出現を置換する。 |
+| `rotations()` / `symmetries()` | 反時計回りの 0・90・180・270 度の順。`symmetries` は左右反転したものの同じ 4 回転を続けて返す。 |
+| `unique_symmetries()` | `symmetries()` の出現順を保って重複を取り除く。 |
+| `is_rotation_equal(other)` / `is_symmetry_equal(other)` | 回転、または回転と反転を許して一致するか判定。 |
+| `canonical()` | 8 対称変換の中で、高さ・幅・行優先の内容の順に比較して最小のグリッドを返す。順序比較可能な要素型が必要。 |
 
-寸法 $H,W$ は `int` に収めます。いずれかが $0$ の場合、循環移動は何もしません。変換は新しい配列を作って差し替えます。定数時間の要素操作を仮定すると、変換の時間・追加空間はいずれも $O(1+H+W+HW)$ です。
-
-`offset_i()`, `offset_j()` は、循環移動で加算した変位を現在の座標軸で表し、それぞれの次元で正規化して $O(1)$ 時間で返します。回転・転置・反転では、座標の変換に合わせて変位も変換します。次元が $0$ の軸の変位は $0$ です。
+`subgrid`、`pad`、`trim`、`trimmed` の結果では左上を新たな原点とし、座標追跡とオフセットを初期化します。`==` は寸法と要素の一致を判定します。`<` は `canonical` と同じ順序を使います。図形の平行移動を許した比較には両方を `trim` してから対称性を比較します。切り出しと余白追加は出力の行数とマス数、検索・形状判定は入力の行数とマス数に比例します。対称性の操作は最大 8 通りを調べ、時間は $O(1+H+W+HW)$ です。
