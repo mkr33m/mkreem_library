@@ -6,6 +6,8 @@ documentation_of: //Algorithm/LargestSquare.hpp
 条件を満たすマスだけで構成した最大面積の正方形を求めます。各マスを右下とする正方形の最大辺長を、上・左・左上の辺長から計算します。
 
 ```cpp
+#include <vector>
+
 #include "Algorithm/LargestSquare.hpp"
 
 std::vector<std::vector<bool>> open(3, std::vector<bool>(4, true));

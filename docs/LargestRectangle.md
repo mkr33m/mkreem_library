@@ -6,6 +6,9 @@ documentation_of: //Algorithm/LargestRectangle.hpp
 条件を満たすマスだけで構成した最大面積の長方形を求めます。各行を下端としたときの高さを更新し、単調スタックでヒストグラムの最大長方形を調べます。
 
 ```cpp
+#include <string>
+#include <vector>
+
 #include "Algorithm/LargestRectangle.hpp"
 
 std::vector<std::string> rows = {"..#", "..."};
