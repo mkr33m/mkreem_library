@@ -24,7 +24,9 @@ inline Word add(Word a, Word b) {
     return sum >= mod ? sum - mod : sum;
 }
 inline Word sub(Word a, Word b) {
-    return a >= b ? a - b : a + mod - b;
+    // a,b < 2^61 なので符号なしの差の最上位ビットが借りを表す。
+    const Word x = a - b;
+    return x + ((0ULL - (x >> 63)) & mod);
 }
 inline Word mul(Word a, Word b) {
 #if defined(__SIZEOF_INT128__) && !defined(MKREEM_ROLLING_HASH_PORTABLE)
@@ -184,8 +186,29 @@ public:
     }
     void prepare(int n, bool reverse = true) const {
         assert(n >= 0);
-        extend(tables_->powers, base(), n);
-        if (reverse) extend(tables_->inverses, inverse_base(), n);
+        auto& p = tables_->powers;
+        auto& q = tables_->inverses;
+        const auto target = static_cast<std::size_t>(n);
+        if (p.size() > target && (!reverse || q.size() > target)) return;
+        if (reverse && p.size() == q.size()) {
+            // 依存関係のない二つの乗算を並べて実行できるようにする。
+            if (p.capacity() <= target) p.reserve(std::max(target + 1, p.capacity() * 2));
+            if (q.capacity() <= target) q.reserve(std::max(target + 1, q.capacity() * 2));
+            H x = p.back(), y = q.back();
+            const H b = base(), inv = inverse_base();
+            const auto first = p.size();
+            p.resize(target + 1);
+            q.resize(target + 1);
+            for (auto i = first; i <= target; ++i) {
+                x = A::mul(x, b);
+                y = A::mul(y, inv);
+                p[i] = x;
+                q[i] = y;
+            }
+        } else {
+            extend(p, base(), target);
+            if (reverse) extend(q, inverse_base(), target);
+        }
     }
     // 連結・反復だけで作った巨大な長さに比例するメモリは確保しない。
     H power(Word n) const {
