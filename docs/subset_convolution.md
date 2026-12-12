@@ -27,11 +27,15 @@ int main() {
 
 長さを $N=2^n$ とします。`V` は `std::vector<T>`、`Rows` は `std::vector<V>` です。
 
+<div markdown="1" role="region" aria-label="部分集合畳み込みと要素数別の変換" tabindex="0" style="display: grid; grid-template-columns: minmax(40rem, 1fr); overflow-x: auto;">
+
 | 呼び出し | 戻り値と入力の扱い | 時間 |
 | --- | --- | --- |
 | `ranked_zeta_transform(f)` | `const V&` を読み、要素数別の部分集合和を `Rows` で返す | $O((n+1)^2N)$ |
 | `ranked_mobius_transform(rows)` | `Rows` を値で受け取り、各行の逆変換後に対応する次数を取り出した `V` を返す | $O((n+1)^2N)$ |
 | `subset_convolution(a, b)` | 二つの `const V&` を読み、互いに素な分割の積和を `V` で返す | $O((n+1)^2N)$ |
+
+</div>
 
 ## 制約・空間計算量
 

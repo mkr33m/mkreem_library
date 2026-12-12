@@ -32,6 +32,8 @@ int main() {
 
 `f`、`a`、`b` は長さ $N+1$ の `std::vector<T>` です。どの関数も末尾に `const osa_k* sieve = nullptr` を指定できます。省略すると内部で素数表を構築します。
 
+<div markdown="1" role="region" aria-label="約数・倍数の変換と畳み込み" tabindex="0" style="display: grid; grid-template-columns: minmax(40rem, 1fr); overflow-x: auto;">
+
 | 呼び出し | 計算する値 | 戻り値と副作用 |
 | --- | --- | --- |
 | `divisor_zeta_transform(f)` | $\sum_{d\mid i} f[d]$ | `void`、`f` を更新 |
@@ -40,6 +42,8 @@ int main() {
 | `multiple_mobius_transform(f)` | 倍数方向の逆変換 | `void`、`f` を更新 |
 | `gcd_convolution(a, b)` | $\sum_{\gcd(i,j)=k}a[i]b[j]$ | 値渡しで受け取り、新しい配列を返す |
 | `lcm_convolution(a, b)` | $\sum_{\operatorname{lcm}(i,j)=k}a[i]b[j]$ | 値渡しで受け取り、新しい配列を返す |
+
+</div>
 
 ## 制約と計算量
 

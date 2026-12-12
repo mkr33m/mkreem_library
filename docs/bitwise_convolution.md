@@ -32,16 +32,24 @@ int main() {
 
 $a,b$ は同じ長さ $N=2^n$ の `std::vector<T>`、`k` は非負の `long long` です。畳み込みは引数を値で受け取り、新しい `std::vector<T>` を返します。
 
+<div markdown="1" role="region" aria-label="ビット演算の畳み込みと累乗" tabindex="0" style="display: grid; grid-template-columns: minmax(40rem, 1fr); overflow-x: auto;">
+
 | 関数 | 計算内容 | 0 乗で 1 になる添字 |
 | --- | --- | --- |
 | `or_convolution(a, b)` / `or_convolution_pow(a, k)` | $i\cup j=S$ の対を集計 | $0$ |
 | `and_convolution(a, b)` / `and_convolution_pow(a, k)` | $i\cap j=S$ の対を集計 | $N-1$ |
 | `xor_convolution(a, b)` / `xor_convolution_pow(a, k)` | $i\oplus j=S$ の対を集計 | $0$ |
 
+</div>
+
+<div markdown="1" role="region" aria-label="Walsh–Hadamard 変換" tabindex="0" style="display: grid; grid-template-columns: minmax(40rem, 1fr); overflow-x: auto;">
+
 | 変換 | 更新内容 | 戻り値 |
 | --- | --- | --- |
 | `walsh_hadamard_transform(f)` | $f[S]$ を $\sum_U(-1)^{\lvert S\cap U\rvert}f[U]$ に更新 | `void` |
 | `inverse_walsh_hadamard_transform(f)` | `f` を逆変換して上書き | `void` |
+
+</div>
 
 ## 制約・計算量
 
