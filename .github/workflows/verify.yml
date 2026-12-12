@@ -18,7 +18,7 @@ jobs:
   build:
     name: Build reference
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       CPLUS_INCLUDE_PATH: ${{ github.workspace }}/ac-library
     outputs:
@@ -47,6 +47,13 @@ jobs:
             tests/grid.cpp -o "$RUNNER_TEMP/grid-test"
           "$RUNNER_TEMP/grid-test"
 
+      - name: Check matrix operations and packed GF(2) against naive results
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/matrix.cpp -o "$RUNNER_TEMP/matrix-test"
+          "$RUNNER_TEMP/matrix-test"
+          g++ -std=c++20 -x c++ -fsyntax-only all_includes.hpp
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -68,10 +75,11 @@ jobs:
       - name: Verify the library
         id: verify
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 32
         env:
           YUKICODER_TOKEN: ${{ secrets.YUKICODER_TOKEN }}
-        run: env -u GITHUB_TOKEN oj-verify run
+        # The default 600-second timeout stops before the last tests without failing.
+        run: env -u GITHUB_TOKEN oj-verify run --timeout 2100 -j 2
 
       - name: Generate the reference
         # Without GITHUB_TOKEN, this command generates files locally for the artifact.
@@ -138,3 +146,19 @@ jobs:
           done
           echo "::error::The live site did not serve source revision $GITHUB_SHA"
           exit 1
+
+      - name: Check public matrix pages and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for header in Math/{Matrix,LinearAlgebra,MatrixProduct,MatrixPower,BinaryMatrix,StaticMatrix,SparseMatrix} Others/Ops; do
+            url="${SITE_URL%/}/$header.hpp.html"
+            html="$RUNNER_TEMP/matrix-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq 'tests/verify/matrix/' "$html"
+            echo "$url"
+            grep -m 1 '<h1' "$html"
+          done
