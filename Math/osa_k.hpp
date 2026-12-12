@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <stdexcept>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -18,6 +19,7 @@ private:
         (std::numeric_limits<int>::digits <= 32), std::uint_least16_t, int>::type;
     // 添字 i / 2 に奇数 i の最小素因数を格納する。素数と 1 は 0 のまま。
     std::vector<StoredFactor> min_factor;
+    int upper_limit;
 
     struct FactorPower {
         int prime, exponent;
@@ -60,7 +62,7 @@ public:
     /**
      * @remark O(N+1)
      */
-    osa_k(ll N) : min_factor((N + 1) / 2) {
+    osa_k(ll N) : min_factor((N + 1) / 2), upper_limit(static_cast<int>(N)) {
         std::vector<int> primes;
         // 3 より小さい奇素数はないので、N / 3 を超える i からは合成数を作れない。
         const int limit = static_cast<int>(N / 3);
@@ -80,6 +82,17 @@ public:
                 }
             }
         }
+    }
+
+    // 構築時の上限以下の n に対し、既存の最小素因数表を再利用する。
+    std::vector<int> primes_up_to(int n) const {
+        if (n < 0 || n > upper_limit)
+            throw std::out_of_range("sieve too small");
+        std::vector<int> primes;
+        if (n >= 2) primes.push_back(2);
+        for (std::size_t i = 3; i <= std::size_t(n); i += 2)
+            if (!min_factor[i / 2]) primes.push_back(static_cast<int>(i));
+        return primes;
     }
 
     /**
