@@ -5,44 +5,55 @@ documentation_of: //Math/zeta_mobius.hpp
 
 ## 概要
 
-ビット集合ごとに、その部分集合の値の総和を `subset_zeta_transform` で一括計算できます。上位集合の総和には `superset_zeta_transform` を使い、対応するメビウス変換で元に戻します。
+すべてのビット集合 $S$ について、部分集合の値の総和を一括で求めるには `subset_zeta_transform`、上位集合の総和には `superset_zeta_transform` を使います。元に戻すには、同じ方向の `mobius` を使います。最大値・最小値なども第 2 引数で指定できます。
 
 ## 使用例
 
 ```cpp
 #include "Math/zeta_mobius.hpp"
+#include <cassert>
 
-std::vector<int> f{1, 2, 4, 8};  // 添字は 00, 01, 10, 11。
-auto g = f;
-subset_zeta_transform(f);        // {1, 3, 5, 15}。部分集合の和。
-superset_zeta_transform(g);     // {15, 10, 12, 8}。上位集合の和。
-subset_mobius_transform(f);      // {1, 2, 4, 8} に戻る。
+int main() {
+    std::vector<int> f{1, 2, 4, 8};  // 添字は 00, 01, 10, 11。
+    auto g = f;
+    subset_zeta_transform(f);
+    superset_zeta_transform(g);
+    assert(f == std::vector<int>({1, 3, 5, 15}));
+    assert(g == std::vector<int>({15, 10, 12, 8}));
+    subset_mobius_transform(f);
+    superset_mobius_transform(g);
+    assert(f == g && f[3] == 8);
+
+    std::vector<int> best{3, 1, 4, 2};
+    subset_zeta_transform(best, [](int x, int y) { return std::max(x, y); });
+    assert(best == std::vector<int>({3, 3, 4, 4}));
+}
 ```
 
 ## 操作早見表
 
-右辺の $F$ は変換前の値です。
+どの関数も `std::vector<T>& f` を上書きし、戻り値は `void` です。右辺の $f$ は変換前の配列です。
 
-| 操作 | 変換後の $F[S]$ |
-| --- | --- |
-| `subset_zeta_transform` | $\sum_{U\subseteq S}F[U]$ |
-| `subset_mobius_transform` | $\sum_{U\subseteq S}(-1)^{\lvert S\setminus U\rvert} F[U]$ |
-| `superset_zeta_transform` | $\sum_{U\supseteq S}F[U]$ |
-| `superset_mobius_transform` | $\sum_{U\supseteq S}(-1)^{\lvert U\setminus S\rvert} F[U]$ |
+| 呼び出し | 既定の変換後の値 $f[S]$ | 省略可能な第 2 引数 |
+| --- | --- | --- |
+| `subset_zeta_transform(f)` | $\sum_{U\subseteq S}f[U]$ | 加算に相当する二項演算 |
+| `subset_mobius_transform(f)` | $\sum_{U\subseteq S}(-1)^{\lvert S\setminus U\rvert} f[U]$ | 減算に相当する二項演算 |
+| `superset_zeta_transform(f)` | $\sum_{U\supseteq S}f[U]$ | 加算に相当する二項演算 |
+| `superset_mobius_transform(f)` | $\sum_{U\supseteq S}(-1)^{\lvert U\setminus S\rvert} f[U]$ | 減算に相当する二項演算 |
 
-## 仕様
+## 制約と計算量
 
-```cpp
-template <typename T>
-void subset_zeta_transform(std::vector<T>& F);
-template <typename T>
-void subset_mobius_transform(std::vector<T>& F);
-template <typename T>
-void superset_zeta_transform(std::vector<T>& F);
-template <typename T>
-void superset_mobius_transform(std::vector<T>& F);
-```
+- 長さは $N=2^n$、$n\ge 0$ です。長さ 1 は変化せず、空配列や 2 のべきでない長さでは `std::invalid_argument` を送出します。
+- 既定の演算は `+` と `-` です。指定する二項演算は `op(更新先, 参照元)` で呼び、結果を更新先に代入します。ゼータ変換には可換モノイド、逆変換には可換群とその減算を使います。
+- 最大値・最小値・GCD・ビット OR・AND は集約に使えますが、一般には復元できません。XOR は同じ演算で復元できます。`Others/Ops.hpp` の `XorAndOps<int>::add` と `XorAndOps<int>::sub` も指定できます。
+- 中間値まで型に収めます。例えば `{-1, 0, INT_MAX, 1}` の部分集合和はすべて `int` に収まりますが、途中で `INT_MAX + 1` が現れるので `long long` などが必要です。
+- 時間は $O(1+n2^n)$、追加空間は $O(1)$ です。各段で添字の 1 ビットだけが異なる対をまとめて処理し、全体で $n2^n/2$ 回更新します。
 
-ゼータ変換には `+` が可換モノイド上の演算であることを、メビウス変換と逆変換の関係には可換群上の加算と減算であることを要求します。
+## 高速化と関連操作
 
-`F` の長さは $2^n$、$n\ge0$ とし、$2^n$ が正の `int` に収まる必要があります。各ビットについて一回配列を走査するため、時間 $O(1+n2^n)$、追加空間 $O(1)$ です。
+下位ビットの処理を最大 32 KiB のブロックにまとめます。x86-64 の GCC / Clang では、長さ 64 以上の 32・64 ビット整数および ACL の 32 ビット `static_modint` に対し、実行時に AVX2 の有無を判定します。ほかの型や演算指定時は汎用版を使います。`MKREEM_ZETA_PORTABLE` を全翻訳単位で定義すると明示的な AVX2 実装を無効にできます。
+
+- 集合の和・積・対称差による畳み込みには [ビット演算の畳み込み](bitwise_convolution.hpp.html) を使います。
+- 要素数別の和や互いに素な分割には [部分集合畳み込み](subset_convolution.hpp.html) を使います。
+- 整数の約数・倍数についての和には [整除関係の変換](divisor_transform.hpp.html) を使います。
+- [ベンチマークと再現方法](https://github.com/mkr33m/mkreem_library/blob/main/benchmarks/zeta_mobius.md)

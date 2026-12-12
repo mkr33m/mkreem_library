@@ -1,0 +1,56 @@
+---
+title: ビット演算の畳み込み・Walsh–Hadamard 変換
+documentation_of: //Math/bitwise_convolution.hpp
+---
+
+## 概要
+
+添字を OR・AND・XOR した結果ごとに、積 $a[i]b[j]$ の総和を求めます。同じ配列を何回も畳み込む場合は `_pow` で終わる関数を使います。XOR の変換結果だけを使いたい場合は `walsh_hadamard_transform` を選びます。
+
+## 使用例
+
+```cpp
+#include "Math/bitwise_convolution.hpp"
+#include <cassert>
+
+int main() {
+    using V = std::vector<long long>;
+    V a{1, 2, 3, 4}, b{5, 6, 7, 8};
+    assert(or_convolution(a, b) == V({5, 28, 43, 184}));
+    assert(and_convolution(a, b) == V({103, 52, 73, 32}));
+    assert(xor_convolution(a, b) == V({70, 68, 62, 60}));
+    assert(and_convolution_pow(a, 0) == V({0, 0, 0, 1}));
+    assert(xor_convolution_pow(a, 2) == xor_convolution(a, a));
+    walsh_hadamard_transform(a);
+    assert(a == V({10, -2, -4, 0}));
+    inverse_walsh_hadamard_transform(a);
+    assert(a == V({1, 2, 3, 4}));
+}
+```
+
+## 操作早見表
+
+$a,b$ は同じ長さ $N=2^n$ の `std::vector<T>`、`k` は非負の `long long` です。畳み込みは引数を値で受け取り、新しい `std::vector<T>` を返します。
+
+| 関数 | 計算内容 | 0 乗で 1 になる添字 |
+| --- | --- | --- |
+| `or_convolution(a, b)` / `or_convolution_pow(a, k)` | $i\cup j=S$ の対を集計 | $0$ |
+| `and_convolution(a, b)` / `and_convolution_pow(a, k)` | $i\cap j=S$ の対を集計 | $N-1$ |
+| `xor_convolution(a, b)` / `xor_convolution_pow(a, k)` | $i\oplus j=S$ の対を集計 | $0$ |
+
+| 変換 | 更新内容 | 戻り値 |
+| --- | --- | --- |
+| `walsh_hadamard_transform(f)` | $f[S]$ を $\sum_U(-1)^{\lvert S\cap U\rvert}f[U]$ に更新 | `void` |
+| `inverse_walsh_hadamard_transform(f)` | `f` を逆変換して上書き | `void` |
+
+## 制約・計算量
+
+- 空配列、2 のべきでない長さ、長さの不一致、負の指数では `std::invalid_argument` を送出します。長さ 1 も扱えます。
+- 係数には加減乗算を持つ可換環を使います。累乗には 0 と 1 も必要です。変換途中や点ごとの積・累乗も型に収めます。
+- XOR の逆変換では 2 で割ります。体などでは $N$ が可逆であることが必要です。法が偶数の ACL `static_modint` では長さ 2 以上の逆変換に `std::domain_error` を送出します。
+- 符号付き整数では各段で和と差を 2 で割ります。割り切れないときは `std::domain_error` を送出し、配列は途中まで更新される場合があります。符号なし整数での逆変換には対応していません。
+- 変換と通常の畳み込みは時間 $O(1+nN)$、累乗は $O(N(1+n+\log(k+1)))$ です。変換の追加空間は $O(1)$、畳み込みと累乗の作業空間は引数のコピーを含めて $O(N)$ です。
+
+## 原理
+
+OR は部分集合方向、AND は上位集合方向の [ゼータ変換](zeta_mobius.hpp.html) で点ごとの積に移ります。XOR は和と差を取る Walsh–Hadamard 変換で同様に処理します。累乗は一度変換し、各要素を二分累乗してから逆変換します。

@@ -1,0 +1,64 @@
+#include "../Math/zeta_mobius.hpp"
+#include <atcoder/modint>
+#include <algorithm>
+#include <chrono>
+#include <iomanip>
+#include <iostream>
+#include <random>
+#include <stdexcept>
+
+using Mint = atcoder::modint998244353;
+using Clock = std::chrono::steady_clock;
+std::mt19937 rng(20261212);
+
+// ac9e5af の subset_zeta_transform と同じ走査。
+template <typename T>
+void legacy(std::vector<T>& f) {
+    int n = 0;
+    while ((1 << n) < int(f.size())) ++n;
+    for (int i = 0; i < n; ++i)
+        for (int s = 0; s < (1 << n); ++s)
+            if (s & (1 << i)) f[s] = f[s] + f[s - (1 << i)];
+}
+
+template <typename T>
+void compare(const char* type, int bits) {
+    std::vector<T> a(1 << bits);
+    for (auto& x : a) {
+        if constexpr (std::is_same_v<T, Mint>) x = rng();
+        else x = int(rng() % 101) - 50;
+    }
+    auto expected = a;
+    legacy(expected);
+    using Function = void (*)(std::vector<T>&);
+    Function run[] = {legacy<T>, [](auto& b) { subset_zeta_transform(b, std::plus<>{}); },
+                      [](auto& b) { subset_zeta_transform(b); }};
+    std::vector<double> samples[3];
+    auto b = a;
+    // 最初の 1 回はウォームアップ。その後は開始位置を変えて交互に測る。
+    for (int round = 0; round <= 9; ++round) {
+        for (int j = 0; j < 3; ++j) {
+            const int i = (j + round) % 3;
+            b = a;
+            auto start = Clock::now();
+            run[i](b);
+            auto end = Clock::now();
+            if (b != expected) throw std::runtime_error("different results");
+            if (round) samples[i].push_back(std::chrono::duration<double, std::milli>(end - start).count());
+        }
+    }
+    for (auto& sample : samples) std::sort(sample.begin(), sample.end());
+    double old = samples[0][4], portable = samples[1][4], current = samples[2][4];
+    std::cout << type << ',' << bits << ',' << old << ',' << portable << ',' << current
+              << ',' << old / current << ',' << portable / current << '\n';
+}
+
+int main() {
+    std::cout << "type,n,legacy_ms,portable_ms,auto_ms,legacy_over_auto,portable_over_auto\n"
+              << std::fixed << std::setprecision(6);
+    for (int bits : {12, 16, 20, 22}) {
+        compare<int>("int", bits);
+        compare<long long>("long_long", bits);
+        compare<Mint>("mod998244353", bits);
+    }
+}
