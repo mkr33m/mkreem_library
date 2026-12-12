@@ -63,10 +63,23 @@ jobs:
             tests/zeta_mobius.cpp -o "$RUNNER_TEMP/zeta-portable"
           "$RUNNER_TEMP/zeta-portable"
 
+      - name: Check rolling hashes against naive sequences and grids
+        run: |
+          sources=(tests/rolling_hash.cpp tests/rolling_hash_other_tu.cpp tests/rolling_hash_2d.cpp)
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            "${sources[@]}" -o "$RUNNER_TEMP/rolling-hash-test"
+          "$RUNNER_TEMP/rolling-hash-test"
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -DMKREEM_ROLLING_HASH_PORTABLE \
+            "${sources[@]}" -o "$RUNNER_TEMP/rolling-hash-portable"
+          "$RUNNER_TEMP/rolling-hash-portable"
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+
+      - name: Compile and run the rolling hash examples
+        run: python .github/scripts/check_rolling_hash_examples.py
 
       - name: Install verification-helper
         # verification-helper 5.6 imports pkg_resources, removed in setuptools 81.
@@ -111,6 +124,9 @@ jobs:
       - name: Check the rendered reference
         run: |
           python .github/scripts/check_reference.py
+          for header in RollingHash DynamicRollingHash DequeRollingHash EditableRollingHash RollingHash2D DynamicRollingHash2D detail/rolling_hash_core; do
+            grep -Fq 'tests/verify/rolling_hash/' "_site/String/$header.hpp.html"
+          done
           for header in zeta_mobius bitwise_convolution subset_convolution set_power_series divisor_transform osa_k; do
             grep -Fq 'tests/verify/zeta/' "_site/Math/$header.hpp.html"
           done
@@ -190,6 +206,22 @@ jobs:
             grep -Fq '使用例' "$html"
             grep -Fq 'Verified with' "$html"
             grep -Fq 'tests/verify/zeta/' "$html"
+            echo "$url"
+            grep -m 1 '<h1' "$html"
+          done
+
+      - name: Check public rolling hash pages and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for header in RollingHash DynamicRollingHash DequeRollingHash EditableRollingHash RollingHash2D DynamicRollingHash2D detail/rolling_hash_core; do
+            url="${SITE_URL%/}/String/$header.hpp.html"
+            html="$RUNNER_TEMP/rolling-hash-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/String/$header.hpp" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq 'tests/verify/rolling_hash/' "$html"
             echo "$url"
             grep -m 1 '<h1' "$html"
           done

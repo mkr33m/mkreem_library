@@ -1,0 +1,136 @@
+#include <chrono>
+#include <iomanip>
+#include <iostream>
+#include "../String/RollingHash.hpp"
+#include "../String/DynamicRollingHash.hpp"
+#include "../String/EditableRollingHash.hpp"
+#include "../String/DequeRollingHash.hpp"
+#include "../String/DynamicRollingHash2D.hpp"
+#include "legacy.hpp"
+
+using U = unsigned long long;
+using Clock = std::chrono::steady_clock;
+using Old = legacy::RollingHash;
+volatile U sink;
+
+template<class F>
+void measure(const char* name, int operations, F task) {
+    auto run = [&](int reps) {
+        auto start = Clock::now();
+        for (int i = 0; i < reps; ++i) {
+            asm volatile("" ::: "memory");
+            sink = task();
+        }
+        return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+    };
+    int reps = 1;
+    while (run(reps) < 12) reps *= 2;
+    std::array<double, 5> times;
+    for (auto& t : times) t = run(reps) / reps;
+    std::sort(times.begin(), times.end());
+    std::cout << name << ',' << operations << ',' << reps << ',' << times[0] << ',' << times[2]
+              << ',' << times[4] << ',' << times[2] * 1e6 / operations << '\n';
+}
+
+int main() {
+    std::cout << std::fixed << std::setprecision(6)
+              << "operation,operations,repetitions,min_ms,median_ms,max_ms,median_ns_per_operation\n";
+    constexpr int n = 200000, q = 300000;
+    std::mt19937_64 gen(79483);
+    std::string s(n, ' ');
+    for (char& c : s) c = 'a' + gen() % 26;
+    std::vector<std::pair<int, int>> ranges(q);
+    for (auto& [l, r] : ranges) {
+        l = gen() % n;
+        r = gen() % n;
+        if (l > r) std::swap(l, r);
+        ++r;
+    }
+    const Old original(s);
+    const RollingHash current(s);
+    const U base = current.base();
+    measure("mul_split", 1000000, [&] {
+        U v = base;
+        for (int i = 0; i < 1000000; ++i) v = Old::mul(v, base);
+        return v;
+    });
+    measure("mul_default", 1000000, [&] {
+        U v = base;
+        for (int i = 0; i < 1000000; ++i) v = RollingHash::mul(v, base);
+        return v;
+    });
+    measure("build_old", n, [&] { return Old(s).get(0, n); });
+    measure("build_shared", n, [&] { return RollingHash(s).all_hash(); });
+    measure("build_forward", n, [&] { return ForwardRollingHash(s).all_hash(); });
+    measure("build_new_context", n, [&] { return RollingHash(s, RollingHashContext<>(base)).all_hash(); });
+    const std::string one = "a";
+    measure("rebuild_old", 10000, [&] {
+        Old a("");
+        for (int i = 0; i < 10000; ++i) a.rebuild(one);
+        return a.get(0, 10000) ^ a.get_rev(0, 9998);
+    });
+    for (int len : {10000, 100000, 1000000}) {
+        measure("rebuild_new", len, [&] {
+            RollingHash a;
+            for (int i = 0; i < len; ++i) a.rebuild(one);
+            return a.get(0, len) ^ a.get_rev(0, len - 2);
+        });
+    }
+    auto query = [&](const auto& a) {
+        U ans = 0;
+        for (auto [l, r] : ranges) ans += a.get(l, r);
+        return ans;
+    };
+    measure("get_old", q, [&] { return query(original); });
+    measure("get_new", q, [&] { return query(current); });
+    auto lcp = [&](const auto& a) {
+        U ans = 0;
+        for (auto [l, r] : ranges) ans += a.LCP(a, l, n, r, n);
+        return ans;
+    };
+    measure("lcp_old", q, [&] { return lcp(original); });
+    measure("lcp_new", q, [&] { return lcp(current); });
+    const auto needle = current.value(42, 54);
+    measure("count", n - 11, [&] { return current.count(needle); });
+    measure("deque_window", n, [&] {
+        DequeRollingHash a;
+        U ans = 0;
+        for (char c : s) {
+            a.push_back(c);
+            if (a.size() > 12) a.pop_front();
+            ans += a.all_hash();
+        }
+        return ans;
+    });
+    DynamicRollingHash d(s);
+    measure("set_and_palindrome", q, [&] {
+        U ans = 0;
+        for (auto [l, r] : ranges) {
+            d.set(l, s[r - 1]);
+            ans += d.is_palindrome(l, r);
+        }
+        return ans;
+    });
+    EditableRollingHash e(s);
+    measure("reverse_and_get", 20000, [&] {
+        U ans = 0;
+        for (int i = 0; i < 20000; ++i) {
+            auto [l, r] = ranges[i];
+            e.reverse(l, r);
+            ans += e.get(l, r);
+        }
+        return ans;
+    });
+    auto cell = [&](int i, int j) { return s[i * 500 + j]; };
+    measure("grid_build", n, [&] { return RollingHash2D(400, 500, cell).all_hash(); });
+    DynamicRollingHash2D grid(400, 500, cell);
+    measure("grid_set_and_get", q, [&] {
+        U ans = 0;
+        for (auto [l, r] : ranges) {
+            const int i = l / 500, j = l % 500;
+            grid.set(i, j, s[r - 1]);
+            ans += grid.get(i, 400, j, 500);
+        }
+        return ans;
+    });
+}
