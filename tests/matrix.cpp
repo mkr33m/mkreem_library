@@ -245,6 +245,32 @@ void semiring(Matrix<Ops> a) {
     throws<std::invalid_argument>([&] { a.pow(-1); });
 }
 
+template <typename T>
+void numeric_cases() {
+    for (int n : {1,23,24,25,29,48,71}) {
+        int m = 97;
+        for (int l : {1,15,16,17,24,32,61}) {
+            Mat<T> a(n,m), b(m,l);
+            std::vector<T> x, y, z(n*l);
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < m; ++j) {
+                    a(i,j) = int(rng()%17)-8;
+                    x.push_back(a(i,j));
+                }
+            for (int i = 0; i < m; ++i)
+                for (int j = 0; j < l; ++j) {
+                    b(i,j) = int(rng()%17)-8;
+                    y.push_back(b(i,j));
+                }
+            auto expected = naive(a,b);
+            assert(a*b == expected);
+            matrix_detail::product<AddMulOps<T>,false>(x,y,z,n,m,l);
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < l; ++j) assert(z[i*l+j] == expected(i,j));
+        }
+    }
+}
+
 void check_api() {
     Mat<int> a = {{1,2,3},{4,5,6}};
     a[1][0] = a(0,1);
@@ -325,6 +351,10 @@ void check_api() {
 int main() {
     check_api();
     check_linear();
+    numeric_cases<int>();
+    numeric_cases<unsigned>();
+    numeric_cases<float>();
+    numeric_cases<double>();
     mod_cases<998244353>();
     mod_cases<1000000007>();
     mod_cases<2147483647>();
@@ -337,6 +367,7 @@ int main() {
     check_binary(300,521,65,3);
     check_binary(281,512,129,49);
     check_binary(789,131,128,51);
+    check_binary(777,137,195,50);
     check_binary(258,271,7,0);
     std::cout << "matrix regressions passed\n";
 }

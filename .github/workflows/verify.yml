@@ -146,3 +146,19 @@ jobs:
           done
           echo "::error::The live site did not serve source revision $GITHUB_SHA"
           exit 1
+
+      - name: Check public matrix pages and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for header in Math/{Matrix,LinearAlgebra,MatrixProduct,MatrixPower,BinaryMatrix,StaticMatrix,SparseMatrix} Others/Ops; do
+            url="${SITE_URL%/}/$header.hpp.html"
+            html="$RUNNER_TEMP/matrix-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq 'tests/verify/matrix/' "$html"
+            echo "$url"
+            grep -m 1 '<h1' "$html"
+          done

@@ -106,6 +106,53 @@ void mod_product(const T* a, const T* b, T* c, int n, int m, int l) {
 }
 
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+// 6 行 × 2 ベクトルの外積を加算。連続でない右辺をパネルにまとめて再利用する。
+// vector_size を使い、整数積と浮動小数点積でループの実装を共有する。
+template <typename T>
+__attribute__((target("avx2,fma")))
+void numeric_product(const T* a, const T* b, T* c, int n, int m, int l) {
+    typedef T V __attribute__((vector_size(32)));
+    constexpr int width = 64 / sizeof(T);
+    std::vector<T> panel(std::size_t(m) * width);
+    int h = n / 6 * 6;
+    for (int j = 0; j < l;) {
+        int len = std::min(width, l - j);
+        for (int k = 0; k < m; ++k) {
+            auto* dst = panel.data() + std::size_t(k) * width;
+            std::copy_n(b + std::size_t(k) * l + j, len, dst);
+            std::fill(dst + len, dst + width, T(0));
+        }
+        for (int i = 0; i < h; i += 6) {
+            V s[12] = {};
+            for (int k = 0; k < m; ++k) {
+                const T* src = panel.data() + std::size_t(k) * width;
+                V v, w;
+                __builtin_memcpy(&v, src, sizeof(V));
+                __builtin_memcpy(&w, src + width/2, sizeof(V));
+                #pragma GCC unroll 6
+                for (int r = 0; r < 6; ++r) {
+                    const auto x = a[std::size_t(i + r) * m + k];
+                    s[2*r] += x * v;
+                    s[2*r+1] += x * w;
+                }
+            }
+            #pragma GCC unroll 6
+            for (int r = 0; r < 6; ++r) {
+                T tmp[width];
+                __builtin_memcpy(tmp, &s[2*r], sizeof(V));
+                __builtin_memcpy(tmp + width/2, &s[2*r+1], sizeof(V));
+                std::copy_n(tmp, len, c + std::size_t(i + r) * l + j);
+            }
+        }
+        j += len;
+    }
+    for (int i = h; i < n; ++i)
+        for (int k = 0; k < m; ++k) {
+            T x = a[std::size_t(i) * m + k];
+            for (int j = 0; j < l; ++j) c[std::size_t(i) * l + j] += x * b[std::size_t(k) * l + j];
+        }
+}
+
 // 4 行 × 8 列の部分積をレジスタに保持。パネルの並べ替えで偶数・奇数レーンを分ける。
 template <typename T>
 __attribute__((target("avx2")))
@@ -163,12 +210,38 @@ void avx_product(const T* a, const T* b, T* c, int n, int m, int l) {
 }
 #endif
 
+// 疎な左辺では各行の非零項だけをまとめ、係数ごとの剰余を省く。
+template <typename T>
+void sparse_mod_product(const T* a, const T* b, T* c, int n, int m, int l) {
+    using Mod = LazyMod<T::mod()>;
+    std::vector<U64> s(l);
+    for (int i = 0; i < n; ++i) {
+        int count = 0;
+        std::fill(s.begin(), s.end(), 0);
+        for (int k = 0; k < m; ++k) {
+            U64 x = a[std::size_t(i)*m+k].val();
+            if (!x) continue;
+            const auto* src = b + std::size_t(k) * l;
+            for (int j = 0; j < l; ++j) s[j] += x * src[j].val();
+            if (++count == Mod::batch) {
+                for (auto& v : s) v = Mod::reduce(v);
+                count = 0;
+            }
+        }
+        for (int j = 0; j < l; ++j) c[std::size_t(i)*l+j] = T::raw(s[j] % T::mod());
+    }
+}
+
 template <typename Ops>
 void multiply(const std::vector<typename Ops::T>& a, const std::vector<typename Ops::T>& b,
               std::vector<typename Ops::T>& c, int n, int m, int l) {
     if (!n || !m || !l) return;
     if constexpr (Comparable<typename Ops::T>::value) {
-        if (sparse<Ops>(a)) return product<Ops, true>(a, b, c, n, m, l);
+        if (sparse<Ops>(a)) {
+            if constexpr (fast_mod<Ops>)
+                return sparse_mod_product(a.data(), b.data(), c.data(), n, m, l);
+            else return product<Ops, true>(a, b, c, n, m, l);
+        }
     }
     if constexpr (fast_mod<Ops>) {
         if (m >= 8) {
@@ -179,6 +252,16 @@ void multiply(const std::vector<typename Ops::T>& a, const std::vector<typename 
             return mod_product(a.data(), b.data(), c.data(), n, m, l);
         }
     }
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+    using T = typename Ops::T;
+    if constexpr (std::is_same_v<Ops, AddMulOps<T>> &&
+                  (std::is_same_v<T, double> || std::is_same_v<T, float> ||
+                   std::is_same_v<T, int> || std::is_same_v<T, unsigned>)) {
+        if (n >= 24 && m >= 16 && l >= 16 &&
+            __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma"))
+            return numeric_product(a.data(), b.data(), c.data(), n, m, l);
+    }
+#endif
     product<Ops, false>(a, b, c, n, m, l);
 }
 } // namespace matrix_detail

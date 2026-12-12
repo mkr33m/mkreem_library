@@ -19,7 +19,7 @@ class BinaryMatrix {
         if (i != j) std::swap_ranges(ptr(i), ptr(i) + stride, ptr(j));
     }
     // 表の添字はピボット列に立っているビットそのもの。欠けた列の圧縮は不要。
-    void build_table(std::vector<Word>& table, int start, int col, unsigned bits) const {
+    void build_table(Word* table, int start, int col, unsigned bits) const {
         int first = col / 64;
         unsigned done = 0;
         while (bits) {
@@ -27,8 +27,8 @@ class BinaryMatrix {
             auto* src = ptr(start++);
             unsigned subset = done;
             for (;;) {
-                auto* dst = table.data() + std::size_t(subset | bit_value) * stride;
-                auto* prev = table.data() + std::size_t(subset) * stride;
+                auto* dst = table + std::size_t(subset | bit_value) * stride;
+                auto* prev = table + std::size_t(subset) * stride;
                 for (int k = first; k < stride; ++k) dst[k] = prev[k] ^ src[k];
                 if (!subset) break;
                 subset = (subset - 1) & done;
@@ -68,7 +68,7 @@ class BinaryMatrix {
             bits |= 1u << (j - col);
             pivots.push_back(j);
         }
-        build_table(table, start, col, bits);
+        build_table(table.data(), start, col, bits);
         for (int i = reduced ? 0 : end; i < n; ++i) {
             if (i == start) i = end;
             if (i == n) break;
@@ -187,11 +187,30 @@ public:
         if (n >= 128 && m >= 64 && count >= 800 && b.stride <= 4096) {
             // M4RM。行数が少ないときは 4 ビット表に抑える。
             int width = n >= 768 ? 8 : 4;
-            std::vector<Word> table((1 << width) * b.stride);
-            for (int j = 0; j < m;) {
+            // 4 組を同時に処理すると、結果行列への読み書きは 1/4 になる。
+            const int pitch = (1 << width) * b.stride;
+            const bool group = width == 8 && b.stride <= 128;
+            std::vector<Word> table(pitch * (group ? 4 : 1));
+            int j = 0;
+            if (group) {
+                for (; j <= m - 32; j += 32) {
+                    for (int t = 0; t < 4; ++t)
+                        b.build_table(table.data() + t*pitch, j + t*8, 0, 255);
+                    for (int i = 0; i < n; ++i) {
+                        Word x = ptr(i)[j/64] >> (j%64);
+                        auto* dst = c.ptr(i);
+                        const Word* src[4];
+                        for (int t = 0; t < 4; ++t)
+                            src[t] = table.data() + t*pitch + ((x >> (8*t)) & 255)*b.stride;
+                        for (int k = 0; k < b.stride; ++k)
+                            dst[k] ^= src[0][k] ^ src[1][k] ^ src[2][k] ^ src[3][k];
+                    }
+                }
+            }
+            while (j < m) {
                 int len = std::min(width, m - j);
                 unsigned bits = (1u << len) - 1;
-                b.build_table(table, j, 0, bits);
+                b.build_table(table.data(), j, 0, bits);
                 for (int i = 0; i < n; ++i) {
                     unsigned x = (ptr(i)[j/64] >> (j%64)) & bits;
                     if (x) add_row(c.ptr(i), table.data() + x * b.stride, b.stride);
