@@ -1,0 +1,186 @@
+#ifndef MatrixProduct_HPP
+#define MatrixProduct_HPP
+
+#include <algorithm>
+#include <cstdint>
+#include <type_traits>
+#include <utility>
+#include <vector>
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+#include <immintrin.h>
+#endif
+#include "../Others/Ops.hpp"
+
+// ACL を利用しないコードには modint.hpp の依存を追加しない。
+namespace atcoder {
+template <int m, std::enable_if_t<(1 <= m)>*> struct static_modint;
+template <int id> struct dynamic_modint;
+}
+
+namespace matrix_detail {
+using U64 = std::uint64_t;
+template <typename T> inline constexpr bool is_static_mint = false;
+template <int m, std::enable_if_t<(1 <= m)>* p>
+inline constexpr bool is_static_mint<atcoder::static_modint<m, p>> = true;
+template <typename T> inline constexpr bool is_dynamic_mint = false;
+template <int id> inline constexpr bool is_dynamic_mint<atcoder::dynamic_modint<id>> = true;
+template <typename Ops> inline constexpr bool fast_mod =
+    std::is_same_v<Ops, AddMulOps<typename Ops::T>> && is_static_mint<typename Ops::T>;
+
+template <typename T, typename = void> struct Comparable : std::false_type {};
+template <typename T>
+struct Comparable<T, std::void_t<decltype(bool(std::declval<const T&>() == std::declval<const T&>()))>>
+    : std::true_type {};
+
+// 乱数は不要。判定は性能だけに影響し、零元と一致する項だけを飛ばす。
+template <typename Ops>
+bool sparse(const std::vector<typename Ops::T>& a) {
+    if constexpr (Comparable<typename Ops::T>::value) {
+        if (a.size() >= 128) {
+            int zeros = 0;
+            const auto z = Ops::zero();
+            for (int i = 0; i < 64; ++i)
+                zeros += bool(a[(a.size() * i / 64 + i * 17) % a.size()] == z);
+            return zeros >= (fast_mod<Ops> ? 48 : 16);
+        }
+    }
+    return false;
+}
+
+template <typename Ops, bool SkipZero>
+void product(const std::vector<typename Ops::T>& a, const std::vector<typename Ops::T>& b,
+             std::vector<typename Ops::T>& c, int n, int m, int l) {
+    using T = typename Ops::T;
+    // 小行列は単一ブロック。k の昇順と左右の順序を保つ。
+    const std::size_t block = SkipZero || b.size() <= 32768 / sizeof(T) ? m : 64;
+    for (std::size_t kk = 0; kk < std::size_t(m); kk += block) {
+        const std::size_t end = std::min(kk + block, std::size_t(m));
+        for (int i = 0; i < n; ++i) {
+            auto dst = c.begin() + std::size_t(i) * l;
+            for (std::size_t k = kk; k < end; ++k) {
+                const T x = a[std::size_t(i) * m + k];
+                if constexpr (SkipZero) {
+                    if (x == Ops::zero()) continue;
+                }
+                const auto src = b.begin() + k * l;
+                for (int j = 0; j < l; ++j)
+                    dst[j] = Ops::add(dst[j], Ops::mul(x, src[j]));
+            }
+        }
+    }
+}
+
+// 途中の値を 2^63 未満に戻す。fold は p の倍数、1 区間の増分は fold 以下。
+template <int P>
+struct LazyMod {
+    static constexpr U64 high = U64(1) << 63;
+    static constexpr U64 fold = high / P * P;
+    static constexpr U64 square = U64(P - 1) * (P - 1);
+    static constexpr int batch = int(std::min<U64>(256, fold / (square ? square : 1)));
+    static U64 reduce(U64 x) { return x - ((U64(0) - (x >> 63)) & fold); }
+};
+
+template <typename T>
+void mod_product(const T* a, const T* b, T* c, int n, int m, int l) {
+    using Mod = LazyMod<T::mod()>;
+    constexpr int width = 128;
+    for (std::size_t j = 0; j < std::size_t(l); j += width) {
+        const int len = std::min<std::size_t>(width, l - j);
+        for (int i = 0; i < n; ++i) {
+            alignas(64) U64 s[width];
+            std::fill_n(s, len, 0);
+            for (int k = 0; k < m;) {
+                const int end = k + std::min(Mod::batch, m - k);
+                for (; k < end; ++k) {
+                    U64 x = a[std::size_t(i) * m + k].val();
+                    const auto* row = b + std::size_t(k) * l + j;
+                    for (int t = 0; t < len; ++t) s[t] += x * row[t].val();
+                }
+                if (k < m)
+                    for (int t = 0; t < len; ++t) s[t] = Mod::reduce(s[t]);
+            }
+            for (int t = 0; t < len; ++t)
+                c[std::size_t(i) * l + j + t] = T::raw(s[t] % T::mod());
+        }
+    }
+}
+
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+// 4 行 × 8 列の部分積をレジスタに保持。パネルの並べ替えで偶数・奇数レーンを分ける。
+template <typename T>
+__attribute__((target("avx2")))
+void avx_product(const T* a, const T* b, T* c, int n, int m, int l) {
+    using Mod = LazyMod<T::mod()>;
+    const auto fold = _mm256_set1_epi64x(static_cast<long long>(Mod::fold));
+    std::vector<unsigned> panel(std::size_t(m) * 8);
+    for (int j = 0; j <= l - 8; j += 8) {
+        for (int k = 0; k < m; ++k) {
+            const T* p = b + std::size_t(k) * l + j;
+            for (int t = 0; t < 4; ++t) {
+                panel[std::size_t(k) * 8 + 2 * t] = p[t].val();
+                panel[std::size_t(k) * 8 + 2 * t + 1] = p[t + 4].val();
+            }
+        }
+        for (int i = 0; i <= n - 4; i += 4) {
+            __m256i s[8] = {};
+            for (int k = 0; k < m;) {
+                const int end = k + std::min(m - k, Mod::batch);
+                for (; k < end; ++k) {
+                    const auto v = _mm256_loadu_si256(
+                        reinterpret_cast<const __m256i*>(panel.data() + std::size_t(k) * 8));
+                    const auto w = _mm256_srli_epi64(v, 32);
+                    #pragma GCC unroll 4
+                    for (int r = 0; r < 4; ++r) {
+                        const auto x = _mm256_set1_epi32(a[std::size_t(i + r) * m + k].val());
+                        s[2*r] = _mm256_add_epi64(s[2*r], _mm256_mul_epu32(x, v));
+                        s[2*r+1] = _mm256_add_epi64(s[2*r+1], _mm256_mul_epu32(x, w));
+                    }
+                }
+                #pragma GCC unroll 8
+                for (int t = 0; t < 8; ++t) {
+                    auto mask = _mm256_cmpgt_epi64(_mm256_setzero_si256(), s[t]);
+                    s[t] = _mm256_sub_epi64(s[t], _mm256_and_si256(mask, fold));
+                }
+            }
+            for (int r = 0; r < 4; ++r) {
+                alignas(32) U64 tmp[8];
+                _mm256_store_si256(reinterpret_cast<__m256i*>(tmp), s[2*r]);
+                _mm256_store_si256(reinterpret_cast<__m256i*>(tmp+4), s[2*r+1]);
+                for (int t = 0; t < 8; ++t)
+                    c[std::size_t(i + r) * l + j + t] = T::raw(tmp[t] % T::mod());
+            }
+        }
+    }
+    int h = n / 4 * 4;
+    if (n != h) mod_product(a + std::size_t(h)*m, b, c + std::size_t(h)*l, n-h, m, l);
+    for (int i = 0; i < h; ++i) {
+        for (int j = l / 8 * 8; j < l; ++j) {
+            T x = 0;
+            for (int k = 0; k < m; ++k) x += a[std::size_t(i)*m+k] * b[std::size_t(k)*l+j];
+            c[std::size_t(i)*l+j] = x;
+        }
+    }
+}
+#endif
+
+template <typename Ops>
+void multiply(const std::vector<typename Ops::T>& a, const std::vector<typename Ops::T>& b,
+              std::vector<typename Ops::T>& c, int n, int m, int l) {
+    if (!n || !m || !l) return;
+    if constexpr (Comparable<typename Ops::T>::value) {
+        if (sparse<Ops>(a)) return product<Ops, true>(a, b, c, n, m, l);
+    }
+    if constexpr (fast_mod<Ops>) {
+        if (m >= 8) {
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+            if (n >= 16 && l >= 8 && __builtin_cpu_supports("avx2"))
+                return avx_product(a.data(), b.data(), c.data(), n, m, l);
+#endif
+            return mod_product(a.data(), b.data(), c.data(), n, m, l);
+        }
+    }
+    product<Ops, false>(a, b, c, n, m, l);
+}
+} // namespace matrix_detail
+
+#endif // MatrixProduct_HPP
