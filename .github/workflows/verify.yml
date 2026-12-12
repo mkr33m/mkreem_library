@@ -54,6 +54,15 @@ jobs:
           "$RUNNER_TEMP/matrix-test"
           g++ -std=c++20 -x c++ -fsyntax-only all_includes.hpp
 
+      - name: Check transforms, convolutions and set power series
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/zeta_mobius.cpp -o "$RUNNER_TEMP/zeta-test"
+          "$RUNNER_TEMP/zeta-test"
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -DMKREEM_ZETA_PORTABLE \
+            tests/zeta_mobius.cpp -o "$RUNNER_TEMP/zeta-portable"
+          "$RUNNER_TEMP/zeta-portable"
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -98,7 +107,11 @@ jobs:
           verbose: false
 
       - name: Check the rendered reference
-        run: python .github/scripts/check_reference.py
+        run: |
+          python .github/scripts/check_reference.py
+          for header in zeta_mobius bitwise_convolution subset_convolution set_power_series divisor_transform osa_k; do
+            grep -Fq 'tests/verify/zeta/' "_site/Math/$header.hpp.html"
+          done
 
       - name: Upload the Pages artifact
         if: github.ref == 'refs/heads/main'
@@ -159,6 +172,22 @@ jobs:
             grep -Fq '使用例' "$html"
             grep -Fq 'Verified with' "$html"
             grep -Fq 'tests/verify/matrix/' "$html"
+            echo "$url"
+            grep -m 1 '<h1' "$html"
+          done
+
+      - name: Check public transform pages and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for header in zeta_mobius bitwise_convolution subset_convolution set_power_series divisor_transform osa_k; do
+            url="${SITE_URL%/}/Math/$header.hpp.html"
+            html="$RUNNER_TEMP/transform-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/Math/$header.hpp" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq 'tests/verify/zeta/' "$html"
             echo "$url"
             grep -m 1 '<h1' "$html"
           done
