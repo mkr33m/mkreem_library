@@ -73,6 +73,12 @@ jobs:
             "${sources[@]}" -o "$RUNNER_TEMP/rolling-hash-portable"
           "$RUNNER_TEMP/rolling-hash-portable"
 
+      - name: Check Doubling and functional graph operations against naive results
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/doubling.cpp -o "$RUNNER_TEMP/doubling-test"
+          "$RUNNER_TEMP/doubling-test"
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -129,6 +135,12 @@ jobs:
           done
           for header in zeta_mobius bitwise_convolution subset_convolution set_power_series divisor_transform osa_k; do
             grep -Fq 'tests/verify/zeta/' "_site/Math/$header.hpp.html"
+          done
+
+      - name: Check Doubling Verify links
+        run: |
+          for header in Algorithm/{Doubling,SparseDoubling,LazyDoubling,BidirectionalDoubling} Graph/{FunctionalGraph,FunctionalGraphMonoid,FunctionalGraphGroup,TreeDoubling}; do
+            grep -Fq 'tests/verify/doubling/' "_site/$header.hpp.html"
           done
 
       - name: Upload the Pages artifact
@@ -224,4 +236,19 @@ jobs:
             grep -Fq 'tests/verify/rolling_hash/' "$html"
             echo "$url"
             grep -m 1 '<h1' "$html"
+          done
+
+      - name: Check public Doubling pages and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for header in Algorithm/{Doubling,SparseDoubling,LazyDoubling,BidirectionalDoubling} Graph/{FunctionalGraph,FunctionalGraphMonoid,FunctionalGraphGroup,TreeDoubling}; do
+            url="${SITE_URL%/}/$header.hpp.html"
+            html="$RUNNER_TEMP/doubling-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq 'tests/verify/doubling/' "$html"
+            echo "$url"
           done

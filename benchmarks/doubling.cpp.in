@@ -1,0 +1,61 @@
+#include <chrono>
+#include <cstdint>
+#include <iostream>
+#include <random>
+#include <vector>
+#include "../Algorithm/Doubling.hpp"
+#include "legacy_doubling.hpp"
+
+using K = std::uint64_t;
+K add(K a, K b) { return a + b; }
+K zero() { return 0; }
+using Clock = std::chrono::steady_clock;
+double ms(Clock::time_point a, Clock::time_point b) {
+    return std::chrono::duration<double, std::milli>(b - a).count();
+}
+
+template<class D>
+void query(D& d, const std::vector<int>& start, const std::vector<K>& k,
+           const char* label, const char* kind, double build, int levels) {
+    int dest = 0;
+    K sum = 0;
+    auto t = Clock::now();
+    for (std::size_t i = 0; i < k.size(); ++i) {
+        dest ^= d.to(start[i], k[i]);
+        sum += d.prod(start[i], k[i]);
+    }
+    auto end = Clock::now();
+    std::cout << label << ',' << kind << ',' << levels << ',' << build << ','
+              << ms(t, end) << ',' << static_cast<K>(d.N) * levels * (sizeof(int) + sizeof(K))
+              << ',' << dest << ',' << sum << '\n';
+}
+
+int main() {
+    constexpr int n = 200000, q = 200000;
+    constexpr K max_k = 200000;
+    std::mt19937 rng(123456);
+    std::vector<int> p(n), start(q);
+    std::vector<K> a(n), powers(q), mixed(q);
+    for (int i = 0; i < n; ++i) { p[i] = rng() % n; a[i] = rng() % 100; }
+    for (int i = 0; i < q; ++i) {
+        start[i] = rng() % n;
+        powers[i] = K(1) << (rng() % 18);
+        mixed[i] = rng() % (max_k + 1);
+    }
+    std::cout << "version,queries,levels,build_ms,query_ms,table_bytes,dest_checksum,prod_checksum\n";
+    {
+        auto t = Clock::now();
+        legacy::Doubling<K, add, zero> d(p, a);
+        double build = ms(t, Clock::now());
+        query(d, start, powers, "legacy60", "one_bit", build, 60);
+        query(d, start, mixed, "legacy60", "mixed", build, 60);
+    }
+    for (K bound : {max_k, doubling_detail::unlimited}) {
+        auto t = Clock::now();
+        Doubling<K, add, zero> d(p, a, bound);
+        double build = ms(t, Clock::now());
+        const char* label = bound == max_k ? "bounded" : "full64";
+        query(d, start, powers, label, "one_bit", build, d.levels());
+        query(d, start, mixed, label, "mixed", build, d.levels());
+    }
+}
