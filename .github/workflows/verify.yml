@@ -94,8 +94,10 @@ jobs:
         # Without GITHUB_TOKEN, this command generates files locally for the artifact.
         run: |
           env -u GITHUB_TOKEN oj-verify docs
-          # Link the displayed source to the commit that generated the page.
-          sed -i "s@{{ site[.]github[.]repository_url }}/blob/master/@$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/@" \
+          # Link to this commit and wrap long include paths without changing the copied text.
+          sed -i \
+            -e "s@{{ site[.]github[.]repository_url }}/blob/master/@$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/@" \
+            -e 's@id="include-directive-code"@& style="overflow-wrap: anywhere"@' \
             .verify-helper/markdown/_includes/document_header.html
           printf '%s\n' "$GITHUB_SHA" > .verify-helper/markdown/source-revision.txt
 
