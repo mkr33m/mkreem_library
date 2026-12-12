@@ -79,6 +79,14 @@ jobs:
             tests/doubling.cpp -o "$RUNNER_TEMP/doubling-test"
           "$RUNNER_TEMP/doubling-test"
 
+      - name: Check binary and unimodal searches against naive results
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/search.cpp -o "$RUNNER_TEMP/search-test"
+          "$RUNNER_TEMP/search-test"
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror tests/search.cpp -o "$RUNNER_TEMP/search-test-20"
+          "$RUNNER_TEMP/search-test-20"
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -159,6 +167,12 @@ jobs:
         run: |
           for header in Algorithm/{Doubling,SparseDoubling,LazyDoubling,BidirectionalDoubling} Graph/{FunctionalGraph,FunctionalGraphMonoid,FunctionalGraphGroup,TreeDoubling}; do
             grep -Fq 'tests/verify/doubling/' "_site/$header.hpp.html"
+          done
+
+      - name: Check search Verify links
+        run: |
+          for header in Algorithm/{bisect,exponential_search,ternary_search,fibonacci_search,golden_section_search,unimodal_search,convex_search,detail/unimodal} Math/root_finding; do
+            grep -Fq 'tests/verify/search/' "_site/$header.hpp.html"
           done
 
       - name: Upload the Pages artifact
@@ -268,5 +282,20 @@ jobs:
             grep -Fq '使用例' "$html"
             grep -Fq 'Verified with' "$html"
             grep -Fq 'tests/verify/doubling/' "$html"
+            echo "$url"
+          done
+
+      - name: Check public search pages and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for header in Algorithm/{bisect,exponential_search,ternary_search,fibonacci_search,golden_section_search,unimodal_search,convex_search,detail/unimodal} Math/root_finding; do
+            url="${SITE_URL%/}/$header.hpp.html"
+            html="$RUNNER_TEMP/search-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq 'tests/verify/search/' "$html"
             echo "$url"
           done

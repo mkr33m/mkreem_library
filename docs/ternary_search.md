@@ -5,28 +5,40 @@ documentation_of: //Algorithm/ternary_search.hpp
 
 ## 概要
 
-連続な単峰関数が最小になる付近を探し、点とその点での関数値を返します。最大値を探す場合は `ternary_search<false>` を使います。
+単峰関数を最小化し、`std::pair` で位置と評価値を返します。最大化は `<false>` です。従来の `ternary_search` は整数・実数ともに閉区間、整数専用の `ternary_search_int` は半開区間を探索します。
 
 ## 使用例
 
 ```cpp
 #include "Algorithm/ternary_search.hpp"
+#include <cassert>
+#include <cmath>
 
-auto [x, value] = ternary_search(0.0, 5.0, [](double t) {
-    return (t - 2.0) * (t - 2.0) + 1.0;
-});
-// x は約 2、value は約 1。
+int main() {
+    auto f = [](int x) { return (x - 1) * (x - 1); };
+    auto [x, y] = ternary_search(0, 2, f);
+    assert(x == 1 && y == 0);
+    assert(ternary_search_int(0, 1, f).first == 0);  // 右端 1 は含まない
+    auto [t, z] = ternary_search<false>(0., 5., [](double s) {
+        return -(s - 2.) * (s - 2.);
+    }, 120, 1e-10);
+    assert(std::abs(t - 2.) < 1e-9 && std::abs(z) < 1e-18);
+}
 ```
 
-## 仕様
+## 操作早見表
 
-探索区間は閉区間 $[L,R]$ です。
+| 呼び出し | 区間 | 返り値 |
+| --- | --- | --- |
+| `ternary_search_int(l, r, f, tie, comp)` | 整数 $[l,r)$ | 最適な `(x, f(x))` |
+| `ternary_search(l, r, f, tie, comp)` | 整数 $[l,r]$ | 最適な `(x, f(x))` |
+| `ternary_search(l, r, f, itr, abs_eps, rel_eps, tie, comp)` | 実数 $[l,r]$ | 近似点とその評価値 |
 
-```cpp
-template <bool get_min = true, class F>
-auto ternary_search(auto L, auto R, const F& f);
-```
+端点は変更しません。`tie = SearchTie::Left` は左優先、`SearchTie::Right` は右優先です。`comp` の既定値は `std::less<>{}` で、評価値の小さい順を定めます。実数の既定値は `itr = 100`、`abs_eps = 0`、`rel_eps = 0` です。
 
-`get_min` が `true` なら最小値、`false` なら最大値を探索します。`L` と `R` には同じ浮動小数点型の有限値を渡し、$L\le R$、`R - L` が有限であるとします。最小化の場合、最小値を取る区間まで狭義減少し、その区間より右で狭義増加する関数が使えます。最大化では増減を逆にします。区間の端が極値でも構いません。
+## 条件と計算量
 
-100 回の更新後の左端と、その評価値を `std::pair` で返します。厳密解や関数値の誤差上限は保証しません。整数引数では幅が小さくなると端点が進まないため、離散最適化には使えません。時間は `f` の評価 201 回と定数回の算術で、追加空間は $O(1)$ です。C++20 が必要です。
+- 最小化では最適区間まで狭義減少、その後は狭義増加とします。最大化では逆です。端点が最適でも、区間全体が最適でも構いません。最適区間外にも平坦部があると、等値時に正しい側を決められません。
+- 整数では型の全幅を扱えます。候補数 $N$ が 6 以下になったら全候補を調べるため、幅が狭くても停止し、同値の端も正しく選びます。評価回数は $O(1+\log N)$ です。
+- 実数は有限な端点上の連続関数が対象です。各反復で 2 点を評価し、最後に両端と中点を比較します。評価は最大 $2\,\mathrm{itr}+3$ 回です。区間幅が絶対誤差と相対誤差の大きい方以下になったとき、または異なる内点を取れなくなったときも終了します。[共通仕様](detail/unimodal.hpp.html) に停止条件と例外をまとめています。
+- 追加空間は $O(1)$ です。評価が重い場合は、整数なら [フィボナッチ探索](fibonacci_search.hpp.html)、実数なら [黄金分割探索](golden_section_search.hpp.html) を使うと評価結果を再利用できます。
