@@ -219,7 +219,13 @@ public:
     using Base::Base;
     RollingHash() = default;
     RollingHash(const std::string& s) : Base(s) {}
-    explicit RollingHash(const char* s) : Base(std::string_view(s)) {}
+    RollingHash(const char* s) : Base(std::string_view(s)) {}
+
+    // 旧コードでメンバ関数ポインタを扱う場合も宣言元を RollingHash に保つ。
+    hash_type get(int l, int r) const { return Base::get(l, r); }
+    hash_type get_rev(int l, int r) const { return Base::get_rev(l, r); }
+    hash_type connect(hash_type a, hash_type b, int n) const { return Base::connect(a, b, n); }
+    bool is_palindrome(int l, int r) const { return Base::is_palindrome(l, r); }
     void rebuild(const std::string& s) { append(s); }
     int LCP(const RollingHash& b, int l, int r, int s, int t) const {
         return lcp(b, l, r, s, t);

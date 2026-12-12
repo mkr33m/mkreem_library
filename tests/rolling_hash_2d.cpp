@@ -113,10 +113,19 @@ void test_rolling_hash_2d() {
     verify_grid<1>();
     verify_grid<2>();
     verify_grid<3>();
+    static_assert(std::is_same_v<decltype(&RollingHash2D::height), int (RollingHash2D::*)() const>);
     const RollingHash2D a({"abcdef", "ghijkl"});
+    assert(a.get({0, 2, 0, 6}, HashTransform::Identity) == a.get(0, 2, 0, 6));
     assert(a.find_all_transformed(RollingHash2D(std::vector<std::string>{})).size() == 21);
     const RollingHash2D b(1, 1, [](int, int) { return 257; });
     assert(b.all_hash() == 2);
+    struct Byte { explicit operator unsigned char() const { return 255; } };
+    assert(RollingHash2D(1, 1, [](int, int) { return Byte{}; }).all_hash() == 256);
+    bool too_large = false;
+    try {
+        RollingHash2D impossible(INT_MAX, INT_MAX, [](int, int) { return 0; });
+    } catch (const std::length_error&) { too_large = true; }
+    assert(too_large);
     std::vector<std::vector<long long>> g{{LLONG_MIN, -1}, {0, LLONG_MAX}};
     BasicDynamicRollingHash2D<long long, 2> d(g);
     g[0][1] = (1LL << 61) - 1;

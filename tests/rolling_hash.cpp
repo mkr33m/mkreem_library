@@ -50,7 +50,12 @@ void arithmetic() {
         const U a = rng() % P, b = rng() % P;
         assert(RollingHash::mul(a, b) == static_cast<__uint128_t>(a) * b % P);
     }
+    using Range = U (RollingHash::*)(int, int) const;
+    static_assert(std::is_same_v<decltype(&RollingHash::get), Range>);
+    static_assert(std::is_same_v<decltype(&RollingHash::get_rev), Range>);
     RollingHash a = std::string("abc");
+    RollingHash literal = {"abc"};
+    assert(literal.value() == a.value());
     assert(a.value() == hash_from_another_translation_unit());
     assert(&a.context().powers() == powers_from_another_translation_unit());
     RollingHashContext<> ctx(1000000007);

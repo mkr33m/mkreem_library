@@ -65,7 +65,8 @@ protected:
         : ctx_(std::move(ctx)), h_(grid_detail::dimension(h)), w_(grid_detail::dimension(w)) {}
     static std::size_t cells(int h, int w) {
         const auto stride = static_cast<std::size_t>(w) + 1;
-        if (static_cast<std::size_t>(h) + 1 > std::vector<H>().max_size() / stride)
+        constexpr auto max_cells = std::numeric_limits<std::ptrdiff_t>::max() / sizeof(H);
+        if (static_cast<std::size_t>(h) + 1 > max_cells / stride)
             throw std::length_error("rolling hash grid");
         return (static_cast<std::size_t>(h) + 1) * stride;
     }
@@ -157,15 +158,16 @@ class BasicRollingHash2D
 
     template<class Cell>
     void build(int k, int h, int w, Cell cell) const {
+        const auto count = Q::cells(h, w);
         ctx_.row().prepare(h, false);
         ctx_.column().prepare(w, false);
         const H row_base = ctx_.row().base(), column_base = ctx_.column().base();
         const std::size_t stride = static_cast<std::size_t>(w) + 1;
         auto& v = tables_[k];
-        v.assign(Q::cells(h, w), H{});
-        for (int i = 0; i < h; ++i) {
+        v.assign(count, H{});
+        int i = 0;
+        for (std::size_t offset = 0; offset < count - stride; offset += stride, ++i) {
             H row{};
-            const auto offset = static_cast<std::size_t>(i) * stride;
             for (int j = 0; j < w; ++j) {
                 row = A::add(A::mul(row, column_base), cell(i, j));
                 const auto pos = offset + j + 1;
@@ -193,7 +195,14 @@ public:
     using Q::value;
     template<class Cell>
     BasicRollingHash2D(int h, int w, Cell cell, Ctx ctx = {}) : Q(h, w, std::move(ctx)) {
-        build(0, h, w, [&](int i, int j) { return this->encode(static_cast<T>(cell(i, j))); });
+        build(0, h, w, [&](int i, int j) {
+            if constexpr (std::is_same_v<T, char>) {
+                // 旧 ByteAt と同じ変換。unsigned char への明示的な変換も許す。
+                return A::fill(1ULL + static_cast<unsigned char>(cell(i, j)));
+            } else {
+                return this->encode(static_cast<T>(cell(i, j)));
+            }
+        });
     }
     explicit BasicRollingHash2D(const Rows& rows, Ctx ctx = {})
         : BasicRollingHash2D(grid_detail::dimension(rows.size()), grid_detail::rectangular_width(rows),
@@ -275,6 +284,13 @@ public:
 class RollingHash2D : public BasicRollingHash2D<> {
 public:
     using BasicRollingHash2D<>::BasicRollingHash2D;
+    using BasicRollingHash2D<>::get;
+    int height() const { return BasicRollingHash2D<>::height(); }
+    int width() const { return BasicRollingHash2D<>::width(); }
+    hash_type get(GridRect r) const { return BasicRollingHash2D<>::get(r); }
+    hash_type get(int top, int bottom, int left, int right) const {
+        return BasicRollingHash2D<>::get(top, bottom, left, right);
+    }
     std::vector<std::pair<int, int>> find_all(const RollingHash2D& pattern) const {
         return BasicRollingHash2D<>::find_all(pattern);
     }
