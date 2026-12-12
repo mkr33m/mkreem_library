@@ -3,53 +3,96 @@ title: RollingHash
 documentation_of: //String/RollingHash.hpp
 ---
 
-## 概要
+部分文字列を何度も比較するときは `RollingHash` を使います。末尾の追記・削除にも対応します。回文判定が不要なら `ForwardRollingHash`、衝突の確率を下げるなら `DoubleRollingHash`、整数列なら `SequenceRollingHash<T>` を選びます。
 
-部分文字列を高速に比較します。区間のハッシュは `get`、二つの区間の最長共通接頭辞長は `LCP`、回文判定は `is_palindrome` を使います。
+一点更新には `DynamicRollingHash`、先頭と末尾を動かす窓には `DequeRollingHash`、途中の挿入・削除や反転には `EditableRollingHash` が適しています。
 
 ## 使用例
 
 ```cpp
 #include "String/RollingHash.hpp"
+#include <cassert>
 
-RollingHash a("abacaba"), b("abacus");
-bool equal = a.get(0, 3) == a.get(4, 7);  // true。"aba" 同士。
-int common = a.LCP(b, 0, 7, 0, 6);        // 4。共通の "abac"。
-bool palindrome = a.is_palindrome(0, 7); // true
+int main() {
+    RollingHash a("abacaba"), b("abacus");
+    assert(a.LCP(b, 0, 7, 0, 6) == 4);       // "abac"
+    assert(a.lcs(3, 7) == 3);                // "aba"
+    assert(a.is_palindrome(0, 7));
+    assert(a.find_all("aba") == std::vector<int>({0, 4}));
+    a.rebuild("x");                          // "abacabax"
+    assert(a.get_rev(0, 2) == RollingHash::hash_of("xa"));
+    assert(a.get_reversed(0, 2) == RollingHash::hash_of("ba"));
+    a.pop_back();
+    auto ab = a.value(0, 2);
+    assert(a.repeat(ab, 3) == a.value_of("ababab"));
+    assert(a.replace(2, 5, ab) == a.value_of("ababba"));
+    assert(a.rotate_hash(2) == a.value_of("acabaab"));
+    SequenceRollingHash<int> seq({-1, 2, -1, 2});
+    assert(seq.equal(0, 2, 2, 4));
+}
 ```
 
-## 操作早見表
+## 区間と比較
 
-$n$ は保持している文字列の長さです。
+区間は $0 \le l \le r \le n$ の半開区間です。`get` などの戻り値は単一なら `unsigned long long`、多重なら `std::array<unsigned long long, K>` です。空区間のハッシュは $0$ です。
 
-| 操作 | 仕様・制約 | 時間 |
-| --- | --- | --- |
-| `mul(a, b)` | $0\le a,b<P$ に対して $ab\bmod P$ を返します。 | $O(1)$ |
-| `get(l, r)` | 元の文字列の $[l,r)$ のハッシュを返します。 | $O(1)$ |
-| `get_rev(l, r)` | 反転済みの文字列における $[l,r)$ のハッシュを返します。 | $O(1)$ |
-| `connect` | 同じ基数で得た二つのハッシュから、前半に後半を連結したハッシュを返します。後半の長さを $b$（引数 `back_len`）とし、$0\le b\le n$ とします。両ハッシュは $[0,P)$ に収まる必要があります。 | $O(1)$ |
-| `rebuild(T)` | 元の文字列の末尾に `T` を追記し、逆順の表も全体について再構築します。新しい文字列にも構築時と同じ制約を適用します。 | $O(n+\lvert T\rvert+1)$ |
-| `LCP` | 現在の $[l_1,r_1)$ と `T` の $[l_2,r_2)$ の最長共通接頭辞の長さを、ハッシュの二分探索で求めます。短い方の長さを $k$ とします。 | $O(\log(k+2))$ |
-| `is_palindrome(l, r)` | 元の $[l,r)$ のハッシュと、その逆順に対応するハッシュを比較します。 | $O(1)$ |
+| 操作 | 戻り値・効果 |
+| --- | --- |
+| `size()`、`empty()` | 長さ、空かどうか |
+| `at(i)`、`operator[](i)` | 元の要素。$0 \le i < n$ |
+| `get(l,r)`、`all_hash()` | 区間、全体のハッシュ |
+| `prefix(k)`、`suffix(k)` | 先頭、末尾から $k$ 要素のハッシュ |
+| `get_reversed(l,r)` | **元の列**の区間を反転したハッシュ |
+| `get_rev(l,r)` | **反転後の列**の区間。`get_reversed(n-r,n-l)` と同じ |
+| `is_palindrome(l,r)` | 区間が回文か。空区間でも真 |
+| `value(l,r)`、`value()` | 区間、全体の長さ・基数付きハッシュ |
+| `equal(b,l,r,s,t)` | 自分の $[l,r)$ と `b` の $[s,t)$ が同じ長さで同じハッシュか |
+| `lcp(b,l,r,s,t)`、`LCP(b,l,r,s,t)` | 最長共通接頭辞の長さ |
+| `lcs(b,l,r,s,t)` | 最長共通接尾辞の長さ |
+| `compare(b,l,r,s,t)`、`less(b,l,r,s,t)` | 辞書順の比較結果 $-1,0,1$、自分の区間が小さいか |
 
-## コンストラクタ
+小文字の比較関数は `b` を省略すると同じ列の二つの区間を比較します。`lcp(i,j)` は位置 $i,j$ から末尾まで、`lcs(i,j)` は先頭から位置 $i,j$ の直前までが対象です。バイトは符号なし、整数列は元の型の順序で比較します。
 
-```cpp
-RollingHash(const std::string& S);
-```
+## 追記と検索
 
-$n=\lvert S\rvert$ とし、元の文字列と反転文字列の接頭辞ハッシュ、基数の累乗を構築します。時間・空間は $O(n+1)$ です。文字は `unsigned char` に変換した値で扱います。`n+1` が `int` に収まるようにします。下記の `ull` は `unsigned long long` の別名です。
+| 操作 | 戻り値・効果 |
+| --- | --- |
+| `RollingHash()`、`RollingHash(s,ctx)` | 空列、または `s` から構築。`ctx` は省略可能 |
+| `reserve(n)` | 要素数 $n$ までの領域と累乗を用意。列の長さは不変 |
+| `push_back(x)`、`pop_back()` | 末尾に追加、末尾から削除。削除は非空時のみ |
+| `append(s)`、`rebuild(s)` | 末尾に追記。旧 API の `rebuild` は `RollingHash` で `const std::string&` を取る |
+| `clear()` | 空にして確保済み領域を再利用 |
+| `find(p,start=0)` | `start` 以上の最初の一致位置。なければ $-1$ |
+| `find_all(p)` | 一致開始位置を昇順に並べた `std::vector<int>` |
+| `contains(p)`、`count(p)` | 出現するか、重なりを含めた出現回数 |
 
-## 操作
+`s` は文字列なら `std::string_view`、整数列なら `const std::vector<T>&` です。長さは `INT_MAX` 以下とします。検索の `p` は入力列、同じ型のハッシュ列、または `value` の結果です。`start` は $0$ から $n$ まで指定できます。空パターンは末尾を含む全境界に一致します。
 
-```cpp
-static inline ull mul(ull a, ull b);
-ull get(int l, int r) const;
-ull get_rev(int l, int r) const;
-ull connect(ull front_hash, ull back_hash, int back_len) const;
-void rebuild(const std::string& T);
-int LCP(const RollingHash& T, int l1, int r1, int l2, int r2) const;
-bool is_palindrome(int l, int r) const;
-```
+## ハッシュの合成
 
-区間は対応する文字列の長さ $n$ に対し $0\le l\le r\le n$ とします。空区間のハッシュは $0$ です。`rebuild` では新しい長さに比例する保持・作業空間を使い、他の操作の追加空間は $O(1)$ です。ハッシュが一致しても、衝突により文字列が異なる可能性があります。
+次の操作は列を変更しません。`a,b,x,y` は `value` で得た `HashValue` 型で、`hash`、`len`、`base` を持ちます。型と基数を揃えてください。
+
+| 操作 | 戻り値・条件 |
+| --- | --- |
+| `RollingHash::mul(x,y)` | 生の値 $0 \le x,y < P$ の積を法 $P$ で返す |
+| `RollingHash::hash_of(s,ctx)` | 列を保持せず生の値を計算。既定は共通基数 |
+| `value_of(s)` | このインスタンスの基数で長さ付きの値を計算 |
+| `connect(h1,h2,back_len)` | 生の値の連結。後半の非負の長さは自分の長さを超えてもよい |
+| `concat(a,b)` | `a` の後ろに `b` を連結した長さ付きの値 |
+| `repeat(a,k)` | 非負の整数 $k$ 回繰り返した値。$k=0$ なら空 |
+| `remove_prefix(a,x)`、`remove_suffix(a,x)` | 既知の接頭辞・接尾辞 `x` を取り除く。一致の確認は行わない |
+| `replace(a,pos,x,y)` | 位置 `pos` からの既知の `x` を同じ長さの `y` に置換 |
+| `replace(l,r,b)` | 自分の区間を任意長の `b` に置換した全体の値 |
+| `rotate_hash(k)`、`rotate_hash(l,r,k)` | 全体、または指定した区間だけを $k$ 個左巡回した値。負なら右巡回 |
+
+`len` は `unsigned long long` です。連結・反復で長さが収まらない場合は `std::length_error` を投げます。先頭のゼロバイトは生の値に寄与しないため、長さの異なる列を比較するときは `value` か `equal` を使います。
+
+## 型・計算量と注意点
+
+- 法は $P=2^{61}-1$ です。各バイトを `unsigned char` として扱い、$F_{i+1}=B F_i+s_i$ と $G_{i+1}=G_i+s_i B^i$ を保持します。逆順は $(G_r-G_l)B^{-l}$ で得られ、追記で過去の値を更新する必要がありません。
+- `MultiRollingHash<K>` の本数 $K$ はコンパイル時に決まります。`DoubleRollingHash` は 2 本、`TripleRollingHash` は 3 本です。`SequenceRollingHash<T,K>` は既定 1 本です。基数を揃えるには `RollingHashContext<K>` をコピーして渡します。`context()` と `base()` で取得できます。
+- 以下は $K$ を固定した計算量です。構築・入力列のハッシュ化は $O(n+1)$、$m$ 要素の追記は償却 $O(m+1)$、末尾削除、区間取得、回文・一致判定は $O(1)$ です。`reserve` は確保する長さに対して線形です。
+- LCP・LCS と辞書順比較は短い方の長さを $d$ として $O(\log(d+2))$ です。先頭または末尾を比較し、全長の一致を調べた後、短い一致を指数探索して二分探索します。検索はパターンのハッシュがあれば $O(n+1)$、入力列ならさらに $O(m+1)$ です。
+- 合成は必要な累乗があれば $O(1)$、反復は $O(\log(k+2))$ です。表にない指数 $e$ は $O(\log(e+2))$ で計算します。反復長に比例した配列は作りません。
+- 文字列の表は 1 本あたり $16(n+1)$ バイト、`ForwardRollingHash` は $8(n+1)$ バイトです。容量の余りと共有表は除きます。前方専用では `get_rev`、`get_reversed`、`is_palindrome` を使用できません。整数列は比較用に元の要素も保持します。
+- ハッシュの一致には衝突の可能性があります。厳密なパターン照合には `String/MP.hpp` の失敗関数を使う KMP 法、多数の部分文字列の厳密な比較には `String/suffix_array.hpp` と `String/lcp_array.hpp` の併用も検討してください。
