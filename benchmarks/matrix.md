@@ -2,7 +2,7 @@
 
 ## 再現方法
 
-リポジトリのルートで `python benchmarks/matrix.py` を実行します。ベンチマークの本体は [matrix.cpp.in](matrix.cpp.in) です。比較用ソースは `git show` で [変更前の Matrix.hpp](https://github.com/mkr33m/mkreem_library/blob/1f9e8ac3c00876977b535228cb24d8bed781e9f5/Math/Matrix.hpp) を取得して一時ディレクトリに置きます。このコミットを含む履歴が必要です。現行版と名前空間を分け、同じ型・同じ演算を使います。テスト結果は標準出力に CSV で出ます。
+リポジトリのルートで `python .github/scripts/benchmark_matrix.py` を実行します。[実行スクリプト](../.github/scripts/benchmark_matrix.py) と[ベンチマーク本体](matrix.cpp.in) を使います。比較用ソースは `git show` で [変更前の Matrix.hpp](https://github.com/mkr33m/mkreem_library/blob/1f9e8ac3c00876977b535228cb24d8bed781e9f5/Math/Matrix.hpp) を取得して一時ディレクトリに置きます。このコミットを含む履歴が必要です。現行版と名前空間を分け、同じ型・同じ演算を使います。テスト結果は標準出力に CSV で出ます。
 
 - 環境は Windows、Intel Core i7-1255U、MSYS2 MinGW-w64 GCC 12.2.0 (Rev10)。論理 CPU 0 に固定しました。PowerShell では `$env:BENCH_CPU = '0'` を設定します。
 - 既定のコンパイルは `g++ -std=c++17 -DNDEBUG -O3 -march=native`。環境変数 `CXX` でコンパイラ、スクリプトの引数で最適化オプションを変更できます。AVX2・FMA が利用できる環境での値です。
