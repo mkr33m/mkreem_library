@@ -30,12 +30,16 @@ int main() {
 
 `V` は長さ $N=2^n$ の `std::vector<T>` です。引数は `const V&` で受け取り、すべて新しい `V` を返します。入力は変化しません。
 
+<div markdown="1" role="region" aria-label="集合べき級数の演算" tabindex="0" style="display: grid; grid-template-columns: minmax(40rem, 1fr); overflow-x: auto;">
+
 | 呼び出し | 戻り値 | 定数項の条件 |
 | --- | --- | --- |
 | `set_power_series_mul(f, g)` | [部分集合畳み込み](subset_convolution.hpp.html) による積 | なし |
 | `set_power_series_inv(f)` | 積が空集合で 1、ほかで 0 になる乗法逆元 | `f[0]` が可逆 |
 | `set_power_series_exp(f)` | 各集合を空でないブロックに分割し、各ブロックの係数を掛けた値の総和 | `f[0] == 0` |
 | `set_power_series_log(f)` | 指数を取ると `f` に戻る級数 | `f[0] == 1` |
+
+</div>
 
 ## 制約と計算量
 

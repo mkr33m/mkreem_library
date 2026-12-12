@@ -34,12 +34,16 @@ int main() {
 
 どの関数も `std::vector<T>& f` を上書きし、戻り値は `void` です。右辺の $f$ は変換前の配列です。
 
+<div markdown="1" role="region" aria-label="ゼータ変換とメビウス変換" tabindex="0" style="display: grid; grid-template-columns: minmax(40rem, 1fr); overflow-x: auto;">
+
 | 呼び出し | 既定の変換後の値 $f[S]$ | 省略可能な第 2 引数 |
 | --- | --- | --- |
 | `subset_zeta_transform(f)` | $\sum_{U\subseteq S}f[U]$ | 加算に相当する二項演算 |
 | `subset_mobius_transform(f)` | $\sum_{U\subseteq S}(-1)^{\lvert S\setminus U\rvert} f[U]$ | 減算に相当する二項演算 |
 | `superset_zeta_transform(f)` | $\sum_{U\supseteq S}f[U]$ | 加算に相当する二項演算 |
 | `superset_mobius_transform(f)` | $\sum_{U\supseteq S}(-1)^{\lvert U\setminus S\rvert} f[U]$ | 減算に相当する二項演算 |
+
+</div>
 
 ## 制約と計算量
 
