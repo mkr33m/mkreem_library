@@ -191,7 +191,7 @@ jobs:
 
       - name: Check binomial coefficient Verify links
         run: |
-          for header in Binom BinomMod BinomMod_ll BinomAnyMod; do
+          for header in Binom BinomAnyMod; do
             grep -Fq 'tests/verify/binom/' "_site/Math/$header.hpp.html"
           done
 
@@ -324,7 +324,7 @@ jobs:
         env:
           SITE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
-          for header in Math/{Binom,BinomMod,BinomMod_ll,BinomAnyMod}; do
+          for header in Math/{Binom,BinomAnyMod}; do
             url="${SITE_URL%/}/$header.hpp.html"
             html="$RUNNER_TEMP/binom-page.html"
             curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"

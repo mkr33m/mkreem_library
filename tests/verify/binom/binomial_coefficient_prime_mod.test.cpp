@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <iostream>
 #include <atcoder/modint>
-#include "../../../Math/BinomMod.hpp"
+#include "../../../Math/Binom.hpp"
 
 int main() {
     std::ios::sync_with_stdio(false);
