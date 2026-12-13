@@ -6,7 +6,7 @@
  * @return gcd(a, b)
  * x が a の逆元に相当
  */
-long long extended_gcd(long long a, long long b, long long &x, long long &y) {
+inline long long extended_gcd(long long a, long long b, long long &x, long long &y) {
     /*
     a * x0 + b * y0 == gcd(a, b)
     ↓ a = q * b + r（ユークリッドの互除法）

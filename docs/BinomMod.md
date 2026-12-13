@@ -3,43 +3,23 @@ title: BinomMod
 documentation_of: //Math/BinomMod.hpp
 ---
 
-## 概要
+## 剰余型での二項係数
 
-二項係数を `atcoder::modint` などの剰余型で求めます。問い合わせで使う $N$ の上限を指定し、`val(n, k)` でその剰余型の答えを得ます。
+`BinomMod<T>` の実装は [Binom](https://mkr33m.github.io/mkreem_library/Math/Binom.hpp.html) に集約しました。`Math/BinomMod.hpp` は従来のコード向けの互換ヘッダーです。新しいコードでは `Math/Binom.hpp` からも同じ型を使えます。
 
 ## 使用例
 
 ```cpp
+#include <cassert>
 #include <atcoder/modint>
 #include "Math/BinomMod.hpp"
 
-using mint = atcoder::modint998244353;
-BinomMod<mint> comb(100);
-mint ways = comb.val(10, 3);  // 120 mod 998244353
-int answer = ways.val();     // 120
+int main() {
+    using mint = atcoder::modint998244353;
+    const BinomMod<mint> c(100);
+    assert(c.val(10, 3).val() == 120);
+    assert(c(5, 2) == 10 && c.perm(5, 2) == 20);
+}
 ```
 
-## 仕様
-
-```cpp
-template <typename T>
-struct BinomMod;
-```
-
-`T` は整数から構築でき、整数または同型との乗算、および `inv()` による逆元計算を提供する剰余型です。法 $m>1$ を固定します。階乗を前計算する上限を $M$（引数 `MAX_N`）とし、$\gcd(M!,m)=1$ とします。例えば法が素数の場合は $M<m$ です。
-
-## コンストラクタと操作
-
-```cpp
-BinomMod() = default;
-BinomMod(int MAX_N);
-T val(int N, int K);
-```
-
-`MAX_N` は非負とします。階乗の逆元を一回計算して、残りを降順に求めます。時間は $O(M+1)$ と逆元計算一回、空間は $O(M+1)$ です。デフォルト構築では表は空です。有効な範囲を問い合わせる前に、上限を指定して構築した値を使ってください。
-
-`val(N, K)` は $\binom{N}{K}\bmod m$ を表す `T` を返します。$N<0$、$K<0$ または $N<K$ なら `T(0)` を返します。それ以外では $N\le M$ が必要です。剰余の演算を $O(1)$ としてクエリは $O(1)$ 時間です。動的剰余型では構築後に法を変更しないでください。
-
-## アルゴリズム
-
-階乗と階乗の逆元を使って $\binom{N}{K}=N!/(K!(N-K)!)$ を剰余で求めます。
+`BinomMod<T> c(n)` は $n$ までの階乗・逆階乗を構築します。既定の上限は 0 で、必要に応じて自動で拡張します。`val(int n, int k)` と `comb(ll n, ll k)` は `T` を返し、$k<0$ または $k>n$ なら 0 です。表の上限 $M$ と法 $m>1$ に対し $\gcd(M!,m)=1$ が必要です。構築は $O(M+1)$ 時間と逆元計算 1 回、空間 $O(M+1)$、構築後の問い合わせは $O(1)$ 時間です。動的な法は構築前に設定して固定します。
