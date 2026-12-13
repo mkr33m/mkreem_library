@@ -56,7 +56,7 @@ BidirectionalDoubling(P, const std::vector<S>& A, const std::vector<S>& B,
 | `jump_forward(v,k)`, `jump_backward(v,k)` | モノイド版は `pair(移動先, 積)`、そうでなければ移動先 |
 | `prod_forward(v,k)`, `prod_backward(v,k)` | 通った $k$ 頂点の積（モノイド版） |
 | `prod_forward(v,l,r)`, `prod_backward(v,l,r)` | 訪問順の半開区間 $[l,r)$ の積（モノイド版） |
-| `to(v,k)`, `jump(v,k)`, `prod(v,k)` | `int64_t` の $k$ の符号で向きを決める。$k<0$ なら $|k|$ 回戻る |
+| `to(v,k)`, `jump(v,k)`, `prod(v,k)` | `int64_t` の $k$ の符号で向きを決める。$k<0$ なら $\lvert k\rvert$ 回戻る |
 
 - 回数が `max_k()` を超える、または頂点が範囲外なら `std::out_of_range` です。区間の $l>r$ は `std::invalid_argument` です。これらの検査は内部の `Doubling` のものです。
 - `to`, `jump`, `prod` に渡す回数は `int64_t` です。`INT64_MIN`（大きさ $2^{63}$）も扱えますが、それを超える回数が必要なら `*_forward`, `*_backward` を使います（符号付きの引数に大きな `uint64_t` を渡すと負数に変換されます）。
@@ -65,7 +65,7 @@ BidirectionalDoubling(P, const std::vector<S>& A, const std::vector<S>& B,
 
 ## 計算量
 
-構築は時間・空間とも $O(N\log(\mathrm{max\_k}+1))$、問い合わせは $O(1+\operatorname{popcount}(k))$、区間積は $O(1+\log(r+1))$ です。
+`max_k` を $K$ とおくと、構築は時間・空間とも $O(N\log(K+1))$、問い合わせは $O(1+\operatorname{popcount}(k))$、区間積は $O(1+\log(r+1))$ です。
 
 ## 使い所
 

@@ -74,7 +74,7 @@ void reserve(uint64_t k);
 
 - $P_i$ は $-1$（終端）または $0\le P_i<N$。外れると `std::invalid_argument`。空グラフも可。
 - モノイド版は `V.size() == N` が必要です（不一致は `std::invalid_argument`）。`op` は結合的で、`e()` が単位元です。交換法則は不要で、`S` は既定構築できなくても構いません。
-- `max_k` は問い合わせる回数の上限です。必要な段数は $\max(1,\lceil\log_2(\mathrm{max\_k}+1)\rceil)$ で、メモリは段数 $\times N$ です。`max_k = 0` でも 1 段（`next_vertex` 用）は持ちます。
+- `max_k` は問い合わせる回数の上限です。`max_k` を $K$ とおくと、必要な段数は $\max(1,\lceil\log_2(K+1)\rceil)$ で、メモリは段数 $\times N$ です。`max_k = 0` でも 1 段（`next_vertex` 用）は持ちます。
 - `reserve(k)` は上限を広げて不足段だけ追加します。縮めることはしません。`build` は上限も含めて作り直します。
 - 64 bit 全域を使うなら `UINT64_MAX` を渡します（64 段）。
 
