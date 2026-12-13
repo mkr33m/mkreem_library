@@ -87,6 +87,14 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -Werror tests/search.cpp -o "$RUNNER_TEMP/search-test-20"
           "$RUNNER_TEMP/search-test-20"
 
+      - name: Check binomial coefficients, including release builds
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/binom.cpp -o "$RUNNER_TEMP/binom-test"
+          "$RUNNER_TEMP/binom-test"
+          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror tests/binom.cpp -o "$RUNNER_TEMP/binom-release"
+          "$RUNNER_TEMP/binom-release"
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -103,6 +111,9 @@ jobs:
 
       - name: Compile and run the rolling hash examples
         run: python .github/scripts/check_rolling_hash_examples.py
+
+      - name: Compile and run the binomial coefficient examples
+        run: python .github/scripts/check_binom_examples.py
 
       - name: Install verification-helper
         # verification-helper 5.6 imports pkg_resources, removed in setuptools 81.
@@ -173,6 +184,12 @@ jobs:
         run: |
           for header in Algorithm/{bisect,exponential_search,ternary_search,fibonacci_search,golden_section_search,unimodal_search,convex_search,detail/unimodal} Math/root_finding; do
             grep -Fq 'tests/verify/search/' "_site/$header.hpp.html"
+          done
+
+      - name: Check binomial coefficient Verify links
+        run: |
+          for header in Binom BinomMod BinomMod_ll BinomAnyMod; do
+            grep -Fq 'tests/verify/binom/' "_site/Math/$header.hpp.html"
           done
 
       - name: Upload the Pages artifact
@@ -297,5 +314,20 @@ jobs:
             grep -Fq '使用例' "$html"
             grep -Fq 'Verified with' "$html"
             grep -Fq 'tests/verify/search/' "$html"
+            echo "$url"
+          done
+
+      - name: Check public binomial coefficient pages and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for header in Math/{Binom,BinomMod,BinomMod_ll,BinomAnyMod}; do
+            url="${SITE_URL%/}/$header.hpp.html"
+            html="$RUNNER_TEMP/binom-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq 'tests/verify/binom/' "$html"
             echo "$url"
           done

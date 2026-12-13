@@ -3,31 +3,23 @@ title: BinomMod_ll
 documentation_of: //Math/BinomMod_ll.hpp
 ---
 
-## 概要
+## 整数で法を指定する二項係数
 
-法を整数で指定し、二項係数の剰余を `long long` で求めます。`val(n, k)` は $0$ 以上、法未満の値を返します。
+`BinomModLL` の実装は [Binom](https://mkr33m.github.io/mkreem_library/Math/Binom.hpp.html) に集約しました。`Math/BinomMod_ll.hpp` は従来のコード向けの互換ヘッダーです。階乗が可逆でない場合は [BinomAnyMod](https://mkr33m.github.io/mkreem_library/Math/BinomAnyMod.hpp.html) が使えます。
 
 ## 使用例
 
 ```cpp
+#include <cassert>
 #include "Math/BinomMod_ll.hpp"
 
-BinomModLL comb(10, 13);         // 10! は法 13 で可逆。
-long long ways = comb.val(8, 3); // 56 mod 13 == 4
+int main() {
+    const BinomModLL c(10, 13);
+    assert(c.val(8, 3) == 4);  // 56 mod 13
+    assert(c(3, 4) == 0);
+}
 ```
 
-## コンストラクタ
+`BinomModLL(int n = 0, ll mod = 998244353)` は $n$ までの階乗と逆階乗を構築します。引数なしの場合も必要に応じて自動で拡張するため、初期確保は 0 番目だけです。以前と同じ上限まで事前に構築するには `BinomModLL c(10000000)` とします。
 
-```cpp
-BinomModLL(int MAX_N = 10000000, ll MOD = 998244353);
-```
-
-階乗を前計算する上限を $M$（引数 `MAX_N`）とし、$0\le M$、$\mathrm{MOD}>1$、$\gcd(M!,\mathrm{MOD})=1$ とします。法が素数なら $M<\mathrm{MOD}$ で満たせます。時間は $O(M+1+\log\mathrm{MOD})$、空間は $O(M+1)$ です。
-
-## 操作
-
-```cpp
-ll val(int N, int K);
-```
-
-$\binom{N}{K}\bmod\mathrm{MOD}$ の非負の代表値を返します。$N<0$、$K<0$、$N<K$ では $0$ を返します。それ以外では $N\le M$ が必要です。時間・追加空間は $O(1)$ です。`ll` は `long long` の別名です。
+`val(int n, int k)` と `comb(ll n, ll k)` は `long long` の非負の代表元を返し、$k<0$ または $k>n$ なら 0 です。表の上限 $M$ と法 $m>1$ に対し $\gcd(M!,m)=1$ が必要です。構築は $O(M+1+\log m)$ 時間・$O(M+1)$ 空間、構築後の問い合わせは $O(1)$ 時間です。
