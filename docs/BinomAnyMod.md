@@ -11,11 +11,14 @@ documentation_of: //Math/BinomAnyMod.hpp
 
 | 条件 | 使うもの |
 | --- | --- |
-| 法が素数で $n$ が法未満、何度も問い合わせる | [Binom の剰余版](https://mkr33m.github.io/mkreem_library/Math/Binom.hpp.html)（`BinomMod<mint>`、`BinomModLL`）。問い合わせ $O(1)$ |
+| 法が素数で $n$ が法未満、何度も問い合わせる | [Binom の剰余版](https://mkr33m.github.io/mkreem_library/Math/Binom.hpp.html)（`BinomMod<mint>`、`BinomModLL`）。表の上限以下なら問い合わせ $O(1)$ |
 | 法が素数で $n$ が法以上、法が小さい | Binom の `lucas(n, k)` |
-| 法が素数で $n$ が巨大、$k$ が小さい | Binom の `comb_large(n, k)`。または `BinomAnyMod` |
-| 法が合成数、または $n$ が法以上で階乗が可逆でない | `BinomAnyMod c(m)` |
+| $n$ が巨大で $r=\min(k,n-k)$ が小さく、$r!$ が法と互いに素（法は素数でも合成数でもよい） | Binom の `comb_large(n, k)`。または `BinomAnyMod` |
+| 法が合成数で、$n!$ が法と互いに素でない。$n<m$ でも、$n$ が法の最小の素因数以上なら該当する | `BinomAnyMod c(m)` |
+| 法が素数で、$r\ge m$ のため $r!$ も可逆でない | `BinomAnyMod c(m)` |
 | 法が $p^e$ と分かっている | `BinomPrimePower c(p, e)` |
+
+合成数の法では、$n<m$ でも $n!$ が可逆とは限りません。例えば $m=12$ なら $n\ge2$ で $n!$ は 12 と互いに素でなくなり、Binom の `comb` は使えません。
 
 `BinomAnyMod` は問い合わせ 1 回が $O(1)$ とは限りません。法の素数冪が大きく、さらに $r=\min(k,n-k)$ も大きいと遅くなります（後述）。
 
@@ -91,11 +94,11 @@ int main() {
 
 ## 計算方法
 
-$n!$ の $p$ の指数は $\sum_{i\ge1}\lfloor n/p^i\rfloor$ です（Legendre の公式）。$\binom{n}{k}$ に含まれる $p$ の指数は
+$n!$ の $p$ の指数は $\sum_{i\ge1}\lfloor n/p^i\rfloor$ です（Legendre の公式）。法の素数冪を $p^e$ とします。$\binom{n}{k}$ に含まれる $p$ の指数を $v$ とすると
 
-$$e = v_p(n!)-v_p(k!)-v_p((n-k)!)$$
+$$v = v_p(n!)-v_p(k!)-v_p((n-k)!)$$
 
-で、$e\ge$ 素数冪の指数なら答えは 0 です。それ以外では $p$ を取り除いた部分だけを逆元で割り、最後に $p^e$ を掛けます。表方式では $p$ の倍数を除いた積を長さ $q$ の周期に分け、残りを $p$ で割って次の桁に進みます。複数の素数冪で求めた結果は中国剰余定理で合成します。
+で、$v\ge e$ なら答えは 0 です。それ以外では $p$ を取り除いた部分だけを逆元で割り、最後に $p^v$ を掛けます。表方式では $p$ の倍数を除いた積を長さ $q$ の周期に分け、残りを $p$ で割って次の桁に進みます。複数の素数冪で求めた結果は中国剰余定理で合成します。
 
 ## 制約と例外
 
