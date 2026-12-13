@@ -3,7 +3,16 @@ title: EditableRollingHash
 documentation_of: //String/EditableRollingHash.hpp
 ---
 
-途中への挿入、区間削除、区間反転、同じ値の一括代入をしながら、部分列のハッシュを取得できます。長さが一定で更新が 1 点だけなら `DynamicRollingHash` も使えます。
+途中への挿入、区間削除、区間反転、同じ値の一括代入を行いながら、任意の部分列のハッシュ・回文・LCP・辞書順を調べます。操作はすべて期待 $O(\log n)$ で、長さは操作に応じて変わります。
+
+| 更新の種類 | 使うもの |
+| --- | --- |
+| 1 点の書き換えだけ（長さ一定） | `DynamicRollingHash`（定数が小さい） |
+| 挿入・削除・区間反転・区間代入 | `EditableRollingHash` |
+| 末尾の追加・削除だけ | `RollingHash` |
+| 両端の出し入れと全体のハッシュだけ | `DequeRollingHash` |
+
+列の内容を一括で取り出す操作はありません。必要なら `at(i)` を 1 要素ずつ呼びます（各 $O(\log n)$）。ハッシュどうしの比較には `value()` と `value(l,r)` を使います。
 
 ## 使用例
 
@@ -21,6 +30,9 @@ int main() {
     s.set(3, 'a');                      // "axxa"
     assert(s.is_palindrome(0, 4));
     assert(s.value() == RollingHash("axxa").value());
+    assert(s.size() == 4 && s.at(1) == 'x');
+    s.erase(1, 1);                      // 空区間は何もしない
+    assert(s.size() == 4);
 }
 ```
 
@@ -42,7 +54,7 @@ int main() {
 
 ## 制約と計算量
 
-区間は操作直前の列で $0 \le l \le r \le n$ とします。空区間に対する更新は何もしません。`at`、`set` は $0 \le i < n$、`insert` は $0 \le i \le n$ です。`BasicEditableRollingHash<T,K>` で整数列や多重ハッシュを扱えます。`DoubleEditableRollingHash` は文字列の二重ハッシュです。衝突の可能性があります。
+区間は操作直前の列で $0 \le l \le r \le n$ の半開区間とします。空区間に対する更新は何もしません。`at`、`set` は $0 \le i < n$、`insert` は $0 \le i \le n$ です。範囲外は `assert` で検査するだけで、`NDEBUG` では未定義動作です。長さが `INT_MAX` を超える挿入は `std::length_error` を投げます。基数の異なる列を比較すると `std::invalid_argument` です。節点の優先度は乱数で決まりますが、ハッシュ値は優先度に依存しません。`BasicEditableRollingHash<T,K>` で整数列や多重ハッシュを扱えます。`DoubleEditableRollingHash` は文字列の二重ハッシュです。衝突の可能性があります。
 
 本数を固定したとき、初期構築は $O(n+1)$、長さ $m$ の挿入は期待償却 $O(m+\log(n+2))$ です。長さ・全体取得は $O(1)$、区間更新・取得と 1 点操作は期待償却 $O(\log(n+2))$、LCP・LCS・辞書順比較は期待 $O(\log^2(n+2))$ です。`reserve` は予約量に対して線形、`clear` は償却 $O(1)$ です。
 
