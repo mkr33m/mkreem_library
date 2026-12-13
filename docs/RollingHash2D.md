@@ -64,7 +64,7 @@ int main() {
 - `MultiRollingHash2D<K>` は文字列の多重ハッシュです。2 本と 3 本には `DoubleRollingHash2D` と `TripleRollingHash2D` を用意しています。既定では、行は一次元と同じ既定基数、列は別の既定基数を使います。`RollingHash2DContext<K>::from_seed(seed)` で再現できます。固定するには `RollingHash2DContext<K>(row, column)` に、行用・列用の `RollingHashContext<K>` をこの順で渡します。行と列の基数が一つでも同じだと `std::invalid_argument` です。`concat_*` と `find_all*` に基数の異なる値・パターンを渡した場合も同じ例外です。`equal` は例外にせず、不一致として `false` を返します。
 - `t` は `HashTransform` の `Identity`、`Rotate90`、`Rotate180`、`Rotate270`、`FlipHorizontal`、`FlipVertical`、`Transpose`、`AntiTranspose` のいずれかです。転置と反対角線に関する反転も扱えます。
 - 行数・列数は非負の `int` で、`rows` は全行の長さを揃えます。長方形は範囲内とします。これらは `assert` で検査するだけで、`NDEBUG` では未定義動作です。表の大きさが確保できる上限を超えると `std::length_error` を投げます。空長方形の生の値は $0$ です。
-- 回転・反転用の表は `value(r,t)`、`get(r,t)` や変換付きの検索の初回に、`const` 関数の中で作られます。複数スレッドから同時に使う場合は、先に `prepare_all()` を呼んでください。`find_all_transformed` に渡すパターンにも同じ準備が必要です。検索は空パターンでも寸法が収まる配置を列挙し、同じ左上座標を 1 度だけ行優先で返します。衝突が許されない場合は一致候補を実データと照合します。
+- 回転・反転用の表は `value(r,t)`、`get(r,t)` や変換付きの検索の初回に、`const` 関数の中で作られます。複数スレッドから同時に使う場合は、先に `prepare_all()` を呼んでください。`find_all_transformed` に渡すパターンにも同じ準備が必要です。さらに、`context` の累乗表（`std::vector`）はロックなしで共有されます。同じ context を共有する別のオブジェクトの構築や準備が表を伸ばす可能性があるため、並行利用の間は共有 context の表を別オブジェクトから伸ばさないでください。既定の基数・表は `thread_local` なので、スレッドをまたぐ場合は明示した同じ `RollingHash2DContext` を全員に渡し、必要な長さの表を先に準備してください。詳細は [RollingHashContext](https://mkr33m.github.io/mkreem_library/String/detail/rolling_hash_core.hpp.html) を参照してください。検索は空パターンでも寸法が収まる配置を列挙し、同じ左上座標を 1 度だけ行優先で返します。衝突が許されない場合は一致候補を実データと照合します。
 
 ## 計算量
 
