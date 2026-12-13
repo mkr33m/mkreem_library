@@ -154,9 +154,11 @@ int main() {
 | 添字の和（`hom_large(n, k)` の $n+k-1$ など）が `long long` を超える | `std::overflow_error` |
 | 階乗表の上限が `int` に収まらない | `std::length_error` |
 | 負の表サイズ、負の階乗の引数、法が 1 以下 | `std::invalid_argument` |
-| 剰余版の表が非可逆な範囲に及ぶ（`comb_large` の $r!$ を含む）。`inv(0)`、範囲外の `inv_comb` | `std::domain_error` |
+| 剰余版の表が非可逆な範囲に及ぶ（`comb_large` の $r!$ を含む）。`inv(n)`（$n\le0$）、範囲外の `inv_comb` | `std::domain_error` |
 | 法が不明な型への `lucas` | `std::invalid_argument` |
-| 動的 modint の法が構築後に変わった | `std::logic_error` |
+| 動的 modint の法が構築後に変わり、法の整合性チェックを通った | `std::logic_error`（検出は保証されない。下記） |
+
+法の変更は契約上禁止です。`std::logic_error` は、法を確認する操作（`mod()`、`ensure`、およびそれを経由する `fact`、`inv_fact`、`inv(n)`（$n>0$）、`comb`、`perm`、`comb_large`、`lucas`、`derangement` など）でだけ送出されます。`comb` や `comb_large` の $k<0$ または $k>n$ のような範囲外の早期 return、`inv(n)`（$n\le0$）の `std::domain_error`、`max_n()`、`perm_large` などは法を確認せず、変更を検出しません。
 
 ## 制約と計算量
 
