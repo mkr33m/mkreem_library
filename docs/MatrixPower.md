@@ -32,6 +32,6 @@ int main() {
 
 ## 制約
 
-- $A$ は $N\times N$ 行列です。構築後に元の行列を書き換えても表は変わりません。`apply` の結果は `std::vector<Ops::T>` です。どちらの問い合わせも表を変更しません。
+- $A$ は `Matrix<Ops>` の $N\times N$ 行列です（`BinaryMatrix`, `StaticMatrix` は対象外）。`Ops` の条件は [Matrix](https://mkr33m.github.io/mkreem_library/Math/Matrix.hpp.html) と同じ半環です。`apply` に渡すベクトルの長さは $N$ とします。構築後に元の行列を書き換えても表は変わりません。`apply` の結果は `std::vector<Ops::T>` です。どちらの問い合わせも表を変更しません。
 - 指数・上限は 64 ビット以下の整数で、$0\leq k\leq K\leq 2^{64}-1$ です。負なら `std::invalid_argument`、上限超過は表のビット数にかかわらず `std::out_of_range` です。上限 0 のとき表は空になり、指数 0 で単位行列または入力ベクトルを返します。
 - 空間は $O(1+(1+N^2)\log(K+1))$ です。上限までの二乗で生じるすべての中間値が表現できる必要があります。乗法の交換法則は不要です。
