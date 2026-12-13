@@ -6,8 +6,7 @@
 #include <stdexcept>
 #include <vector>
 #include <atcoder/modint>
-#include "../Math/BinomMod.hpp"
-#include "../Math/BinomMod_ll.hpp"
+#include "../Math/Binom.hpp"
 #include "../Math/BinomAnyMod.hpp"
 
 #define CHECK(...) do { if (!(__VA_ARGS__)) { \

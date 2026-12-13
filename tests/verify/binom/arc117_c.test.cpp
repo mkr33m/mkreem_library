@@ -1,7 +1,7 @@
 // verification-helper: PROBLEM https://atcoder.jp/contests/arc117/tasks/arc117_c
 #include <iostream>
 #include <string>
-#include "../../../Math/BinomMod_ll.hpp"
+#include "../../../Math/Binom.hpp"
 
 int main() {
     int n;
