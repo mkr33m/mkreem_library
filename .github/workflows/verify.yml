@@ -100,6 +100,9 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Test Claude documentation change guard
+        run: python tests/test_docs_diff.py
+
       - name: Test library include generation
         run: |
           python tests/test_gen.py
