@@ -5,17 +5,20 @@ documentation_of: //Math/Binom.hpp
 
 ## 二項係数をどの方法で求めるか
 
-`Math/Binom.hpp` だけで整数版と 2 種類の剰余版を使えます。どの型も `c(n, k)` で $\binom{n}{k}$ を返します。
+`Math/Binom.hpp` だけで、整数版・modint 版・実行時の法の版を使えます。どの型も `c(n, k)` で $\binom{n}{k}$ を返し、$k<0$ または $k>n$ なら 0 です。
 
 | 条件 | 選ぶ型・関数 | 戻り値 |
 | --- | --- | --- |
 | $n\le 66$ で正確な整数を何度も求める | `Binom c(n)` | `long long` |
 | 正確な整数を 1 回求める。$n$ が大きくてもよい | `binom_exact(n, k)` または `try_binom_exact(n, k)` | `long long` または `std::optional<long long>` |
-| ACL の modint などを使う | `BinomMod<mint> c(n)` | `mint` |
-| 法を整数で指定する。64 bit の法も可 | `BinomModLL c(n, m)` | `long long` |
-| $n$ が巨大で $k$ または $n-k$ が小さい | `c.comb_large(n, k)` | 各型の値 |
-| 小さな素数 $p$ が法で $n\ge p$ | 剰余版の `c.lucas(n, k)` | 各型の値 |
-| 階乗が可逆でない、または法が 1 | [BinomAnyMod](https://mkr33m.github.io/mkreem_library/Math/BinomAnyMod.hpp.html) | `long long` |
+| 法がコンパイル時に決まる modint（ACL の `modint998244353` など） | `BinomMod<mint> c(n)` | `mint` |
+| 法を実行時に決める（`atcoder::modint` で `set_mod` 済み、または整数で指定） | `BinomMod<atcoder::modint> c(n)` または `BinomModLL c(n, m)` | `mint` または `long long` |
+| 法が 64 bit の整数 | `BinomModLL c(n, m)` | `long long` |
+| 法が素数で $n$ が巨大、$k$ または $n-k$ が小さい | `c.comb_large(n, k)` | 各型の値 |
+| 法が小さな素数 $p$ で $n\ge p$ | 剰余版の `c.lucas(n, k)` | 各型の値 |
+| 法が合成数で、階乗が可逆でない。または法が 1 | [BinomAnyMod](https://mkr33m.github.io/mkreem_library/Math/BinomAnyMod.hpp.html) | `long long` |
+
+剰余版は階乗と逆階乗の表を使うため、表の上限までの添字で各問い合わせが $O(1)$ です。階乗が法と互いに素でない範囲は扱えません。素数の法 $m$ では $n<m$ が条件です。
 
 ## 使用例
 
@@ -44,6 +47,26 @@ int main() {
 }
 ```
 
+実行時に法が決まる場合は、`set_mod` の後に構築します。法は構築後に変更しないでください。
+
+```cpp
+#include <cassert>
+#include <atcoder/modint>
+#include "Math/Binom.hpp"
+
+int main() {
+    using mint = atcoder::modint;
+    mint::set_mod(13);
+    const BinomMod<mint> c(12);        // 12! まで前計算（13 は素数なので n <= 12）
+    assert(c(12, 6).val() == 1);       // 924 mod 13
+    assert(c.inv_comb(4, 2).val() == 11);  // 6^{-1} mod 13
+
+    const BinomModLL d(2, 3);          // 法 3。n >= 3 は Lucas の定理を使う
+    assert(d.lucas(4, 1) == 1);        // 4 mod 3
+    assert(d.lucas(10, 4) == 0);       // 210 mod 3
+}
+```
+
 ## 構築と表の管理
 
 `ll` は `long long` の別名です。`Binom()`、`BinomMod<T>()`、`BinomModLL()` はいずれも 0 番目だけ用意します。`BinomModLL` の既定の法は $998244353$ です。従来の引数なし構築で行っていた $10^7$ までの前計算は、必要なら `BinomModLL c(10000000)` と明示します。
@@ -58,6 +81,17 @@ int main() {
 | `mod()` | 剰余版の法を `ll` で返す。`T::mod()` がない型では 0 |
 
 全操作は `const` オブジェクトから呼べます。通常の問い合わせは必要に応じて内部の表を伸ばすため、同じオブジェクトを並行して拡張しないでください。表の添字は 0 以上 `INT_MAX` 以下で、実際にメモリに収まることが必要です。
+
+### 前計算の条件
+
+| 版 | 表 | 条件 |
+| --- | --- | --- |
+| `Binom` | Pascal の三角形（各行の前半） | $n\le66$。超えると `std::overflow_error` |
+| `BinomMod<T>`（`T::mod()` あり） | 階乗・逆階乗 | 法 $m>1$。表の上限 $M$ で $\gcd(M!,m)=1$ |
+| `BinomMod<T>`（`T::mod()` なし） | 同上 | 要求された位置までだけ拡張。可逆性は呼び出し側が保証 |
+| `BinomModLL` | 同上 | 法 $m>1$。条件は `T::mod()` ありの場合と同じ |
+
+法が分かる型では、非可逆になる範囲への拡張を `std::domain_error` で拒否します。この場合、表は拡張前の状態に戻ります。
 
 ## 基本操作
 
@@ -101,13 +135,29 @@ int main() {
 | `hom_large(n, k)` | $R$。$n>0$ なら `comb_large(n+k-1, k)` | $O(\min(k,n-1)+1)$ |
 | `lucas(n, k)` | 剰余版。既知の素数 $p$ を法として各桁の二項係数を掛ける | 表の構築後 $O(1+\log_p(n+1))$ |
 
-`comb_large` と `hom_large` の時間は逆階乗表の拡張を除きます。`lucas` の素数条件は呼び出し側で保証してください。必要な桁まで表を構築し、最大で $p-1$ まで使います。大きな素数で桁が大きい場合はメモリ量に注意してください。
+`comb_large` と `hom_large` の時間は逆階乗表の拡張を除きます。`comb_large` は $r$ まで階乗表を伸ばすため、$r$ が法以上になる呼び出しはできません。
 
-## 制約と境界
+`lucas` の素数条件は呼び出し側で保証してください。必要な桁まで表を構築し、最大で $p-1$ まで使います。大きな素数で桁が大きい場合はメモリ量に注意してください。`T::mod()` がない型では法が分からないため、`std::invalid_argument` になります。
 
-- 整数版は $\binom{n}{k}=\binom{n}{n-k}$ を使い、各行の前半だけを保存します。構築は $O((n+1)^2)$ 時間・空間です。表が 66 を超える場合や整数の積が収まらない場合は `std::overflow_error` を送出します。
-- `binom_exact(ll n, ll k)` は表を使わず、対称性と 128 bit の途中積で $O(\min(k,n-k)+1)$ 時間、追加空間 $O(1)$ です。結果が収まらない場合、`binom_exact` は `std::overflow_error`、`try_binom_exact` は `std::nullopt` です。どちらも範囲外の選択は値 0 です。
-- 剰余版では法 $m>1$、階乗表の上限 $M$ に対し $\gcd(M!,m)=1$ が必要です。素数の法なら $M<m$ です。法が分かる場合は非可逆な範囲への拡張を `std::domain_error` で拒否します。`inv(0)` や範囲外の `inv_comb` も同じ例外です。
+## オーバーフローと例外
+
+| 場面 | 結果 |
+| --- | --- |
+| `Binom` の表が $n>66$ に及ぶ | `std::overflow_error` |
+| `binom_exact` の結果が `long long` に収まらない | `std::overflow_error` |
+| `try_binom_exact` の結果が収まらない | `std::nullopt` |
+| 整数版の `fact`、`derangement`、`multinomial` などで積や和が収まらない | `std::overflow_error`（例: `fact(21)`） |
+| 添字の和（`hom_large(n, k)` の $n+k-1$ など）が `long long` を超える | `std::overflow_error` |
+| 階乗表の上限が `int` に収まらない | `std::length_error` |
+| 負の表サイズ、負の階乗の引数、法が 1 以下 | `std::invalid_argument` |
+| 剰余版の表が非可逆な範囲に及ぶ。`inv(0)`、範囲外の `inv_comb` | `std::domain_error` |
+| 動的 modint の法が構築後に変わった | `std::logic_error` |
+
+## 制約と計算量
+
+- 整数版は $\binom{n}{k}=\binom{n}{n-k}$ を使い、各行の前半だけを保存します。構築は $O((n+1)^2)$ 時間・空間です。
+- `binom_exact(ll n, ll k)` は表を使わず、対称性と 128 bit の途中積で $O(\min(k,n-k)+1)$ 時間、追加空間 $O(1)$ です。範囲外の選択は値 0 です。
+- 剰余版では法 $m>1$、階乗表の上限 $M$ に対し $\gcd(M!,m)=1$ が必要です。素数の法なら $M<m$ です。
 - 階乗・逆階乗の初期構築は $O(M+1)$ 時間と逆元計算 1 回、空間 $O(M+1)$ です。既知の法では上限を原則倍増し、最小の素因数の直前で止めます。逐次拡張は合計 $O(M+1)$ の表計算と $O(\log(M+2))$ 回の逆元計算です。`BinomModLL` の逆元は拡張 Euclid 法で $O(\log m)$ です。
+- `BinomModLL` は 32 bit を超える法でも使えます。積は 128 bit で計算するため、$m$ が大きいと乗算が遅くなります。
 - `T` は整数から構築でき、乗算と `inv()` を提供する型です。投票問題には減算、完全順列には加算も必要です。`T::mod()` がない場合は要求された位置までだけ拡張し、可逆性は呼び出し側で保証します。動的 modint の法は構築後に変更しないでください。
-- 添字の和が `long long` を超えれば `std::overflow_error`、階乗表の上限が `int` に収まらなければ `std::length_error` です。負の表サイズや負の階乗の引数には `std::invalid_argument` を送出します。
