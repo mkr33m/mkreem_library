@@ -1,7 +1,7 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/montmort_number_mod
 #include <algorithm>
 #include <iostream>
-#include "../../../Math/BinomMod_ll.hpp"
+#include "../../../Math/Binom.hpp"
 
 int main() {
     std::ios::sync_with_stdio(false);
