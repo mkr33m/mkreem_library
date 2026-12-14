@@ -31,7 +31,7 @@ int main() {
 | `find_root(l, r, f)` | 零点 1 個の近似 | 両端で非零かつ同符号 |
 | `inverse_monotone(l, r, f, target)` | 目標に到達した側の位置 | 目標が端点の値の範囲外 |
 
-戻り値は端点型 `T` に対する `std::optional<T>` で、端点は変更しません。どちらも末尾に `itr = 100, abs_eps = 0, rel_eps = 0` を指定できます。
+端点は同じ浮動小数点型 `T` で、戻り値は `std::optional<T>` です。端点は変更しません。どちらも末尾に `itr = 100, abs_eps = 0, rel_eps = 0` を指定できます。
 
 ## 条件と計算量
 
