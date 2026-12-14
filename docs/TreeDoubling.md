@@ -96,11 +96,13 @@ static TreeDoubling from_edges(const Tree<T>& tree, const std::vector<S>& up,
 ### 注意
 
 - 回数の引数は `uint64_t` です。負の `int` を渡すと大きな値に変換されます。`kth_ancestor` では $-1$ が返りますが、`ancestor_prod` では `std::out_of_range` です。
-- 頂点値の版と辺値の版では、`up` と `down` の 2 つの表（モノイド版）を持つので、メモリは `Doubling` の約 2 倍です。
+- モノイド版の内部は、祖先表 `next` と上り方向の値表 `db`（内部の `Doubling`）、および下り方向の値表 `down` です。`next` は 1 つで、値表だけが 2 つなので、全メモリが `Doubling` の 2 倍になるわけではありません。非モノイド版は `next` だけです。段数は $\max(1,\lceil\log_2(N+1)\rceil)$ です。
+- `ancestor_jump(v,k)` は頂点の値で $k=\mathrm{depth}(v)+1$（祖先の頂点積が $\mathrm{depth}(v)+1$ 個）のとき、行き先が $-1$ になります。このとき積は根までのすべての頂点の値です。辺の値では $k\le\mathrm{depth}(v)$ なので行き先は常に実在する頂点です。
+- 値の積が長くなる型（`long long` の和など）では、符号付きオーバーフローは値次第で起こりえます（必ず起こるわけではありません）。`unsigned` 型の加算は数学上の和ではなく $2^w$ を法とする剰余です。
 
 ## 計算量
 
-構築時間・空間は $O(N\log N)$（モノイド版は値の表が 2 つ）、各操作は $O(1+\log N)$、`size()` と `depth(v)` は $O(1)$ です。`jump(u,v,k)` のように LCA を含む操作も $O(\log N)$ です。
+$N\ge1$ のとき、構築時間・空間は $O(N(1+\log N))$（モノイド版は値の表が 2 つ。$N=1$ でも 1 段あります）、演算とコピーは定数時間とします。空の木（$N=0$）は別扱いで、この型の構築は $O(1)$、頂点がないのでどの問い合わせも `std::out_of_range` です。各操作は $O(1+\log N)$、`size()` と `depth(v)` は $O(1)$ です。`jump(u,v,k)` のように LCA を含む操作も $O(\log N)$ です。
 
 ## 検証
 
