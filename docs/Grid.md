@@ -57,7 +57,7 @@ C++17 以降で使えます。座標は $0$ 始まりの行・列 $(i,j)$ で、
 | `print(space)` / `write(out, space)` | 標準出力・指定ストリームに行ごとに出力。`space` の既定は `false` で、`true` にすると要素間に空白を入れる。 |
 | `to_strings()` | セル値を `char` に変換して文字列の配列にコピー。 |
 
-座標を受け取る関数には有効な添字を渡します。範囲外は `assert` で検出され、`NDEBUG` 下では未定義動作です。寸法や要素の参照、境界判定、一次元番号との相互変換は $O(1)$ 時間です。列のコピーは $O(H)$、構築・全体の入出力・`fill` は要素操作が定数時間なら $O(1+H+HW)$ です。
+`in_bounds` は任意の `long long` を受け取り、範囲外なら `false` を返すだけで前提はありません。`g(i, j)` / `get` / `set`、`id(i, j)`、`row(i)`、`column(j)` は範囲内の添字が前提で、`position(id)` は $id<HW$ が前提です。違反は `assert` で検出され、`NDEBUG` 下では未定義動作です。寸法や要素の参照、境界判定、一次元番号との相互変換は $O(1)$ 時間です。列のコピーは $O(H)$、構築・全体の入出力・`fill` は要素操作が定数時間なら $O(1+H+HW)$ です。
 
 ## 方向と近傍
 
@@ -68,7 +68,7 @@ Grid<int> g(3, 3);
 auto near = g.neighbors4(0, 0);  // (1, 0), (0, 1)
 ```
 
-`Grid<T>::move(i,j,dir)` は差分を加えた座標を `long long` のペアで返します（範囲外もありうる）。`wrap(i,j)` は各軸の剰余で正規化し、長さが $0$ の軸には $0$ を返します。`Grid<T>::manhattan_distance(a,b)` と `Grid<T>::chebyshev_distance(a,b)` は距離を `long long` で返します。
+`Grid<T>::move(i,j,dir)` は差分を加えた座標を `long long` のペアで返します。範囲外の結果もありえ、入力の座標に範囲の前提はありません。`wrap(i,j)` は任意の `long long` を各軸の剰余で正規化し、長さが $0$ の軸には $0$ を返します。こちらも添字の前提はありません。範囲内かどうかは `in_bounds` で調べます。`Grid<T>::manhattan_distance(a,b)` と `Grid<T>::chebyshev_distance(a,b)` は距離を `long long` で返します。
 
 ## 変換と座標追跡
 
@@ -96,7 +96,7 @@ g.shifted(-1, 1).to_strings();  // {"fde", "cab"}
 
 上下反転と行方向だけのシフトは $O(1+H)$ 時間です。左右反転、列シフト、180 度回転、および正方形での転置と 90 度単位の回転は $O(1+H+HW)$ 時間、追加空間 $O(1)$ です。長方形で縦横を交換する場合は時間・追加空間ともに $O(1+H+W+HW)$ です。変換後に要素や行を参照する場合は改めて取得してください。
 
-`original_to_current(i,j)` と `current_to_original(i,j)` は、構築直後と現在の有効な座標を $O(1)$ で相互変換します。引数は変換前後それぞれの軸の範囲内でなければなりません。`offset_i()` と `offset_j()` は、シフトが加えた変位を現在の軸で表した従来の値です。元の左上の移動先には `original_to_current(0,0)` を使います。`rotated`、`transposed`、`flipped_horizontal`、`flipped_vertical`、`shifted` は座標追跡を引き継ぐコピーを返します。
+`original_to_current(i,j)` と `current_to_original(i,j)` は、構築直後と現在の有効な座標を $O(1)$ で相互変換します。`original_to_current` の引数は構築直後の盤面、`current_to_original` の引数は現在の盤面の範囲内でなければならず、違反は `assert` で検出されます（`NDEBUG` 下では未定義動作）。`offset_i()` と `offset_j()` は、シフトが加えた変位を現在の軸で表した従来の値です。元の左上の移動先には `original_to_current(0,0)` を使います。`rotated`、`transposed`、`flipped_horizontal`、`flipped_vertical`、`shifted` は座標追跡を引き継ぐコピーを返します。
 
 ## 切り出し・検索・対称性
 

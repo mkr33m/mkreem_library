@@ -35,6 +35,6 @@ Grid<char> result = g.materialize();  // "#c", "da", "eb"
 
 `rotate(k)`、`rotate90`、`rotate180`、`rotate270`、`rotate_cw`、`rotate_ccw`、`transpose`、`left_right_flip`、`upside_down`、`flip_horizontal`、`flip_vertical`、`shift`、`parallel_shift` は `Grid` と同じ向き・引数順で、各操作に $O(1)$ 時間・追加空間を使います。`rotate90` は反時計回り、`rotate270` と `rotate_cw` は時計回りです。`height`、`width`、`get_H`、`get_W`、`size`、`empty`、`in_bounds` で現在の形状を調べられます。
 
-`operator()`、`get`、`set`、`original_to_current`、`current_to_original`、`offset_i`、`offset_j` は $O(1)$ 時間です。座標は現在の範囲内を渡します。範囲外は座標変換内の `assert` で検出され、`NDEBUG` 下では未定義動作です。`LazyGrid<bool>` の可変アクセスは `std::vector<bool>` のプロキシを返します。
+`operator()`、`get`、`set`、`original_to_current`、`current_to_original`、`offset_i`、`offset_j` は $O(1)$ 時間です。`operator()`、`get`、`set`、`current_to_original` には現在の盤面の範囲内の座標を渡します。`original_to_current` は現在ではなく、構築時（原座標）の範囲内の座標を要求します。転置や回転で縦横が入れ替わった後は、両者の範囲が異なります。違反は座標変換内の `assert` で検出され、`NDEBUG` 下では未定義動作です。`in_bounds`、`height`、`width`、`offset_i`、`offset_j` に座標の前提はありません。`LazyGrid<bool>` の可変アクセスは `std::vector<bool>` のプロキシを返します。
 
 `materialize()` は現在の見た目を並べた独立の `Grid<T>` を返します。座標追跡とオフセットも保持します。時間・追加空間は $O(1+H+HW)$ です。返された後に `LazyGrid` を変更しても、その `Grid<T>` には影響しません。
