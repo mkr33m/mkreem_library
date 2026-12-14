@@ -3,7 +3,9 @@ title: LargestSquare
 documentation_of: //Algorithm/LargestSquare.hpp
 ---
 
-条件を満たすマスだけで構成した最大面積の正方形を求めます。各マスを右下とする正方形の最大辺長を、上・左・左上の辺長から計算します。
+「条件を満たすマスだけでできた、辺の長さが最大の正方形」を求めます。縦横が異なってよい場合は `LargestRectangle` を使います。各マスを右下とする正方形の最大辺長を、上・左・左上の辺長から計算します。
+
+## 使用例
 
 ```cpp
 #include <vector>
@@ -13,9 +15,25 @@ documentation_of: //Algorithm/LargestSquare.hpp
 std::vector<std::vector<bool>> open(3, std::vector<bool>(4, true));
 open[0][0] = false;
 GridRect best = largest_square(open);
+// best = {top 0, bottom 3, left 1, right 4}
 auto side = best.height();  // 3
+auto area = best.area();    // 9
 ```
 
-`largest_square(rows,predicate)` は長方形の行配列とセル値を受け取る述語を、`largest_square(h,w,allowed)` は寸法と座標を受け取る述語を使います。`largest_square(rows)` は各セルを真偽値に変換します。戻り値は半開区間の `GridRect` です。同面積の最大領域が複数ある場合はいずれかを返します。条件を満たすマスが存在しない場合は `GridRect{}` を返します。
+## 入力と戻り値
 
-座標版では $O(HW)$ 時間・$O(W)$ 追加空間を使います。行配列版では構築時に各行の幅を確認します。
+| 呼び方 | 入力 |
+| --- | --- |
+| `largest_square(rows, predicate)` | 行配列（`rows.size()` と `rows[0].size()` が使え、`rows[i][j]` で参照できる型）と、**セルの値**を受け取る述語。 |
+| `largest_square(h, w, allowed)` | 寸法と、**座標 `(i, j)`** を受け取る述語。 |
+| `largest_square(rows)` | セルを `bool` に変換して判定する。`true` / 非 $0$ が使用可能なマス。 |
+
+述語が `true` を返すマスだけを使えます。戻り値は半開区間の `GridRect{top,bottom,left,right}` で、高さと幅は等しく、辺長は `height()`（または `width()`）です。
+
+- 同じ辺長の正方形が複数ある場合は、そのうちのいずれか一つを返します。どれを返すかには依存しないでください。
+- 使えるマスが一つもない場合、および $H=0$ または $W=0$ の場合は、全端点が $0$ の `GridRect{}`（辺長 $0$）を返します。
+- 行配列版では全行の幅が等しいことが前提です（`assert` で確認）。
+
+## 計算量
+
+時間 $O(HW)$、追加空間 $O(W)$ です。述語の呼び出しは各マスにつき 1 回です。
