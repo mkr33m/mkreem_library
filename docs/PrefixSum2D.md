@@ -25,7 +25,7 @@ auto part = sums.sum(0, 2, 1, 3);   // 行 0..1、列 1..2: 2 + 3 + 5 + 6 = 16
 auto row1 = sums.sum(1, 2, 0, 3);   // 4 + 5 + 6 = 15
 auto none = sums.sum(1, 1, 0, 3);   // 空長方形: 0
 
-std::vector<std::vector<int>> data{{1, 2}, {3, 4}};
+std::vector<std::vector<int>> data{ {1, 2}, {3, 4} };
 PrefixSum2D<long long> from_rows(data);
 auto all = from_rows.sum(0, 2, 0, 2);  // 10
 ```
