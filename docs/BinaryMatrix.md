@@ -47,6 +47,8 @@ $A$ の形を $N\times M$、`Vector` を `std::vector<int>` とします。ベ�
 | `kernel()`, `image()` | 核の基底、元の列から選んだ像の基底を `std::vector<Vector>` で返す |
 | `in >> A`, `out << A` | 1 行 1 文字列の入出力。行列の寸法は別に与える |
 
+$\mathbb{F}_2$ では加算も減算も XOR で、`A-B` は用意していません。`A*B` は $B$ が $M\times L$ のとき $N\times L$ で、内側の次元 $M$ が合わないと `assert` に失敗します。`apply(v)` と `solve(b)` はベクトルの最下位ビットだけを読むので、2 は 0 として扱います。`det()` は $\mathbb{F}_2$ での値なので 0 か 1 です。`fill`, `row`, `col`, `submatrix`, `trace`, `swap_rows` は未提供で、浮動小数点の `eps` もありません。負の寸法は `std::length_error` です。
+
 解の `particular` は特解、`basis` は核の基底です。`unique()` は一意解かを返します。`solve`、逆行列、消去法はいずれも入力を保持します。添字、形状、指数の条件は [Matrix](https://mkr33m.github.io/mkreem_library/Math/Matrix.hpp.html) と共通です。文字列からの構築で不正な文字や長さがあると `std::invalid_argument`、ストリームでは `failbit` を設定します。
 
 ## 計算量と実装
