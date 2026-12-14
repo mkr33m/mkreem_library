@@ -3,9 +3,21 @@ title: RollingHash
 documentation_of: //String/RollingHash.hpp
 ---
 
-部分文字列を何度も比較するときは `RollingHash` を使います。末尾の追記・削除にも対応します。回文判定が不要なら `ForwardRollingHash`、衝突の確率を下げるなら `DoubleRollingHash`、整数列なら `SequenceRollingHash<T>` を選びます。
+部分文字列の一致・回文・LCP・辞書順比較を何度も行うときは `RollingHash` を使います。末尾への追記・削除にも対応します。列そのものは変えず、ハッシュだけで区間を比較します。
 
-一点更新には `DynamicRollingHash`、先頭と末尾を動かす窓には `DequeRollingHash`、途中の挿入・削除や反転には `EditableRollingHash` が適しています。
+## 目的別の選択
+
+| やりたいこと | 使うもの |
+| --- | --- |
+| 固定した文字列の区間比較・回文・検索 | `RollingHash` |
+| 回文判定が不要でハッシュ表を小さくしたい | `ForwardRollingHash`（表のみ半分） |
+| 衝突の確率を下げたい | `DoubleRollingHash`、`TripleRollingHash` |
+| `int` や `long long` などの列 | `SequenceRollingHash<T,K>` |
+| 長さ一定で 1 点ずつ書き換える | `DynamicRollingHash` |
+| 先頭・末尾を出し入れする窓 | `DequeRollingHash` |
+| 途中の挿入・削除・区間反転・区間代入 | `EditableRollingHash` |
+| 二次元の長方形 | `RollingHash2D`、`DynamicRollingHash2D` |
+| 基数や累乗表を共有・固定する | `RollingHashContext` |
 
 ## 使用例
 
@@ -15,18 +27,18 @@ documentation_of: //String/RollingHash.hpp
 
 int main() {
     RollingHash a("abacaba"), b("abacus");
-    assert(a.LCP(b, 0, 7, 0, 6) == 4);       // "abac"
-    assert(a.lcs(3, 7) == 3);                // "aba"
-    assert(a.is_palindrome(0, 7));
+    assert(a.LCP(b, 0, 7, 0, 6) == 4);       // "abac" で 4
+    assert(a.lcs(3, 7) == 3);                // [0,3)="aba" と [0,7) の共通接尾辞 "aba" で 3
+    assert(a.is_palindrome(0, 7));           // "abacaba" は回文
     assert(a.find_all("aba") == std::vector<int>({0, 4}));
     a.rebuild("x");                          // "abacabax"
-    assert(a.get_rev(0, 2) == RollingHash::hash_of("xa"));
-    assert(a.get_reversed(0, 2) == RollingHash::hash_of("ba"));
-    a.pop_back();
+    assert(a.get_rev(0, 2) == RollingHash::hash_of("xa"));       // 反転後 "xabacaba" の先頭 2 文字
+    assert(a.get_reversed(0, 2) == RollingHash::hash_of("ba"));  // 元の "ab" を反転
+    a.pop_back();                            // "abacaba" に戻る
     auto ab = a.value(0, 2);
     assert(a.repeat(ab, 3) == a.value_of("ababab"));
-    assert(a.replace(2, 5, ab) == a.value_of("ababba"));
-    assert(a.rotate_hash(2) == a.value_of("acabaab"));
+    assert(a.replace(2, 5, ab) == a.value_of("ababba"));         // "aca" を "ab" に
+    assert(a.rotate_hash(2) == a.value_of("acabaab"));           // 2 個左巡回
     SequenceRollingHash<int> seq({-1, 2, -1, 2});
     assert(seq.equal(0, 2, 2, 4));
 }
@@ -34,7 +46,7 @@ int main() {
 
 ## 区間と比較
 
-区間は $0 \le l \le r \le n$ の半開区間です。`get` などの戻り値は単一なら `unsigned long long`、多重なら `std::array<unsigned long long, K>` です。空区間のハッシュは $0$ です。
+区間は $0 \le l \le r \le n$ の半開区間です。`get` などの戻り値は単一なら `unsigned long long`、多重なら `std::array<unsigned long long, K>` です。空区間のハッシュは $0$ です。範囲外の区間や添字は `assert` で検査するだけなので、`NDEBUG` を付けた提出では未定義動作になります。基数の異なる列どうしの比較・合成だけは `std::invalid_argument` を投げます。
 
 | 操作 | 戻り値・効果 |
 | --- | --- |
@@ -94,5 +106,6 @@ int main() {
 - 以下は $K$ を固定した計算量です。構築・入力列のハッシュ化は $O(n+1)$、$m$ 要素の追記は償却 $O(m+1)$、末尾削除、区間取得、回文・一致判定は $O(1)$ です。`reserve` は確保する長さに対して線形です。
 - LCP・LCS と辞書順比較は短い方の長さを $d$ として $O(\log(d+2))$ です。先頭または末尾を比較し、全長の一致を調べた後、短い一致を指数探索して二分探索します。検索はパターンのハッシュがあれば $O(n+1)$、入力列ならさらに $O(m+1)$ です。
 - 合成は必要な累乗があれば $O(1)$、反復は $O(\log(k+2))$ です。表にない指数 $e$ は $O(\log(e+2))$ で計算します。反復長に比例した配列は作りません。
-- 文字列の表は 1 本あたり $16(n+1)$ バイト、`ForwardRollingHash` は $8(n+1)$ バイトです。容量の余りと共有表は除きます。前方専用では `get_rev`、`get_reversed`、`is_palindrome` を使用できません。整数列は比較用に元の要素も保持します。
+- 文字列のハッシュ表は 1 本あたり $16(n+1)$ バイト、`ForwardRollingHash` は $8(n+1)$ バイトです。半分になるのはこのハッシュ表だけで、共有の累乗表や整数列が保持する元の要素などは含みません。容量の余りも除きます。前方専用では `get_rev`、`get_reversed`、`is_palindrome` を使用できません。整数列は比較用に元の要素も保持します。
+- 既定の基数は実行ごとに乱数で選ばれるため、入力を固定した衝突攻撃は成立しにくくなっています。基数を許容集合 $[256,P-2]$ から一様に選ぶと仮定すると、基数を知らずに固定した長さ $L$ 以下の異なるバイト列が一回の比較で偶然一致する確率は、高々 $L/P$ 程度です。これはその仮定下で入力があらかじめ固定されている場合の上界です。実装は乱数から基数を作りますが、その分布が一様であることや、実行結果を見て入力を変える適応的な攻撃への耐性は保証しません。比較回数が多いときや $L$ が大きいときは `DoubleRollingHash` を使います。
 - ハッシュの一致には衝突の可能性があります。厳密なパターン照合には `String/MP.hpp` の失敗関数を使う KMP 法、多数の部分文字列の厳密な比較には `String/suffix_array.hpp` と `String/lcp_array.hpp` の併用も検討してください。

@@ -3,7 +3,14 @@ title: DynamicRollingHash
 documentation_of: //String/DynamicRollingHash.hpp
 ---
 
-長さが変わらない列の一点更新と、更新後の区間比較・回文判定を行います。任意位置への挿入・削除がある場合は `EditableRollingHash` を使います。
+長さが変わらない列で、1 文字（1 要素）ずつ書き換えながら区間の一致・回文・LCP・辞書順を調べるときに使います。更新と区間取得はどちらも $O(\log n)$ です。
+
+| 状況 | 使うもの |
+| --- | --- |
+| 更新なし | `RollingHash`（取得が $O(1)$） |
+| 1 点更新のみ、長さ一定 | `DynamicRollingHash` |
+| 区間代入・区間反転・挿入・削除がある | `EditableRollingHash` |
+| 両端の出し入れと全体のハッシュだけ | `DequeRollingHash` |
 
 ## 使用例
 
@@ -14,11 +21,13 @@ documentation_of: //String/DynamicRollingHash.hpp
 
 int main() {
     DynamicRollingHash s("abxca");
-    assert(!s.is_palindrome(0, 5));
+    assert(!s.is_palindrome(0, 5));        // "abxca" は回文でない
     s.set(3, 'b');                         // "abxba"
     assert(s.is_palindrome(0, 5));
     assert(s.value(1, 4) == RollingHash("bxb").value());
-    assert(s.get_reversed(0, 2) == s.get(3, 5));
+    assert(s.get_reversed(0, 2) == s.get(3, 5));   // "ab" の反転 "ba" は [3,5)
+    assert(s.lcp(0, 5, 3, 5) == 0);        // "abxba" と "ba" は先頭が異なる
+    assert(s.lcs(0, 5, 3, 5) == 2);        // 共通接尾辞 "ba"
 }
 ```
 
@@ -37,7 +46,7 @@ int main() {
 
 ## 制約と仕組み
 
-添字は $0 \le i < n$、区間は $0 \le l \le r \le n$ です。`prefix(k)`、`suffix(k)`、別の列を第 1 引数に取る比較も `RollingHash` と同じ形で使えます。空区間はハッシュが $0$ で回文です。
+添字は $0 \le i < n$、区間は $0 \le l \le r \le n$ の半開区間です。範囲外は `assert` で検査するだけで、`NDEBUG` では未定義動作です。`prefix(k)`、`suffix(k)`、別の列を第 1 引数に取る比較も `RollingHash` と同じ形で使えます。空区間はハッシュが $0$ で回文です。空列からも構築できます。長さは構築後に変えられず、`push_back` や `insert` はありません。基数の異なる列を比較すると `std::invalid_argument` です。
 
 `DoubleDynamicRollingHash` は二重、`BasicDynamicRollingHash<T,K>` は整数型と本数を指定できます。`char` では `std::string_view`、整数列では `std::vector<T>` を渡します。ハッシュが一致しても衝突の可能性があります。
 
