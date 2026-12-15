@@ -12,13 +12,13 @@ documentation_of: //DataStructure/RangeSet.hpp
 ```cpp
 #include "DataStructure/RangeSet.hpp"
 
-RangeSet<int> set;
-set.insert(0, 3);  // 0, 1, 2 を追加。
-set.insert(4);
-int missing = set.mex();          // 3
-bool all = set.covered(0, 3);     // true
-int removed = set.erase(1, 4);   // 2。削除されるのは 1 と 2。
-auto total = set.sum_all();       // 2。残るのは 0 と 4。
+RangeSet<int> rs;
+rs.insert(0, 3);  // 0, 1, 2 を追加。
+rs.insert(4);
+int missing = rs.mex();          // 3
+bool all = rs.covered(0, 3);     // true
+int removed = rs.erase(1, 4);    // 2。削除されるのは 1 と 2。
+auto total = rs.sum_all();       // 2。残るのは 0 と 4。
 ```
 
 ## 操作早見表

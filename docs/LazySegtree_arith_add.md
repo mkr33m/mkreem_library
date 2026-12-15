@@ -5,7 +5,7 @@ documentation_of: //DataStructure/LazySegtree_arith_add.hpp
 
 ## 概要
 
-既存の値を保ち、区間に等差数列を**足して**区間和を求めます。`apply(l, r, {a, b})` は左端に $b$、次に $a+b$ を足します。
+既存の値を保ち、区間に等差数列を**足して**区間和を求めます。`apply(l, r, {a, b})` は左端に $b$、次に $a+b$ を足します。最大値・最小値も必要な上書き更新には `LazySegtree_arith` を使います。
 
 ## 使用例
 
