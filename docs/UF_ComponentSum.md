@@ -41,4 +41,4 @@ bool merge(int u, int v);
 
 $0\le u,v<N$。異なる成分を結合して `true` を返します。同じ成分ならコールバックを呼ばず `false` を返します。時間はコールバックを除き償却 $O(\alpha(N))$ です。
 
-基底クラスの `root`, `same`, `size`, `groups` も利用できます。基底型 `UnionFind` を通じて `merge` を呼ぶとコールバックは実行されません。
+基底クラスの `root`, `same`, `size`, `component_count`, `groups` も利用できます。基底型 `UnionFind` を通じて `merge` を呼ぶとコールバックは実行されません。

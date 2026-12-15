@@ -5,7 +5,7 @@ documentation_of: //DataStructure/LazySegtree_arith.hpp
 
 ## 概要
 
-区間の値を等差数列で**上書き**し、その後の最大値・最小値・区間和を求めます。`apply` は区間の左端を基準にし、`apply_idx` は配列全体の添字を基準にします。
+区間の値を等差数列で**上書き**し、その後の最大値・最小値・区間和を求めます。`apply` は区間の左端を基準にし、`apply_idx` は配列全体の添字を基準にします。既存の値に足し込みたい場合は `LazySegtree_arith_add` を使います。
 
 ## 使用例
 
