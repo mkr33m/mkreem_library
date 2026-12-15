@@ -32,7 +32,7 @@ void dfs(std::vector<std::pair<ll, ll>>& pf_N, std::vector<ll>& divs_N, ll div =
 std::vector<ll> enum_divisors(ll N);
 ```
 
-`ll` は `long long` の別名です。前計算上限を $U$ とすると $0\le U$ かつ `INT_MAX` 未満であることが必要です。時間・空間は $O(U+1)$ です。`prime_factorize` と `enum_divisors` は $1\le N\le U$ とします。
+`ll` は `long long` の別名です。前計算上限を $U$ とすると $0\le U$ かつ `INT_MAX` 未満であることが必要です。時間・空間は $O(U+1)$ です。`prime_factorize` と `enum_divisors` は $1\le N\le U$ とします。範囲外は検査せず、未定義動作です。
 
 - `primes_up_to(n)` は $0\le n\le U$ のとき、$n$ 以下の素数を昇順に返します。範囲外なら `std::out_of_range` を送出します。時間 $O(1+n)$、出力空間は素数の個数に比例します。[約数・倍数変換](divisor_transform.hpp.html) でもこの表を再利用できます。
 - `prime_factorize(N)` は相異なる素因数と指数の組を、素因数の昇順で返します。$N=1$ なら空です。時間 $O(1+\log N)$、出力空間 $O(1+\omega(N))$ です。
