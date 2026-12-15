@@ -28,6 +28,10 @@ $n=\lvert S\rvert$ とすると、返り値は $0,\ldots,n-1$ の置換です。
 
 長さ $2^b$ の接頭辞の順位を二つ組み合わせて長さ $2^{b+1}$ の順位を求めます。順位の組は二回の安定な計数ソートで比較します。文字種数を定数とすると時間 $O(1+n\log(n+1))$、出力を含む追加空間 $O(n+1)$ です。
 
+## Verify
+
+[AOJ ALDS1_14_D](https://judge.u-aizu.ac.jp/onlinejudge/description.jsp?id=ALDS1_14_D) で、接尾辞配列上の二分探索によるパターン検索に使っています（`tests/verify/rolling_hash/ALDS1_14_D.test.cpp`）。
+
 ## 内部の計数ソート
 
 ```cpp
