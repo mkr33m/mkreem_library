@@ -16,6 +16,21 @@ auto fail = MP("ababa");    // {-1, 0, 0, 1, 2, 3}
 int border = fail[5];      // 3。"ababa" の両端にある "aba" の長さ。
 ```
 
+パターン $P$ を本文 $T$ から探す例です。$P$ が空でないとき、一致が終わる位置 `i` を列挙します。
+
+```cpp
+std::string P = "aba", T = "ababa";
+auto fail = MP(P);                 // {-1, 0, 0, 1}
+int m = (int)P.size(), j = 0;
+for (int i = 0; i < (int)T.size(); i++) {
+    while (j >= 0 && (j == m || T[i] != P[j])) j = fail[j];
+    j++;
+    if (j == m) {
+        // T[i-m+1, i+1) が P と一致。i = 2, 4。
+    }
+}
+```
+
 ## 仕様
 
 ```cpp
