@@ -32,9 +32,9 @@ void dfs(std::vector<std::pair<ll, ll>>& pf_N, std::vector<ll>& divs_N, ll div =
 std::vector<ll> enum_divisors(ll N);
 ```
 
-`ll` は `long long` の別名です。前計算上限を $U$ とすると $0\le U$ かつ `INT_MAX` 未満であることが必要です。時間・空間は $O(U+1)$ です。`prime_factorize` と `enum_divisors` は $1\le N\le U$ とします。
+`ll` は `long long` の別名です。前計算上限を $U$ とすると $0\le U$ かつ `INT_MAX` 未満であることが必要です。時間・空間は $O(U+1)$ です。`prime_factorize` と `enum_divisors` は $1\le N\le U$ とします。この事前条件は検査しません。違反した呼び出しはサポート外で、停止することも、正しい結果や例外を返すことも保証しません。例えば $N=0$ では内部の 2 を取り除くループが終了せず、$N>U$ では表の範囲外を読む入力がある一方、実装上そうならない入力もあります。結果の有無にかかわらず、この挙動に依存しないでください。
 
-- `primes_up_to(n)` は $0\le n\le U$ のとき、$n$ 以下の素数を昇順に返します。範囲外なら `std::out_of_range` を送出します。時間 $O(1+n)$、出力空間は素数の個数に比例します。[約数・倍数変換](divisor_transform.hpp.html) でもこの表を再利用できます。
+- `primes_up_to(n)` は $0\le n\le U$ のとき、$n$ 以下の素数を昇順に返します。範囲外なら `std::out_of_range` を送出します。これは `primes_up_to` だけの仕様で、`prime_factorize` と `enum_divisors` は範囲を検査しないため、同じ例外を期待できません。時間 $O(1+n)$、出力空間は素数の個数に比例します。[約数・倍数変換](divisor_transform.hpp.html) でもこの表を再利用できます。
 - `prime_factorize(N)` は相異なる素因数と指数の組を、素因数の昇順で返します。$N=1$ なら空です。時間 $O(1+\log N)$、出力空間 $O(1+\omega(N))$ です。
 - `dfs` は `pf_N` の添字 `idx` 以降の $(p,e)$ を使い、各指数 $0,\ldots,e$ を選んで `div` に掛けた全値を `divs_N` に追加します。`idx` は $0$ 以上かつ `pf_N.size()` 以下とし、各指数は非負かつ `int` の反復に収まる必要があります。各因子を相異なる素数とし、列挙される値と最後に余分に計算する $p^{e+1}$ も `ll` に収めます。
 - `enum_divisors(N)` は $N$ の正の約数を未整列の列で返します。$N=1$ なら `{1}` です。時間 $O(1+\log N+\tau(N))$、出力空間 $O(\tau(N))$ です。素因数分解の作業領域は固定長です。

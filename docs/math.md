@@ -29,7 +29,7 @@ auto f = math::log2_floor(20); // 4
 | `ceil(x, m)` | $m>0$ の整数について $\lceil x/m\rceil$ を返します。商と剰余の符号から丸めます。 | $O(1)$ |
 | `sqrt_floor(N)` | $N\ge0$ の整数について $\lfloor\sqrt N\rfloor$ を返します。浮動小数点の平方根から近似し、整数演算で修正します。修正時は除算で比較し、候補の二乗によるオーバーフローを避けます。 | $O(1+d)$ |
 | `sqrt_ceil(N)` | 同じ制約の下で $\lceil\sqrt N\rceil$ を返します。 | $O(1+d)$ |
-| `log2_floor(N)` | $N>0$ なら $\lfloor\log_2 N\rfloor$、$N=0$ なら $-1$ です。 | $O(1+\log(N+1))$ |
+| `log2_floor(N)` | $N>0$ なら $\lfloor\log_2 N\rfloor$、$N=0$ なら $-1$ です。$N<0$ は想定していません。 | $O(1+\log(N+1))$ |
 
 ## 仕様
 
