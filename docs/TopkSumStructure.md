@@ -5,7 +5,7 @@ documentation_of: //DataStructure/TopkSumStructure.hpp
 
 ## 概要
 
-要素の追加・削除をしながら、上位または下位 $k$ 個の和を `sum()` で取得します。大きい順なら `MaxTopkSum`、小さい順なら `MinTopkSum` を使います。
+多重集合に要素の追加・削除をしながら、上位または下位 $k$ 個の和を `sum()` で取得します。大きい順なら `MaxTopkSum`、小さい順なら `MinTopkSum` を使います。同じ値を複数個入れられ、それぞれ別の要素として数えます。要素数が $k$ 未満のときは、全要素の和を返します。
 
 ## 使用例
 
