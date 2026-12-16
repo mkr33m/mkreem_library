@@ -28,16 +28,13 @@ private:
     static constexpr int max_factors = std::numeric_limits<int>::digits;
 
     int factorize_into(int n, FactorPower (&factors)[max_factors]) const {
-        if (n <= 1) return 0;
         int count = 0;
         if ((n & 1) == 0) {
-#if defined(__GNUC__) || defined(__clang__)
-            int exponent = __builtin_ctz(static_cast<unsigned>(n));
-            n >>= exponent;
-#else
             int exponent = 0;
-            do { n >>= 1; ++exponent; } while ((n & 1) == 0);
-#endif
+            do {
+                n >>= 1;
+                ++exponent;
+            } while ((n & 1) == 0);
             factors[count++] = {2, exponent};
         }
         while (n > 1) {
@@ -104,9 +101,11 @@ public:
     std::vector<std::pair<ll, ll>> prime_factorize(ll N) {
         FactorPower factors[max_factors];
         int count = factorize_into(static_cast<int>(N), factors);
-        std::vector<std::pair<ll, ll>> ret(count);
-        for (int i = 0; i < count; ++i)
-            ret[i] = {factors[i].prime, factors[i].exponent};
+        std::vector<std::pair<ll, ll>> ret;
+        ret.reserve(count);
+        for (int i = 0; i < count; ++i) {
+            ret.emplace_back(factors[i].prime, factors[i].exponent);
+        }
         return ret;
     }
 
@@ -135,15 +134,18 @@ public:
         for (int i = 0; i < count; ++i) {
             total *= factors[i].exponent + 1;
         }
-        std::vector<ll> divs_N(total);
-        divs_N[0] = 1;
-        // 大きい素因数から、直前のブロックを素数倍して dfs と同じ順番で埋める。
-        std::size_t size = 1;
+        std::vector<ll> divs_N;
+        divs_N.reserve(total);
+        divs_N.push_back(1);
+        // 大きい素因数から展開すると、従来の dfs と同じ順番になる。
         for (int i = count - 1; i >= 0; --i) {
-            const std::size_t block = size;
-            size *= factors[i].exponent + 1;
-            for (std::size_t j = block; j < size; ++j)
-                divs_N[j] = divs_N[j - block] * factors[i].prime;
+            std::size_t block_size = divs_N.size();
+            for (int e = 0; e < factors[i].exponent; ++e) {
+                std::size_t start = e * block_size;
+                for (std::size_t j = 0; j < block_size; ++j) {
+                    divs_N.push_back(divs_N[start + j] * factors[i].prime);
+                }
+            }
         }
         return divs_N; // 未ソート
     }

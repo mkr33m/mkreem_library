@@ -7,6 +7,7 @@
 #include "Graph/Graph.hpp"
 #include "Graph/Tree.hpp"
 #include "Math/math.hpp"
+#include "Others/Debug.hpp"
 #include "Others/INT128.hpp"
 #include "Others/Input.hpp"
 #include "Others/Ops.hpp"
