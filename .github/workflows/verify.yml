@@ -23,6 +23,7 @@ jobs:
       CPLUS_INCLUDE_PATH: ${{ github.workspace }}/ac-library
     outputs:
       verification: ${{ steps.verify.outcome }}
+      pages_artifact: github-pages-${{ github.run_attempt }}
     steps:
       - name: Check out the source
         uses: actions/checkout@v6
@@ -139,6 +140,9 @@ jobs:
       - name: Download public AtCoder samples
         run: python .github/scripts/download_atcoder_samples.py
 
+      - name: Restore proven AOJ results if the unchanged inputs cannot be tested
+        run: python .github/scripts/restore_aoj_verification.py
+
       - name: Verify the library
         id: verify
         continue-on-error: true
@@ -158,6 +162,9 @@ jobs:
             -e 's@id="include-directive-code"@& style="overflow-wrap: anywhere"@' \
             .verify-helper/markdown/_includes/document_header.html
           printf '%s\n' "$GITHUB_SHA" > .verify-helper/markdown/source-revision.txt
+          if test -f "$RUNNER_TEMP/aoj-verification-provenance.txt"; then
+            cp "$RUNNER_TEMP/aoj-verification-provenance.txt" .verify-helper/markdown/aoj-verification-provenance.txt
+          fi
 
       - name: Render HTML with Jekyll
         uses: actions/jekyll-build-pages@v1
@@ -196,9 +203,11 @@ jobs:
           done
 
       - name: Upload the Pages artifact
-        if: github.ref == 'refs/heads/main'
+        # Never replace a verified public reference with a failed verification run.
+        if: github.ref == 'refs/heads/main' && steps.verify.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: _site
 
   verify:
@@ -213,7 +222,7 @@ jobs:
   deploy:
     name: Deploy to GitHub Pages
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.verification == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -226,6 +235,8 @@ jobs:
       - name: Publish the artifact
         id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.build.outputs.pages_artifact }}
 
       - name: Confirm the public source revision
         env:
