@@ -51,9 +51,9 @@ if (auto overlap = std::get_if<Segment>(&common)) {
 | `is_parallel(line, line)` / `is_orthogonal(line, line)` | 平行 / 直交の判定。長さ $0$ の方向はどちらも `false`。 |
 | `intersection(Line, Line)` / `intersection(Line, Segment)` / `intersection(Segment, Segment)` | `Intersection = std::variant<std::monostate, Point, Segment, Line>`。順に空集合、一点、端点が辞書順の重複線分（二線分の場合）、一致する直線。直線と線分が重なるときは線分をそのまま返します。`(Segment, Line)` にも対応します。 |
 | `cross_point(Line, Line)` | 一点ならその点、一致する二直線なら第 2 引数の `a`。共通点がなければ `std::domain_error`。 |
-| `cross_point(Segment, Segment)` | 線分の共通点が一点ならその点。重なりでは第 2 線分の `a` が重なりに属する場合はその点、その他は重なりの辞書順先頭。共通点がなければ従来どおり支持直線版に委譲します。線分上に共通点があるかまで調べる場合は `intersection` を使います。 |
+| `cross_point(Segment, Segment)` | 線分の共通点が一点ならその点。重なりでは第 2 線分の `a` が重なりに属する場合はその点、その他は重なりの辞書順先頭。線分に共通点がなければ支持直線版 `cross_point(Line, Line)` に委譲し、`intersection(Line, Line)` の結果に従います。支持直線が一点で交わるなら線分の外にあるその交点、平行でも一致する直線なら第 2 引数の `a`（例: `s=(0,0)-(1,0)`, `t=(2,0)-(3,0)` なら `(2,0)`）を返します。一点線分を含む場合も同様で、支持集合（一点線分ではその点）に共通点がなければ `std::domain_error` です。線分上に共通点があるかまで調べる場合は `intersection` を使います。 |
 | `is_intersect` | 点と直線、点と線分、または上記の直線・線分の各組に共通点があるか判定。 |
-| `distance` | 点同士、点と直線、点と線分、または上記の直線・線分の各組の最短距離。線分と点の距離では端点の外側を丸めます。 |
+| `distance` | 点同士、点と直線、点と線分、または上記の直線・線分の各組の最短距離。線分と点の距離では、射影が線分の外に出る場合は近い端点までの距離です。 |
 | `distance_squared(a, b)` | 2 点間の距離の二乗。 |
 
 ## 多角形と点集合
@@ -86,7 +86,7 @@ if (auto overlap = std::get_if<Segment>(&common)) {
 | `is_intersect(Circle, Line/Segment/Circle)` | 円周と直線・線分・円周に共通点があるか。`(Line/Segment, Circle)` にも対応。円が一致する場合も `true`。 |
 | `cross_point(Circle, Line/Segment/Circle)` | `std::vector<Point>` で交点を返します。空・接点 1 個・交点 2 個。直線・線分版は有向直線に沿う順序で、円同士の順序は任意です。正半径の一致する円の円周には無限個の共通点があり、空ベクトルを返します。一致する点円はその一点を返します。`(Line/Segment, Circle)` にも対応。 |
 | `tangent_points(c, p)` | 点から円に引ける接線の接点。内部・境界・外部からはそれぞれ 0、1、2 個。点円では中心 1 個。 |
-| `common_tangents(a, b)` | 共通接線の `std::vector<Line>`。`line.a` が第 1 円の接点。接線が無限にある同心・同半径では空。同心・異半径でも空。異なる点円同士は両中心を通る 1 本、片方が点円ならその点を通るもう一方の円の接線。 |
+| `common_tangents(a, b)` | 共通接線の `std::vector<Line>`。`line.a` が第 1 円の接点。接線が無限にある同心・同半径では空。同心・異半径でも空。正半径の二円の本数は、離れていれば 4、外接なら 3、交われば 2、内接なら 1、内包なら 0 です。異なる点円同士は両中心を通る 1 本、片方が点円ならその点を通るもう一方の円の接線。 |
 | `circumcenter(a, b, c)` / `gaisin(a, b, c)` / `circumcircle(a, b, c)` | 三角形の外心 / 従来名 / 外接円。共線または重複により三角形が退化する場合は `std::domain_error`。 |
 | `incenter(a, b, c)` / `incircle(a, b, c)` | 三角形の内心 / 内接円。退化時は `std::domain_error`。 |
 | `intersection_area(Circle, Circle)` / `intersection_area(Circle, Polygon)` | 円盤の共通面積 / 円盤と単純多角形の共通面積。時間はそれぞれ $O(1)$、$O(N)$。 |
