@@ -25,10 +25,10 @@ documentation_of: //Math/detail/factorization.hpp
 int main() {
     using F = std::vector<std::pair<unsigned long long, int>>;
     // 64 bit 最大の素数
-    const F prime{{18446744073709551557ULL, 1}};
+    const F prime{ {18446744073709551557ULL, 1} };
     assert(prime_factorize_vector(18446744073709551557ULL) == prime);
     // 2^64 - 1 = 3 * 5 * 17 * 257 * 641 * 65537 * 6700417
-    const F all_ones{{3, 1}, {5, 1}, {17, 1}, {257, 1}, {641, 1}, {65537, 1}, {6700417, 1}};
+    const F all_ones{ {3, 1}, {5, 1}, {17, 1}, {257, 1}, {641, 1}, {65537, 1}, {6700417, 1} };
     assert(prime_factorize_vector(18446744073709551615ULL) == all_ones);
 }
 ```

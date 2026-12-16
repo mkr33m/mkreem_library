@@ -23,7 +23,7 @@ int main() {
 
     // 64 bit の合成数
     const long long a = 1000000007, b = 1000000009;
-    const std::vector<std::pair<long long, int>> expected{{a, 1}, {b, 1}};
+    const std::vector<std::pair<long long, int>> expected{ {a, 1}, {b, 1} };
     assert(prime_factorize_vector(a * b) == expected);
 }
 ```
