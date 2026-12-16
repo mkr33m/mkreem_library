@@ -346,6 +346,28 @@ jobs:
             echo "$url"
           done
 
+      - name: Check public factorization examples and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for header in Math/{prime_factorize_vector,prime_factorize_map,enum_divisors,detail/factorization}; do
+            url="${SITE_URL%/}/$header.hpp.html"
+            html="$RUNNER_TEMP/factorization-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq 'tests/verify/factorization/' "$html"
+            if [ "$header" = Math/detail/factorization ]; then
+              grep -Fq '18446744073709551557' "$html"
+              grep -Fq 'prime_factorize_vector.hpp.html' "$html"
+            else
+              grep -Fq '1000000009' "$html"
+              grep -Fq 'detail/factorization.hpp.html' "$html"
+            fi
+            echo "$url"
+          done
+
       - name: Check public binomial coefficient pages and Verify links
         env:
           SITE_URL: ${{ steps.deployment.outputs.page_url }}

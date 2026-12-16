@@ -9,7 +9,10 @@ import datetime
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
+import tarfile
+import tempfile
 import time
 
 import requests
@@ -64,6 +67,50 @@ def git(*args):
     return subprocess.run(["git", *args], capture_output=True, check=True).stdout
 
 
+def compiler_inputs(root, compiler, name, depfile):
+    # Match the two oj-verify builds. Keep include paths relative to each snapshot.
+    # Omit -g: GCC would emit the checkout directory as a line marker.
+    result = subprocess.run(
+        [compiler, "--std=c++17", "-O2", "-Wall", "-I", ".", "-E", "-dD",
+         "-MMD", "-MF", str(depfile), "-MT", "test", name],
+        cwd=root, env={**os.environ, "CPLUS_INCLUDE_PATH": "ac-library"},
+        check=True, stdout=subprocess.PIPE,
+    )
+    rule = depfile.read_text(encoding="utf-8").replace("\\\n", " ")
+    target, sources = rule.split(":", 1)
+    if target != "test" or not sources.strip():
+        raise ValueError(f"Invalid dependency list for {name}")
+    dependencies = set()
+    for source in shlex.split(sources):
+        path = (root / source).resolve(strict=True)
+        dependencies.add(path.relative_to(root).as_posix())
+    if name not in dependencies:
+        raise ValueError(f"Missing source in dependency list for {name}")
+    return dependencies, result.stdout
+
+
+def same_translation_units(changed):
+    # Compare both trees so that adding, shadowing or deleting a header cannot
+    # remove an old dependency unnoticed. Also compare preprocessed bytes for
+    # conditional includes and macros, even if the dependency sets are equal.
+    with tempfile.TemporaryDirectory() as temp:
+        archive = Path(temp) / "baseline.tar"
+        baseline = Path(temp) / "baseline"
+        git("archive", "--format=tar", f"--output={archive}", BASELINE)
+        with tarfile.open(archive) as tar:
+            tar.extractall(baseline, filter="data")
+        depfile = Path(temp) / "inputs.d"
+        for compiler in ("g++", "clang++"):
+            for name in CASES:
+                before = compiler_inputs(baseline, compiler, name, depfile)
+                after = compiler_inputs(Path.cwd(), compiler, name, depfile)
+                if before != after or changed.intersection(after[0]):
+                    print(f"AOJ input changed: {compiler} {name}")
+                    return False
+            print(f"{compiler}: all {len(CASES)} AOJ dependency sets and preprocessed sources match.")
+    return True
+
+
 def same_inputs():
     # Fail closed, including changes to build configuration or submodules.
     if subprocess.run(["git", "merge-base", "--is-ancestor", BASELINE, "HEAD"]).returncode:
@@ -71,7 +118,16 @@ def same_inputs():
     if subprocess.run(["git", "diff", "--quiet", "HEAD", "--"]).returncode:
         return False
     paths = git("diff", "--name-only", "-z", "--no-renames", BASELINE, "HEAD").decode().split("\0")
-    return all(not p or p.startswith("docs/") or p in ALLOWED for p in paths)
+    changed = {p for p in paths if p and not p.startswith("docs/") and p not in ALLOWED}
+    if not changed:
+        return True
+    if changed.intersection(CASES) or not all(p.endswith((".hpp", ".cpp", ".cpp.in")) for p in changed):
+        return False
+    try:
+        return same_translation_units(changed)
+    except (OSError, ValueError, tarfile.TarError, subprocess.CalledProcessError) as error:
+        print(f"Cannot establish AOJ input equivalence: {error}")
+        return False
 
 
 def aoj_unavailable():
@@ -90,11 +146,11 @@ def aoj_unavailable():
 
 
 def restore():
-    if "GITHUB_ACTION" not in os.environ or not same_inputs():
-        print("AOJ recovery not eligible: verification inputs differ; run normal Verify.")
+    if "GITHUB_ACTION" not in os.environ or not aoj_unavailable():
+        print("Run normal Verify.")
         return
-    if not aoj_unavailable():
-        print("AOJ reachable; run normal Verify.")
+    if not same_inputs():
+        print("AOJ recovery not eligible: verification inputs differ; run normal Verify.")
         return
 
     # Store the actual dependency timestamps, not a fabricated fresh pass time.
