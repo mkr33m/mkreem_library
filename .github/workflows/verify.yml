@@ -140,6 +140,9 @@ jobs:
       - name: Download public AtCoder samples
         run: python .github/scripts/download_atcoder_samples.py
 
+      - name: Restore proven AOJ results if the unchanged inputs cannot be tested
+        run: python .github/scripts/restore_aoj_verification.py
+
       - name: Verify the library
         id: verify
         continue-on-error: true
@@ -159,6 +162,9 @@ jobs:
             -e 's@id="include-directive-code"@& style="overflow-wrap: anywhere"@' \
             .verify-helper/markdown/_includes/document_header.html
           printf '%s\n' "$GITHUB_SHA" > .verify-helper/markdown/source-revision.txt
+          if test -f "$RUNNER_TEMP/aoj-verification-provenance.txt"; then
+            cp "$RUNNER_TEMP/aoj-verification-provenance.txt" .verify-helper/markdown/aoj-verification-provenance.txt
+          fi
 
       - name: Render HTML with Jekyll
         uses: actions/jekyll-build-pages@v1
