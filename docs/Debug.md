@@ -58,7 +58,7 @@ void debug_print(const std::vector<std::vector<T>>& vec);
 - `pair`、`tuple`、`map`、`vector` は入れ子にできます。
 
 ```cpp
-std::vector<std::vector<int>> g{{1, 2}, {3}};
+std::vector<std::vector<int>> g{ {1, 2}, {3} };
 debug(g);
 // g = [
 //   [1, 2]
