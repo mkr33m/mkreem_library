@@ -1,0 +1,139 @@
+#include "../Math/enum_divisors.hpp"
+#include "../Math/osa_k.hpp"
+#include "../Math/prime_factorize_map.hpp"
+#include "../Math/prime_factorize_vector.hpp"
+#include <algorithm>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <random>
+
+#define CHECK(...) do { if (!(__VA_ARGS__)) { \
+    std::cerr << "check failed on line " << __LINE__ << ": " << #__VA_ARGS__ << '\n'; \
+    std::abort(); \
+} } while (false)
+
+namespace {
+using U = std::uint64_t;
+using Powers = std::vector<std::pair<U, int>>;
+
+Powers trial(U n) {
+    Powers factors;
+    for (U p = 2; p * p <= n; ++p) {
+        if (n % p) continue;
+        int e = 0;
+        do { ++e; n /= p; } while (n % p == 0);
+        factors.emplace_back(p, e);
+    }
+    if (n != 1) factors.emplace_back(n, 1);
+    return factors;
+}
+
+void check_small(int n, osa_k& table) {
+    const auto expected = trial(n);
+    const auto factors = prime_factorize_vector(n);
+    CHECK(factors == std::vector<std::pair<int, int>>(expected.begin(), expected.end()));
+    CHECK(prime_factorize_map(n) == std::map<int, int>(factors.begin(), factors.end()));
+    std::vector<int> divisors;
+    for (int d = 1; d <= n / d; ++d) {
+        if (n % d) continue;
+        divisors.push_back(d);
+        if (d != n / d) divisors.push_back(n / d);
+    }
+    CHECK(enum_divisors(n) == divisors);
+    if (n <= 100000) {
+        std::vector<std::pair<long long, long long>> pf(factors.begin(), factors.end());
+        CHECK(table.prime_factorize(n) == pf);
+        std::vector<long long> dfs;
+        table.dfs(pf, dfs);
+        CHECK(table.enum_divisors(n) == dfs);
+    }
+}
+
+void check_large(U n, const Powers& expected) {
+    CHECK(prime_factorize_vector(n) == expected);
+    CHECK(prime_factorize_map(n) == std::map<U, int>(expected.begin(), expected.end()));
+    std::size_t count = 1;
+    U rest = n;
+    for (auto [p, e] : expected) {
+        count *= e + 1;
+        while (e--) {
+            CHECK(rest % p == 0);
+            rest /= p;
+        }
+    }
+    CHECK(rest == 1);
+    auto d = enum_divisors(n);
+    CHECK(d.size() == count);
+    for (std::size_t i = 0; i < count; i += 2) {
+        CHECK(d[i] && n % d[i] == 0);
+        CHECK(i == 0 || d[i - 2] < d[i]);
+        if (i + 1 < count) CHECK(d[i] < d[i + 1] && d[i + 1] == n / d[i]);
+        else CHECK(n / d[i] == d[i]);
+    }
+}
+
+void check_boundaries() {
+    CHECK(enum_divisors(0U).empty() && enum_divisors(-1).empty());
+    CHECK(prime_factorize_vector(0) == std::vector<std::pair<int, int>>{{0, 1}});
+    CHECK(prime_factorize_map(-12LL) == std::map<long long, int>{{-12, 1}});
+    CHECK(enum_divisors(12) == std::vector<int>({1, 12, 2, 6, 3, 4}));
+    CHECK(enum_divisors(std::uint8_t(36)) == std::vector<std::uint8_t>({1,36,2,18,3,12,4,9,6}));
+    CHECK(prime_factorize_vector(std::int16_t(32767)) ==
+          std::vector<std::pair<std::int16_t, int>>{{7,1},{31,1},{151,1}});
+    CHECK(prime_factorize_vector(std::numeric_limits<long long>::max()) ==
+          std::vector<std::pair<long long, int>>{{7,2},{73,1},{127,1},{337,1},{92737,1},{649657,1}});
+    check_large(1, {});
+    check_large(4295098369ULL, {{65537,2}});
+    check_large(999381247093216751ULL, {{999665081,1},{999716071,1}});
+    check_large(1000000007ULL * 1000000009ULL, {{1000000007,1},{1000000009,1}});
+    check_large(U(1) << 63, {{2,63}});
+    check_large(12157665459056928801ULL, {{3,40}});
+    check_large(341550071728321ULL, {{10670053,1},{32010157,1}});
+    check_large(3825123056546413051ULL, {{149491,1},{747451,1},{34233211,1}});
+    check_large(18446744073709551557ULL, {{18446744073709551557ULL,1}});
+    check_large(4294967291ULL * 4294967291ULL, {{4294967291ULL,2}});
+    check_large(4294967291ULL * 4294967279ULL, {{4294967279ULL,1},{4294967291ULL,1}});
+    check_large(4294967291ULL * 2147483647ULL, {{2147483647ULL,1},{4294967291ULL,1}});
+    check_large(std::numeric_limits<U>::max(),
+                {{3,1},{5,1},{17,1},{257,1},{641,1},{65537,1},{6700417,1}});
+    check_large(614889782588491410ULL, {{2,1},{3,1},{5,1},{7,1},{11,1},{13,1},{17,1},{19,1},
+                {23,1},{29,1},{31,1},{37,1},{41,1},{43,1},{47,1}});
+    check_large(897612484786617600ULL,
+                {{2,8},{3,4},{5,2},{7,2},{11,1},{13,1},{17,1},{19,1},{23,1},{29,1},{31,1},{37,1}});
+#if defined(__SIZEOF_INT128__)
+    CHECK(prime_factorize_vector(__int128_t(1) << 100) ==
+          std::vector<std::pair<__int128_t, int>>{{2,100}});
+    const auto wide = enum_divisors(__uint128_t(1) << 100);
+    CHECK(wide.size() == 101 && wide[1] == (__uint128_t(1) << 100) &&
+          wide.back() == (__uint128_t(1) << 50));
+#endif
+}
+} // namespace
+
+int main() {
+    check_boundaries();
+    osa_k table(100000);
+    for (int i = 1; i <= 100000; ++i) check_small(i, table);
+    osa_k bigger(1100000);
+    CHECK(bigger.prime_factorize(1031 * 1031) ==
+          std::vector<std::pair<long long, long long>>{{1031,2}});
+    std::mt19937_64 rng(20261216);
+    for (int i = 0; i < 2000; ++i) check_small(1 + rng() % 1000000000, table);
+    for (int i = 0; i < 500; ++i) {
+        U a = 1 + rng() % 4000000000ULL, b = 1 + rng() % 4000000000ULL;
+        std::map<U, int> expected;
+        for (auto [p, e] : trial(a)) expected[p] += e;
+        for (auto [p, e] : trial(b)) expected[p] += e;
+        check_large(a * b, Powers(expected.begin(), expected.end()));
+    }
+#if defined(__SIZEOF_INT128__)
+    for (int i = 0; i < 50000; ++i) {
+        const U n = rng() | 3, a = rng() % n, b = rng() % n;
+        factorization_detail::Montgomery m(n);
+        CHECK(m.add(a, b) == (__uint128_t(a) + b) % n);
+        CHECK(m.mul(m.mul(a, m.r2), b) == __uint128_t(a) * b % n);
+    }
+#endif
+    std::cout << "Factorization and divisor tests passed\n";
+}

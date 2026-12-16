@@ -88,6 +88,15 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -Werror tests/search.cpp -o "$RUNNER_TEMP/search-test-20"
           "$RUNNER_TEMP/search-test-20"
 
+      - name: Check 64-bit factorization and divisor order
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/factorization.cpp -o "$RUNNER_TEMP/factorization-test"
+          "$RUNNER_TEMP/factorization-test"
+          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -DMKREEM_FACTORIZATION_PORTABLE \
+            tests/factorization.cpp -o "$RUNNER_TEMP/factorization-portable"
+          "$RUNNER_TEMP/factorization-portable"
+
       - name: Check binomial coefficients, including release builds
         run: |
           g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -194,6 +203,12 @@ jobs:
         run: |
           for header in Algorithm/{bisect,exponential_search,ternary_search,fibonacci_search,golden_section_search,unimodal_search,convex_search,detail/unimodal} Math/root_finding; do
             grep -Fq 'tests/verify/search/' "_site/$header.hpp.html"
+          done
+
+      - name: Check factorization and divisor Verify links
+        run: |
+          for header in detail/factorization prime_factorize_vector prime_factorize_map enum_divisors; do
+            grep -Fq 'tests/verify/factorization/' "_site/Math/$header.hpp.html"
           done
 
       - name: Check binomial coefficient Verify links
@@ -328,6 +343,28 @@ jobs:
             grep -Fq '使用例' "$html"
             grep -Fq 'Verified with' "$html"
             grep -Fq 'tests/verify/search/' "$html"
+            echo "$url"
+          done
+
+      - name: Check public factorization examples and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for header in Math/{prime_factorize_vector,prime_factorize_map,enum_divisors,detail/factorization}; do
+            url="${SITE_URL%/}/$header.hpp.html"
+            html="$RUNNER_TEMP/factorization-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq 'tests/verify/factorization/' "$html"
+            if [ "$header" = Math/detail/factorization ]; then
+              grep -Fq '18446744073709551557' "$html"
+              grep -Fq 'prime_factorize_vector.hpp.html' "$html"
+            else
+              grep -Fq '1000000009' "$html"
+              grep -Fq 'detail/factorization.hpp.html' "$html"
+            fi
             echo "$url"
           done
 

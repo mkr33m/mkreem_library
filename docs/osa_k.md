@@ -7,6 +7,8 @@ documentation_of: //Math/osa_k.hpp
 
 上限以下の整数を何度も素因数分解したり、約数列挙したりするときに使います。上限を指定して前計算し、`prime_factorize` または `enum_divisors` を呼びます。素数だけを列挙するには `primes_up_to` を使います。
 
+前計算なしで一つの整数だけを分解するなら、64 bit まで扱える [prime_factorize_vector](prime_factorize_vector.hpp.html)、[prime_factorize_map](prime_factorize_map.hpp.html)、[enum_divisors](enum_divisors.hpp.html) が向いています。上限 $U$ の前計算は $O(U)$ なので、$U$ 以下の値を多数問い合わせるときに `osa_k` を使い、少数の問い合わせや値が大きいときは単発用を使います。約数の並びは異なり、単発用の `enum_divisors` は $12$ で `{1, 12, 2, 6, 3, 4}`、`osa_k` は `{1, 3, 2, 6, 4, 12}` です。
+
 ## 使用例
 
 ```cpp
@@ -19,6 +21,7 @@ int main() {
     auto divisors = table.enum_divisors(60);
     assert(factors.size() == 3 && divisors.size() == 12);
     assert(table.primes_up_to(10) == std::vector<int>({2, 3, 5, 7}));
+    assert(table.enum_divisors(12) == std::vector<long long>({1, 3, 2, 6, 4, 12}));
 }
 ```
 
@@ -43,4 +46,4 @@ $\omega(N)$ は相異なる素因数の数、$\tau(N)$ は正の約数の数で�
 
 ## アルゴリズム
 
-線形ふるいで奇数の合成数の最小素因数を前計算します。通常の 32 ビット `int` の環境では、表は奇数 1 個につき 16 ビットを使います。素因数 2 はビット演算で取り除き、約数列挙では大きい素因数から順に、既に求めた約数をその素因数倍して追記します。
+線形ふるいで奇数の合成数の最小素因数を前計算します。通常の 32 ビット `int` の環境では、表は奇数 1 個につき 16 ビットを使います。素因数 2 は末尾の 0 の個数（取得できない環境ではビットシフト）で一度に取り除きます。約数列挙では出力配列を最初に確保し、大きい素因数から順に、既に求めた約数をその素因数倍して追記します。並びは `dfs` と同じです。上限・事前条件・`dfs` の順序は従来と変わりません。
