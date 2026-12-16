@@ -37,6 +37,8 @@ using minpq = std::priority_queue<T, std::vector<T>, std::greater<T>>;
 
 `maxpq` は最大値、`minpq` は最小値を先頭に置く優先度付きキューです。
 
+`lwb`、`upb`、`UNIQUE` は `std::sort` や `std::lower_bound` を使うため、`<algorithm>` を先にインクルードしてください。`minpq` の `std::greater` には `<functional>`、`IMAX` 等には `<climits>` が必要になる場合があります（`<bits/stdc++.h>` なら不要）。`inr`、`einr`、`tbit`、`bit` は引数を括弧で囲まないため、`&`、`|`、`?:` など、比較やシフトより優先順位の低い演算子を含む式は括弧を付けて渡してください。
+
 | マクロ | 展開の意味 |
 | --- | --- |
 | `newl`, `REF` | 改行文字、`const auto&`。 |
