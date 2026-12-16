@@ -37,7 +37,7 @@ int main() {
 | `exponential_search(start, f)` | どちらでも可 | `f(start)` と異なる最初の整数 |
 | `unbounded_first_true(start, f)` | 偽から真 | 最初の真。開始点が真なら `start` |
 | `unbounded_last_true(start, f)` | 真から偽 | 最後の真。全域で真なら型の最大値 |
-| `exponential_search_real(start, f, step = 1, itr = 80, abs_eps = 0, rel_eps = 0)` | どちらでも可 | 変化後の側から境界を近似 |
+| `exponential_search_real(start, f, step = 1, itr = 80, abs_eps = 0, rel_eps = 0)` | どちらでも可 | `f(start)` と異なる側の境界の近似値 |
 
 `exponential_search`、`exponential_search_real`、`exponential_search_bounds` は判定が変化しなければ `std::nullopt` です。`unbounded_first_true` と `unbounded_last_true` は真の位置がなければ `std::nullopt` です。
 
