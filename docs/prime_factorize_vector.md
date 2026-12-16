@@ -39,4 +39,4 @@ std::vector<std::pair<T, int>> prime_factorize_vector(T N);
 
 $N\le2^{64}-1$ なら、小素数の試し割り、平方数・近い二因子の平方差、決定的 Miller–Rabin 法、Montgomery 乗算と Brent 法の Pollard の $\rho$ 法で分解します。素数判定は確定的ですが、因子探索の時間は入力と乱数に依存し、最悪時間は保証しません。64 bit を超える型は値が 64 bit に収まるまで試し割りで、高速化の対象外です。詳細は [素因数分解の共通実装](detail/factorization.hpp.html) を参照してください。
 
-出力空間 $O(\omega(N))$、出力以外の追加空間 $O(1)$ です。$\omega(N)$ は相異なる素因数の数です。
+出力空間 $O(\omega(N))$ です。出力以外の追加空間は、64 bit 以下の型では $O(1)$ です。64 bit より幅の広い型では、素因数の組を一時的に vector に保持するため $O(1+\omega(N))$ です。$\omega(N)$ は相異なる素因数の数です。
