@@ -1,0 +1,74 @@
+// 同じファイルを旧版・新版それぞれの -I でビルドし、ns/入力の中央値を比較する。
+// g++ -std=c++17 -O2 -I. -x c++ benchmarks/factorization.cpp.in -o bench
+// 64 bit の重いケースは ./bench --large で追加する。
+#include "Math/enum_divisors.hpp"
+#include "Math/osa_k.hpp"
+#include "Math/prime_factorize_map.hpp"
+#include "Math/prime_factorize_vector.hpp"
+#include <algorithm>
+#include <chrono>
+#include <iostream>
+#include <random>
+#include <string>
+#include <type_traits>
+
+using U = unsigned long long;
+using Clock = std::chrono::steady_clock;
+
+template<class F>
+void measure(const std::string& name, const std::vector<U>& inputs, F f) {
+    double samples[5];
+    U checksum = 0;
+    for (double& sample : samples) {
+        int rounds = 0;
+        const auto start = Clock::now();
+        double elapsed;
+        do {
+            checksum = 0;
+            for (U n : inputs) {
+                auto v = f(n);
+                checksum += v.size();
+                if (v.empty()) continue;
+                if constexpr (std::is_integral_v<typename decltype(v)::value_type>)
+                    checksum += v[v.size() / 2];
+                else
+                    checksum += v.begin()->first;
+            }
+            ++rounds;
+            elapsed = std::chrono::duration<double>(Clock::now() - start).count();
+        } while (elapsed < 0.06);
+        sample = elapsed * 1e9 / (rounds * inputs.size());
+    }
+    std::sort(samples, samples + 5);
+    std::cout << name << ',' << inputs.size() << ',' << samples[2] << ',' << checksum << std::endl;
+}
+
+void run(const std::string& name, const std::vector<U>& a) {
+    measure(name + "-vector", a, [](U n) { return prime_factorize_vector(n); });
+    measure(name + "-map", a, [](U n) { return prime_factorize_map(n); });
+    measure(name + "-divisors", a, [](U n) { return enum_divisors(n); });
+}
+
+int main(int argc, char** argv) {
+    std::cout << "case,n,ns_per_input,checksum\n";
+    std::mt19937_64 gen(12345);
+    std::vector<U> a(10000);
+    for (U& x : a) x = 1 + gen() % 1000000;
+    osa_k table(1000000);
+    measure("osa_k-factorize", a, [&](U n) { return table.prime_factorize(n); });
+    measure("osa_k-divisors", a, [&](U n) { return table.enum_divisors(n); });
+    run("1e6", a);
+    a.resize(500);
+    for (U& x : a) x = 1 + gen() % 1000000000;
+    run("1e9", a);
+    a.resize(64);
+    for (U& x : a) x = 1 + gen() % 1000000000000;
+    run("1e12", a);
+    run("primes", {999999999989ULL, 1000000000039ULL, 999999999961ULL});
+    run("semiprimes", {999983ULL * 700001, 999953ULL * 800011, 999931ULL * 900001});
+    if (argc > 1 && std::string(argv[1]) == "--large") {
+        run("primes64", {18446744073709551557ULL, 2305843009213693951ULL});
+        run("semiprimes64", {4294967291ULL * 2147483647, 1000000007ULL * 2147483647});
+        run("103680-divisors", {897612484786617600ULL});
+    }
+}

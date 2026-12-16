@@ -88,6 +88,15 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -Werror tests/search.cpp -o "$RUNNER_TEMP/search-test-20"
           "$RUNNER_TEMP/search-test-20"
 
+      - name: Check 64-bit factorization and divisor order
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/factorization.cpp -o "$RUNNER_TEMP/factorization-test"
+          "$RUNNER_TEMP/factorization-test"
+          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -DMKREEM_FACTORIZATION_PORTABLE \
+            tests/factorization.cpp -o "$RUNNER_TEMP/factorization-portable"
+          "$RUNNER_TEMP/factorization-portable"
+
       - name: Check binomial coefficients, including release builds
         run: |
           g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -194,6 +203,12 @@ jobs:
         run: |
           for header in Algorithm/{bisect,exponential_search,ternary_search,fibonacci_search,golden_section_search,unimodal_search,convex_search,detail/unimodal} Math/root_finding; do
             grep -Fq 'tests/verify/search/' "_site/$header.hpp.html"
+          done
+
+      - name: Check factorization and divisor Verify links
+        run: |
+          for header in detail/factorization prime_factorize_vector prime_factorize_map enum_divisors; do
+            grep -Fq 'tests/verify/factorization/' "_site/Math/$header.hpp.html"
           done
 
       - name: Check binomial coefficient Verify links
