@@ -51,7 +51,7 @@ if (auto overlap = std::get_if<Segment>(&common)) {
 | `is_parallel(line, line)` / `is_orthogonal(line, line)` | 平行 / 直交の判定。長さ $0$ の方向はどちらも `false`。 |
 | `intersection(Line, Line)` / `intersection(Line, Segment)` / `intersection(Segment, Segment)` | `Intersection = std::variant<std::monostate, Point, Segment, Line>`。順に空集合、一点、端点が辞書順の重複線分（二線分の場合）、一致する直線。直線と線分が重なるときは線分をそのまま返します。`(Segment, Line)` にも対応します。 |
 | `cross_point(Line, Line)` | 一点ならその点、一致する二直線なら第 2 引数の `a`。共通点がなければ `std::domain_error`。 |
-| `cross_point(Segment, Segment)` | 線分の共通点が一点ならその点。重なりでは第 2 線分の `a` が重なりに属する場合はその点、その他は重なりの辞書順先頭。共通点がなければ従来どおり支持直線版に委譲し、支持直線が平行なら `std::domain_error`、そうでなければ線分の外にある直線の交点を返します。線分上に共通点があるかまで調べる場合は `intersection` を使います。 |
+| `cross_point(Segment, Segment)` | 線分の共通点が一点ならその点。重なりでは第 2 線分の `a` が重なりに属する場合はその点、その他は重なりの辞書順先頭。線分に共通点がなければ支持直線版 `cross_point(Line, Line)` に委譲し、`intersection(Line, Line)` の結果に従います。支持直線が一点で交わるなら線分の外にあるその交点、平行でも一致する直線なら第 2 引数の `a`（例: `s=(0,0)-(1,0)`, `t=(2,0)-(3,0)` なら `(2,0)`）を返します。一点線分を含む場合も同様で、支持集合（一点線分ではその点）に共通点がなければ `std::domain_error` です。線分上に共通点があるかまで調べる場合は `intersection` を使います。 |
 | `is_intersect` | 点と直線、点と線分、または上記の直線・線分の各組に共通点があるか判定。 |
 | `distance` | 点同士、点と直線、点と線分、または上記の直線・線分の各組の最短距離。線分と点の距離では、射影が線分の外に出る場合は近い端点までの距離です。 |
 | `distance_squared(a, b)` | 2 点間の距離の二乗。 |
