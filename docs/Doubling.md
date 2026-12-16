@@ -5,28 +5,54 @@ documentation_of: //Algorithm/Doubling.hpp
 
 ## 概要
 
-各頂点の次の行き先が固定されたとき、任意回数の移動先と、訪問順のモノイド積を取得します。終端のある遷移にも対応します。新しい API は読み取り専用オブジェクトからも利用できます。
+頂点 $0,\dots,N-1$ のそれぞれに「次の頂点」が決まっているとき、$k$ 回移動した先と、通った頂点の値のモノイド積を $O(\log k)$ で求めます。次の頂点が $-1$ なら終端です。
+
+- 移動先だけが必要: `Doubling<>`
+- 移動先に加えて、通った頂点の値の積（和・最小値・合成など）が必要: `Doubling<S, op, e>`
+- 「積が条件を満たす最大の回数」の二分探索、全頂点への一括問い合わせ、経路の列挙も使えます。
+
+関連ページの使い分けです。
+
+| 状況 | 使うもの |
+| --- | --- |
+| 頂点が $0..N-1$ の配列で、同じグラフに何度も問い合わせる | `Doubling` |
+| 置換で、逆向きにも進みたい | `BidirectionalDoubling` |
+| 頂点数が巨大、または触れる頂点が少ない（整数の状態） | `LazyDoubling` |
+| 状態が整数でない、または範囲が巨大 | `SparseDoubling` |
+| 終端なしで $k$ が $2^{64}$ 近くになる、サイクルの情報が欲しい | `FunctionalGraph`, `FunctionalGraphMonoid`, `FunctionalGraphGroup` |
+| 木の祖先・パス上の移動と積 | `TreeDoubling` |
 
 ## 使用例
 
 ```cpp
 #include "Algorithm/Doubling.hpp"
 
-std::vector<int> p{1, 2, 0};
-Doubling<> db(p, 100000);
-int dest = db.to(0, 4);  // 1
-db.reserve(UINT64_MAX);  // 必要な段だけ追加
-dest = db.to(0, UINT64_MAX);
+std::vector<int> p{1, 2, 0};          // 0 -> 1 -> 2 -> 0
+Doubling<> db(p, 100000);             // 100000 回まで問い合わせ可能
+int a = db.to(0, 4);                  // 1
+db.reserve(UINT64_MAX);               // 上限を 64 bit 全域へ拡張（不足段のみ追加）
+int b = db.to(0, UINT64_MAX);         // 0（UINT64_MAX は 3 の倍数）
 
-constexpr auto add = [](long long a, long long b) { return a + b; };
+constexpr auto add = [](long long x, long long y) { return x + y; };
 constexpr auto zero = [] { return 0LL; };
 const Doubling<long long, add, zero> agg(p, {10, 20, 30}, 100);
-auto [v, sum] = agg.jump(0, 4);  // v = 1, sum = 70
-auto k = agg.max_right(0, [](long long s) { return s <= 55; }, 100);  // 2
-auto first = agg.first_false(0, [](long long s) { return s <= 55; }, 100); // 3
+auto [v, sum] = agg.jump(0, 4);       // v = 1, sum = 10+20+30+10 = 70
+auto k = agg.max_right(0, [](long long s) { return s <= 55; }, 100);       // 2
+auto f = agg.first_false(0, [](long long s) { return s <= 55; }, 100);     // 3
+auto m = agg.min_steps(0, [](long long s) { return s >= 60; }, 100);       // 3
+auto [steps, dest, acc] =
+    agg.max_right_jump(0, [](long long s) { return s <= 55; }, 100);       // 2, 2, 30
 ```
 
-## テンプレート引数・構築
+終端がある場合です。
+
+```cpp
+const Doubling<long long, add, zero> t({1, -1}, {10, 20}, 8);
+auto [v2, s2] = t.jump(0, 5);         // v2 = -1, s2 = 30（存在する頂点 0, 1 の値だけ）
+auto path = t.get_path(0, 5);         // {0, 1}
+```
+
+## 構築
 
 ```cpp
 template<class S = void, auto op = nullptr, auto e = nullptr>
@@ -43,65 +69,68 @@ Doubling(const std::vector<int>& P, const std::vector<S>& V,
          uint64_t max_k = (1ULL << 60) - 1);
 void build(const std::vector<int>& P, const std::vector<S>& V,
            uint64_t max_k = (1ULL << 60) - 1);
+void reserve(uint64_t k);
 ```
 
-頂点数を $N$ とします。行き先は $-1$（終端）または $0\le P_i<N$ です。モノイド版では値配列の長さも $N$ とします。演算は結合的で、単位元を持ち、交換法則は不要です。値はコピー・代入できればよく、既定構築は不要です。構築される全区間で演算が有効である必要があります（整数加算のオーバーフロー等に注意）。
+- $P_i$ は $-1$（終端）または $0\le P_i<N$。外れると `std::invalid_argument`。空グラフも可。
+- モノイド版は `V.size() == N` が必要です（不一致は `std::invalid_argument`）。`op` は結合的で、`e()` が単位元です。交換法則は不要で、`S` は既定構築できなくても構いません。
+- `max_k` は問い合わせる回数の上限です。`max_k` を $K$ とおくと、必要な段数は $\max(1,\lceil\log_2(K+1)\rceil)$ で、メモリは段数 $\times N$ です。`max_k = 0` でも 1 段（`next_vertex` 用）は持ちます。
+- `reserve(k)` は上限を広げて不足段だけ追加します。縮めることはしません。`build` は上限も含めて作り直します。
+- 64 bit 全域を使うなら `UINT64_MAX` を渡します（64 段）。
 
-既定の60段と公開メンバ `N`、`next[b][v]`、`db[b][v]`（モノイド版）は従来どおりです。これらは読み取り用とし、直接書き換えないでください。明示的に最大回数を与えると、その上限のみをカバーします。64 bit 全域を使うには `UINT64_MAX` を指定します。最大回数0でも直後の頂点が取得できるよう第0段を持ちます。空グラフも構築できます。既定構築したオブジェクトの再利用には `build` を使います。
+**オーバーフローに注意**: 段 $b$ には長さ $2^b$ の区間積が入り、構築時に全段を計算します。`max_k` を省略すると $2^{59}$ 個分の積まで作るため、`long long` の加算などでは、実際の問い合わせが小さくても符号付きオーバーフロー（未定義動作）が起こりえます。起こるかどうかは値次第で、必ず起こるわけではありません（値がすべて 0 なら起きません）。必要な回数を `max_k` に渡して段数を減らすか、mod 付きの型を使ってください。`unsigned` 型の加算は数学上の正確な和ではなく $2^w$ を法とした剰余（$w$ はビット幅）で、オーバーフローしても未定義動作にはなりません。剰余で答えてよい問題にだけ使えます。
 
-## 移動・積
+公開メンバ `N`、`next[b][v]`（$2^b$ 回後の頂点）、`db[b][v]`（モノイド版。$v$ から $2^b$ 頂点分の積）は読み取り専用として扱ってください。
+
+## 操作
 
 | 操作 | 意味 | 時間 |
 | --- | --- | --- |
-| `size()` | 頂点数 | $O(1)$ |
-| `levels()` | 構築済みの段数 | $O(1)$ |
-| `max_k()` | 指定した最大移動回数 | $O(1)$ |
-| `next_vertex(v)` | 1回移動した先 | $O(1)$ |
-| `to(v,k)` | k 回移動した先 | $O(1+\operatorname{popcount}(k))$ |
-| `prod(v,k)` | 最初の k 頂点の値の積 | $O(1+\operatorname{popcount}(k))$ |
-| `jump(v,k)` | 移動先（モノイド版は移動先と積の pair） | $O(1+\operatorname{popcount}(k))$ |
-| `prod(v,l,r)` | 訪問経路上の半開区間 [l,r) の積 | $O(1+\log(r+1))$ |
-| `get_path(v,k)` | 始点・終点を含む訪問頂点列（終端に達したら終了） | 出力長に比例 |
+| `size()`, `levels()`, `max_k()` | 頂点数、段数、現在の上限 | $O(1)$ |
+| `next_vertex(v)` | 1 回移動した先 | $O(1)$ |
+| `to(v,k)` | $k$ 回移動した先 | $O(1+\operatorname{popcount}(k))$ |
+| `get_path(v,k)` | 始点・終点を含む頂点列（終端は含めず、そこで打ち切る） | 出力長 |
 | `to_all(k)` | 全頂点の移動先 | $O(N(1+\operatorname{popcount}(k)))$ |
-| `prod_all(k)` | 全頂点の積 | $O(N(1+\operatorname{popcount}(k)))$ |
-| `jump_all(k)` | 全頂点の jump の結果 | $O(N(1+\operatorname{popcount}(k)))$ |
-| `reserve(k)` | 上限を拡張し不足段のみ追加 | 追加段数あたり $O(N)$ |
+| `jump(v,k)` | 非モノイド版は `to` と同じ。モノイド版は `pair(移動先, 積)` | $O(1+\operatorname{popcount}(k))$ |
+| `prod(v,k)` | 通った最初の $k$ 頂点（$v$ を含み移動先を含まない）の積 | 同上 |
+| `prod(v,l,r)` | 訪問順の半開区間 $[l,r)$ の積 | $O(1+\log(r+1))$ |
+| `jump_all(k)`, `prod_all(k)` | 全頂点の `jump`, `prod`（モノイド版） | $O(N(1+\operatorname{popcount}(k)))$ |
+| `max_right(v,pred,limit)` | `pred(prod(v,k))` が真である最大の $k\le$ limit | $O(1+\log(\mathrm{limit}+1))$ |
+| `first_false(v,pred,limit)` | 初めて偽になる $k$。なければ `nullopt` | 同上 |
+| `max_right_jump(v,pred,limit)` | `tuple(k, 移動先, 積)` | 同上 |
+| `min_steps(v,pred,limit)` | `pred` が初めて真になる $k$。なければ `nullopt` | 同上 |
+| `reserve(k)` | 上限の拡張 | 追加段ごとに $O(N)$ |
 
-`prod` 系はモノイド版のみです。すべて訪問順に演算し、移動回数0なら始点と単位元を返します。`k` は非負で、指定上限以下とします。区間では `0 <= l <= r <= max_k()` が必要です。上限超過・不正頂点は `std::out_of_range`、不正入力（負の符号付き回数・遷移・区間等）は `std::invalid_argument` です。
+- 非モノイド版の `jump_all` は `to_all` の別名です。`prod`, `max_right` 系はモノイド版のみです。
+- 積は訪問順に `op(左, 右)` で結合します。非可換でも順序は保たれます。0 回の積は `e()` です。
+- 回数は `uint64_t` で受け取ります。符号付き整数を渡すと、負なら `std::invalid_argument` です。
+- 回数が `max_k()` を超える、または頂点が $-1$ 未満・$N$ 以上なら `std::out_of_range` です。`prod(v,l,r)` は $l>r$ で `std::invalid_argument`、$r>$ `max_k()` で `std::out_of_range` です。
+- 始点 $-1$ は範囲外ではなく、有効な吸収状態です。空グラフ（$N=0$）にも $-1$ なら問い合わせられ、移動先は $-1$、積は `e()`、`get_path` は空です。ただし回数が `max_k()` を超えれば `std::out_of_range` です。
 
-終端 `-1` は吸収状態で、移動先が存在しない場合は `-1`、積は存在する頂点の分だけ返します。つまり終端以降の値は単位元とみなします。`get_path` には `-1` は含めません。始点 `-1` も許容し、空の経路として扱います。
+### 終端
 
-## 単調述語探索（モノイド版）
+$-1$ に着いたら動きません。移動先は $-1$ のままで、積は存在した頂点の分だけです（終端以降は単位元を掛けたのと同じ）。`get_path` の長さは最大でも $k+1$ で、サイクル上を大きな $k$ で歩くと出力が巨大になります。
 
-| 操作 | 返り値 |
-| --- | --- |
-| `max_right(v,pred,limit)` | pred が真である最大の回数 |
-| `first_false(v,pred,limit)` | 初めて偽になる回数（存在しなければ nullopt） |
-| `max_right_jump(v,pred,limit)` | tuple（回数、移動先、区間積） |
-| `min_steps(v,pred,limit)` | pred が初めて真になる回数（存在しなければ nullopt） |
+### 述語探索
 
-`limit <= max_k()` とします。`max_right` 系では単位元に対して真であり、回数の増加につれて真から偽へ単調に変化する述語を渡します。`min_steps` は逆向き（偽から真）で、単位元に対して真なら0を返します。終端以降は積が変化しないため、そこで条件が真のままなら上限まで延長可能です。
+`max_right` 系は、`pred(e())` が真で、回数を増やすと真から偽へ一度だけ変わる述語を渡します。`pred(e())` が偽なら `std::invalid_argument` です。`limit <= max_k()` が必要です。
 
-存在しない場合は `std::optional<uint64_t>` の `std::nullopt` で表し、64 bit 最大値が答えのときと区別できます。探索は上位ビットから最大の許容区間を貪欲に選び、$O(1+\log(\mathrm{limit}+1))$ 時間です。
+- `max_right` の戻り値が `limit` なら、`limit` 回まで真のままです（終端到達後も積が変わらないので、真のままなら `limit` になります）。
+- `first_false` は `max_right + 1` で、`limit` まで真のままなら `std::nullopt` です。`UINT64_MAX` 回目が答えの場合と区別できます。
+- `min_steps` は偽から真へ変わる述語用です。`pred(e())` が真なら 0 を返します。
 
 ## 計算量
 
-構築時間・空間は、段数を $L$ として $O(NL)$ です。段ごとの連続配列と従来の公開テーブル形式を保つことで、互換性と一括問い合わせの局所性を両立します。クエリは立っているビットのみ走査し、移動先と集計が必要なら `jump` でまとめられます。
+構築は段数を $L=\max(1,\lceil\log_2(K+1)\rceil)$（$K$ は `max_k`）として時間・空間とも $O(NL)=O(N(1+\log(K+1)))$ です。$K=0$ でも 1 段あるので、$N$ に比例する時間・空間がかかります。演算とコピーは定数時間とします。問い合わせは立っているビット数だけ表を引きます。移動先と積の両方が必要なときは `jump` を使うと表を一度だけたどれます。
 
-## 性能比較
+## テーブルの大きさ
 
-旧版（commit fceaa57）と比較する再現用コマンド：
+$N=200000$、`long long` の値（`next` は 4 バイト、`db` は 8 バイトで 1 要素 12 バイト）では、テーブルは段数 $\times N\times 12$ バイトです。
 
-```bash
-python .github/scripts/benchmark_doubling.py
-```
+| `max_k` | 段数 | テーブル MB |
+| --- | --- | --- |
+| 省略（$2^{60}-1$） | 60 | 144.0 |
+| 200000 | 18 | 43.2 |
+| `UINT64_MAX` | 64 | 153.6 |
 
-頂点数・問い合わせ数ともに200,000、最大回数200,000、64 bit 加算、ランダム関数グラフ、GCC 12.2 / Windows、`-O3 -march=native` の一回の測定例です。問い合わせは各回について移動先と積を別々に求め、チェックサムは全実装で一致しました。時間は ms で環境・入力に依存します。表のメモリはテーブル要素のみです。
-
-| 版 | 段数 | テーブル MB | 構築 ms | 1ビットクエリ ms | 混合クエリ ms |
-| --- | --- | --- | --- | --- | --- |
-| 旧版 | 60 | 144.0 | 90.1 | 79.2 | 235.6 |
-| 最大回数指定 | 18 | 43.2 | 25.3 | 10.4 | 121.7 |
-| 64 bit 全域 | 64 | 153.6 | 95.7 | 9.9 | 105.7 |
-
-最大回数指定では旧版に対しテーブルを70%削減できます。必要に応じて段数を追加する場合は `reserve`、遷移そのものの遅延メモ化には `LazyDoubling` や `SparseDoubling` を利用してください。
+必要な回数だけを `max_k` に渡すと、省略時よりテーブルが約 70% 小さくなります。実行時間の比較は今回の改訂では測定していないので載せません。
