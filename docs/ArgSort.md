@@ -5,7 +5,7 @@ documentation_of: //Geometry/ArgSort.hpp
 
 ## 概要
 
-整数座標の点を、中心から見た偏角順に並べます。偏角の比較は外積だけで行い、浮動小数点は使いません。
+整数座標の点を、中心から見た偏角順に並べます。零ベクトルと半平面を判定したあと、外積の符号で偏角を比べます。浮動小数点は使いません。
 
 - 通常の順序は、中心を先頭の独立したグループにし、続けて基準方向を含む角度 $0$ から一周分（$[0,2\pi)$）を並べます。基準方向は既定で $x$ 軸の正方向、回転は反時計回りです。
 - 原点中心で `std::sort` の比較関数だけが欲しいときは `argcmp`、ほかは `arg_sort` を使います。
@@ -110,7 +110,7 @@ int main() {
     arg_sort_atan2(v);
     // (0,-1) が先頭、(0,1) の後に負の x 軸が末尾。
     // 中心と (1,0) は同じ角度 0 で、この 2 つの順序は不定。
-    assert(v[0] == Point{0, -1} && v[3] == Point{0, 1} && v[4] == Point{-1, 0});
+    assert((v[0] == Point{0, -1} && v[3] == Point{0, 1} && v[4] == Point{-1, 0}));
     assert(arg_equal_range(v, Point{0, 0}, ArgOrder::atan2()) == std::make_pair(1, 3));
 
     assert(same_direction(Point{2, 4}, Point{1, 2}));
@@ -140,14 +140,15 @@ int main() {
 
 | 名前 | 内容 |
 | --- | --- |
-| `argcmp<dx, dy, cw, T>(a, b)` | `pair<T, T>` 用の比較関数（原点中心、`ArgTie` なし）。`a` が先なら真。関数ポインタとして `std::sort` に渡せる。`T` の既定は `long long` なので、`pair<int, int>` には `T = int` が必要 |
+| `argcmp<dx, dy, cw, T>(a, b)` | `pair<T, T>` 用の比較関数（原点中心、`ArgTie` なし）。`a` が先なら真。先頭 3 つのテンプレート引数の既定値は `dx = 1`、`dy = 0`、`cw = false`。直接呼び出すときは `T` が引数から推論される。`std::sort` に関数ポインタとして渡すときは推論されないので、`argcmp<1, 0, false, int>` のように型を明示するのを推奨（`T` の既定は `long long`） |
 | `arg_sort_atan2(v)` | 原点中心の atan2 順で並べる。`arg_sort(v, ArgOrder::atan2())` と同じ |
 | `same_direction(a, b)` | 原点から見て同じ向きなら真。どちらかが零ベクトルなら偽 |
 | `opposite_direction(a, b)` | 原点から見て逆向きなら真。どちらかが零ベクトルなら偽 |
 | `ArgOrder(center, direction, clockwise, tie)` | 実行時に中心・基準方向・回転方向・`ArgTie` を指定する比較オブジェクト。全引数に既定値あり（原点、$(1,0)$、反時計回り、`None`） |
 | `ArgOrder::atan2(center, tie)` | $(-\pi,\pi]$ の順（atan2 順）の `ArgOrder`。中心の既定は原点 |
-| `ArgOrder::by_angle()` | `ArgTie` を `None` にしたコピー |
+| `opt.by_angle()` | `ArgOrder` のオブジェクト `opt` の非 static メンバ関数。`ArgTie` を `None` にしたコピーを返す |
 | `opt(a, b)` | `ArgOrder` のオブジェクト `opt` は比較関数としても使える。`std::sort(v.begin(), v.end(), opt)` |
+| `opt.sort(v)` | `arg_sort(v, opt)` と同じ |
 
 `ArgTie` は同じ偏角（同じ半直線上）の点の順序です。
 
@@ -170,24 +171,25 @@ int main() {
 
 ### 制約
 
-- 座標は 2 つとも同じ整数型で、幅は 64 bit 以下です。それ以外は `static_assert` で失敗します。
-- 符号付き 64 bit の全域に対応します。中心との座標差は最大 $2^{64}-1$ になりえますが、差と外積は 128 bit 整数で扱うため、オーバーフローしません。
-- 符号なし型でも使えます。座標は非負として扱います。`ArgOrder` の中心と方向は、符号付き 64 bit に収まる必要があり、超えると `std::out_of_range` を投げます。符号なし型の点には負の座標がないため、`opposite_direction` は常に偽です。
+- 基本の対応範囲は、2 つとも同じ整数型で、幅が 64 bit 以下の座標です。
+- 符号付き 64 bit の全域に対応します。中心が原点で同偏角の指定（`ArgTie`）がないときは、座標の幅に応じて 64 bit または 128 bit の積を比べます。
+- 中心を移すと、座標差の絶対値は最大 $2^{64}-1$ になります。このときは各積を符号と unsigned 128 bit の絶対値に分けて大小を比べ、外積の差自体は作らないため、オーバーフローしません。
+- 符号なし型でも使えます。座標は非負として扱います。`ArgOrder` の中心と方向は、符号付き 64 bit に収まる必要があり、超えると `std::out_of_range` を投げます。符号なし 64 bit 座標と負の中心を組み合わせ、座標差の絶対値が $2^{64}-1$ を超える入力は範囲外で、`offset` が `std::out_of_range` を投げます。符号なし型の点には負の座標がないため、`opposite_direction` は常に偽です。
 - テンプレートの `dx`, `dy` は `int` で、零ベクトルは指定できません。
-- 空列は、すべての関数で正しく扱います。ソート系は何もせず、`arg_sort_index` と `arg_group` は空、検索は $0$ を返します。
+- 空列は、すべての関数で正しく扱います。ソート系は何もせず、`is_arg_sorted` は真、`arg_sort_index` と `arg_group` は空、`arg_lower_bound` と `arg_upper_bound` は $0$、`arg_equal_range` は `{0, 0}` を返します。
 - `arg_lower_bound`、`arg_upper_bound`、`arg_equal_range`、`arg_unique`、`arg_group` は、**同じ順序で整列済み**であることが前提です。整列されていない列に対する結果は保証しません。
-- 位置と区間は `int` の 0-indexed、半開区間 $[l, r)$ です。要素数が `int` に収まらないとき、`arg_sort_index`、検索、`arg_group` は `std::length_error` を投げます。
+- 位置と区間は `int` の 0-indexed、半開区間 $[l, r)$ です。`std::length_error` は、`arg_sort_index` と `arg_group` では要素数が `int` に収まらないとき、検索では返す位置が `int` に収まらないときに投げます。
 - `arg_unique` は各グループの先頭を残し、後ろを削除します。距離順にしたい場合は、先に `ArgTie` を付けて整列します。
 - `arg_sort` は `std::sort` を使います。すでに整列済みなら $O(N)$ で終わります。
 
 ### 計算量
 
-$N$ を要素数とします。比較は 1 回 $O(1)$ です（128 bit 整数の乗算を使います）。
+$N$ を要素数とします。比較は 1 回 $O(1)$ です（座標の幅や中心に応じて 64 bit または 128 bit 整数の乗算を使います）。
 
 | 操作 | 時間 | 追加領域 |
 | --- | --- | --- |
 | `argcmp`、`same_direction`、`opposite_direction` | $O(1)$ | $O(1)$ |
-| `arg_sort` | $O(N \log N)$ | ほぼなし（再帰の $O(\log N)$） |
+| `arg_sort`、`arg_sort_atan2` | $O(N \log N)$ | ほぼなし（再帰の $O(\log N)$） |
 | `arg_sorted` | $O(N \log N)$ | $O(N)$（コピー） |
 | `stable_arg_sort` | $O(N \log N)$ | $O(N)$ |
 | `arg_sort_index` | $O(N \log N)$ | $O(N)$ |
