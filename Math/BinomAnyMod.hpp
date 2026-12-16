@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
-#include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -20,67 +19,6 @@ inline ll factorial_valuation(ll n, ll p) {
     return result;
 }
 
-namespace binom_detail {
-
-// 正の signed 64 bit 全域に対する Miller-Rabin 素数判定。
-inline bool is_prime_modulus(ll n) {
-    if (n < 2) return false;
-    constexpr int bases[] = {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37};
-    for (int p : bases) if (n % p == 0) return n == p;
-    Modular op(n);
-    ll d = n - 1;
-    while (d % 2 == 0) d /= 2;
-    for (ll a : bases) {
-        ll x = 1;
-        for (ll i = d; i; i /= 2) {
-            if (i % 2) x = op.mul(x, a);
-            a = op.mul(a, a);
-        }
-        if (x == 1) continue;
-        for (ll i = d; i < (n - 1) / 2 && x != n - 1; i *= 2) x = op.mul(x, x);
-        if (x != n - 1) return false;
-    }
-    return true;
-}
-
-// 大きな半素数で平方根までの試し割りを避ける。積をまとめて gcd を取る。
-inline ll split_composite(ll n) {
-    if (n % 2 == 0) return 2;
-    if (n % 3 == 0) return 3;
-    Modular op(n);
-    for (ll c = 1; ; c = c == n - 1 ? 1 : c + 1) {
-        auto f = [&](ll x) { return op.sub(op.mul(x, x), n - c); };
-        ll y = 2;
-        for (int len = 1; len <= (1 << 18); len *= 2) {
-            ll x = y, product = 1;
-            for (int i = 0; i < len; ++i) {
-                y = f(y);
-                product = op.mul(product, op.sub(x, y));
-                if ((i + 1) % 64 == 0 || i + 1 == len) {
-                    ll g = std::gcd(product, n);
-                    if (g > 1 && g < n) return g;
-                    if (g == n) break;
-                }
-            }
-            if (product == 0) break;
-        }
-    }
-}
-
-inline void collect_factors(ll n, std::vector<ll>& primes) {
-    if (n <= std::numeric_limits<std::uint32_t>::max()) {
-        for (auto [p, e] : prime_factorize_vector(n)) primes.insert(primes.end(), e, p);
-    } else if (is_prime_modulus(n)) {
-        primes.push_back(n);
-    } else {
-        ll d = split_composite(n);
-        collect_factors(d, primes);
-        collect_factors(n / d, primes);
-    }
-}
-
-} // namespace binom_detail
-
 class BinomPrimePower {
     ll p;
     int exponent;
@@ -89,7 +27,7 @@ class BinomPrimePower {
     std::vector<std::uint32_t> unit, inverse_unit;
 
     static ll modulus(ll p, int e) {
-        if (e < 1 || !binom_detail::is_prime_modulus(p))
+        if (e < 1 || p < 2 || !factorization_detail::is_prime(p))
             throw std::invalid_argument("expected a prime and a positive exponent");
         ll q = 1;
         for (int i = 0; i < e; ++i) {
@@ -170,17 +108,11 @@ class BinomAnyMod {
 public:
     explicit BinomAnyMod(ll m, int table_limit = 1000000) : op(m) {
         if (table_limit < 0) throw std::invalid_argument("negative table limit");
-        std::vector<ll> primes;
-        binom_detail::collect_factors(m, primes);
-        std::sort(primes.begin(), primes.end());
-        for (std::size_t i = 0; i < primes.size();) {
-            std::size_t j = i + 1;
-            while (j < primes.size() && primes[i] == primes[j]) ++j;
-            factors.emplace_back(primes[i], int(j - i), table_limit);
+        for (auto [p, e] : prime_factorize_vector(m)) {
+            factors.emplace_back(p, e, table_limit);
             ll q = factors.back().mod(), t = m / q;
             // CRT の係数は q を法として 1、それ以外の素数冪を法として 0。
             weights.push_back(t * binom_detail::Modular(q).inverse(t % q));
-            i = j;
         }
     }
 
