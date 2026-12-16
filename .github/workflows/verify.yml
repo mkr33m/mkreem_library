@@ -137,6 +137,12 @@ jobs:
             tests/geometry.cpp tests/geometry_other_tu.cpp -o "$RUNNER_TEMP/geometry"
           "$RUNNER_TEMP/geometry"
 
+      - name: Check polar angle sorting and queries against an independent ordering
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+            tests/arg_sort.cpp -o "$RUNNER_TEMP/arg-sort"
+          "$RUNNER_TEMP/arg-sort"
+
       - name: Download public AtCoder samples
         run: python .github/scripts/download_atcoder_samples.py
 
@@ -177,6 +183,7 @@ jobs:
         run: |
           python .github/scripts/check_reference.py
           grep -Fq 'default_libraries.txt' _site/default_includes.hpp.html
+          grep -Fq 'tests/verify/geometry/sort_points_by_argument.test.cpp' _site/Geometry/ArgSort.hpp.html
           for header in RollingHash DynamicRollingHash DequeRollingHash EditableRollingHash RollingHash2D DynamicRollingHash2D detail/rolling_hash_core; do
             grep -Fq 'tests/verify/rolling_hash/' "_site/String/$header.hpp.html"
           done
@@ -252,6 +259,20 @@ jobs:
           done
           echo "::error::The live site did not serve source revision $GITHUB_SHA"
           exit 1
+
+      - name: Check the public ArgSort example and Verify link
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          url="${SITE_URL%/}/Geometry/ArgSort.hpp.html"
+          html="$RUNNER_TEMP/arg-sort-page.html"
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+          grep -Fq "/blob/$GITHUB_SHA/Geometry/ArgSort.hpp" "$html"
+          grep -Fq '使用例' "$html"
+          grep -Fq 'arg_sort_index' "$html"
+          grep -Fq 'Verified with' "$html"
+          grep -Fq 'tests/verify/geometry/sort_points_by_argument.test.cpp' "$html"
+          echo "$url"
 
       - name: Check public matrix pages and Verify links
         env:

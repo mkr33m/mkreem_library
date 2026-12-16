@@ -1,0 +1,81 @@
+// g++ -std=c++17 -O2 -I. -x c++ benchmarks/arg_sort.cpp.in -o bench
+#include "Geometry/ArgSort.hpp"
+
+#include <array>
+#include <chrono>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <random>
+
+// 3a6774e の argcmp<1, 0, false, T> と同じ比較。旧版の使用例どおり関数ポインタを渡す。
+template <class T>
+bool baseline(std::pair<T, T> a, std::pair<T, T> b) {
+    const __int128 x1 = a.first, y1 = a.second, x2 = b.first, y2 = b.second;
+    bool za = x1 == 0 && y1 == 0, zb = x2 == 0 && y2 == 0;
+    if (za || zb) return za && !zb;
+    auto half = [](__int128 x, __int128 y) { return y < 0 || (y == 0 && x < 0); };
+    bool ha = half(x1, y1), hb = half(x2, y2);
+    if (ha != hb) return !ha;
+    return x1 * y2 - y1 * x2 > 0;
+}
+
+template <class T>
+void run(int kind) {
+    using Clock = std::chrono::steady_clock;
+    using P = std::pair<T, T>;
+    constexpr int n = 200000, repetitions = 9;
+    const char* names[] = {"uniform", "full_range", "axes_zero", "near_angle", "same_ray", "sorted"};
+    std::mt19937_64 gen(424242 + kind);
+    std::uniform_int_distribution<T> coord(-1000000000, 1000000000);
+    std::uniform_int_distribution<T> full(std::numeric_limits<T>::min(), std::numeric_limits<T>::max());
+    std::vector<P> data(n);
+    for (auto& [x, y] : data) {
+        x = coord(gen);
+        y = coord(gen);
+        if (kind == 1) {
+            x = full(gen);
+            y = full(gen);
+        } else if (kind == 2) {
+            int r = gen() % 5;
+            if (r < 3) x = 0;
+            if (r >= 2) y = 0;
+        } else if (kind == 3) {
+            x = 500000000 + std::abs(x) / 2;
+            y = x - 1;
+        } else if (kind == 4) {
+            x = y = std::abs(x) + 1;
+        }
+    }
+    if (kind == 5) std::sort(data.begin(), data.end(), baseline<T>);
+    auto v = data;
+    std::array<int, 3> order = {0, 1, 2};
+    std::array<std::array<double, repetitions>, 3> timings{};
+    for (int i = -1; i < repetitions; ++i) {
+        std::shuffle(order.begin(), order.end(), gen);
+        for (int j : order) {
+            v = data;
+            auto start = Clock::now();
+            if (j == 0) std::sort(v.begin(), v.end(), baseline<T>);
+            if (j == 1) std::sort(v.begin(), v.end(), argcmp<1, 0, false, T>);
+            if (j == 2) arg_sort(v);
+            auto stop = Clock::now();
+            if (!std::is_sorted(v.begin(), v.end(), baseline<T>)) std::abort();
+            if (i >= 0) timings[j][i] = std::chrono::duration<double, std::milli>(stop - start).count();
+        }
+    }
+    std::cout << sizeof(T) * 8 << ',' << names[kind];
+    for (auto& t : timings) {
+        std::sort(t.begin(), t.end());
+        std::cout << ',' << t[repetitions / 2];
+    }
+    std::cout << std::endl;
+}
+
+int main() {
+    std::cout << "bits,case,old_ms,argcmp_ms,arg_sort_ms\n" << std::fixed << std::setprecision(3);
+    for (int k = 0; k < 6; ++k) {
+        run<long long>(k);
+        run<int>(k);
+    }
+}
