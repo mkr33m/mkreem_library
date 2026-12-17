@@ -31,6 +31,8 @@ Powers trial(U n) {
 
 void check_small(int n, osa_k& table) {
     const auto expected = trial(n);
+    // BinomAnyMod も使う単独の素数判定。小さい n は試し割りで分解を終えるため別に確認する。
+    CHECK(factorization_detail::is_prime(n) == (expected.size() == 1 && expected[0].second == 1));
     const auto factors = prime_factorize_vector(n);
     CHECK(factors == std::vector<std::pair<int, int>>(expected.begin(), expected.end()));
     CHECK(prime_factorize_map(n) == std::map<int, int>(factors.begin(), factors.end()));
@@ -85,6 +87,14 @@ void check_boundaries() {
           std::vector<std::pair<long long, int>>{{7,2},{73,1},{127,1},{337,1},{92737,1},{649657,1}});
     check_large(1, {});
     check_large(4295098369ULL, {{65537,2}});
+    // 平方差の探索回数、p-1 法・ECM、遅延正規化の切り替えを挟む素数の積。
+    for (U q : {1570697, 1570729}) check_large(700001 * q, {{700001,1},{q,1}});
+    for (U q : {8796001, 8796049}) check_large(4000037 * q, {{4000037,1},{q,1}});
+    for (U q : {1647030701, 1647030719}) check_large(700000001 * q, {{700000001,1},{q,1}});
+    check_large(1152921504606846883ULL, {{1152921504606846883ULL,1}});
+    check_large(998244353ULL * 1000000007, {{998244353,1},{1000000007,1}});
+    check_large(961748941ULL * 982451653, {{961748941,1},{982451653,1}});
+    check_large(1000000000000000000ULL, {{2,18},{5,18}});
     check_large(999381247093216751ULL, {{999665081,1},{999716071,1}});
     check_large(1000000007ULL * 1000000009ULL, {{1000000007,1},{1000000009,1}});
     check_large(U(1) << 63, {{2,63}});
@@ -128,6 +138,17 @@ int main() {
         check_large(a * b, Powers(expected.begin(), expected.end()));
     }
 #if defined(__SIZEOF_INT128__)
+    // 4n に近い値の積でも結果が 2n 未満で、R = 2^64 を掛け戻すと通常の積になる。
+    for (int i = 0; i < 10000; ++i) {
+        const U limit = (U(1) << 60) - 1;
+        const U n = i == 0 ? limit : (rng() & limit) | 3;
+        const U a = i == 0 ? 4 * n - 1 : rng() % (4 * n);
+        const U b = i == 0 ? 4 * n - 1 : rng() % (4 * n);
+        factorization_detail::LazyMontgomery m(n);
+        const U c = m.mul(a, b);
+        CHECK(c < 2 * n && m.norm(c) == c % n);
+        CHECK(__uint128_t(c) * m.one % n == __uint128_t(a) * b % n);
+    }
     for (int i = 0; i < 50000; ++i) {
         const U n = rng() | 3, a = rng() % n, b = rng() % n;
         factorization_detail::Montgomery m(n);
