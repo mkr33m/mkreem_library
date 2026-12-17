@@ -105,6 +105,15 @@ jobs:
           g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror tests/binom.cpp -o "$RUNNER_TEMP/binom-release"
           "$RUNNER_TEMP/binom-release"
 
+      - name: Check segment tree operations, noncommutative monoids and boundary searches
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/segtree.cpp -o "$RUNNER_TEMP/segtree-test"
+          "$RUNNER_TEMP/segtree-test"
+          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -DMKREEM_SEGTREE_PORTABLE \
+            tests/segtree.cpp -o "$RUNNER_TEMP/segtree-portable"
+          "$RUNNER_TEMP/segtree-portable"
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -222,6 +231,12 @@ jobs:
         run: |
           for header in Binom BinomAnyMod; do
             grep -Fq 'tests/verify/binom/' "_site/Math/$header.hpp.html"
+          done
+
+      - name: Check Segtree Verify links
+        run: |
+          for test in point_add_range_sum point_set_range_composite; do
+            grep -Fq "tests/verify/segtree/$test.test.cpp" _site/DataStructure/Segtree.hpp.html
           done
 
       - name: Upload the Pages artifact
@@ -403,3 +418,18 @@ jobs:
             grep -Fq 'tests/verify/binom/' "$html"
             echo "$url"
           done
+
+      - name: Check public Segtree reference and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          url="${SITE_URL%/}/DataStructure/Segtree.hpp.html"
+          html="$RUNNER_TEMP/segtree-page.html"
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+          grep -Fq "/blob/$GITHUB_SHA/DataStructure/Segtree.hpp" "$html"
+          grep -Fq '使用例' "$html"
+          grep -Fq 'Verified with' "$html"
+          for test in point_add_range_sum point_set_range_composite; do
+            grep -Fq "tests/verify/segtree/$test.test.cpp" "$html"
+          done
+          echo "$url"
