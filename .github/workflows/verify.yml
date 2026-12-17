@@ -235,7 +235,7 @@ jobs:
 
       - name: Check Segtree Verify links
         run: |
-          for test in point_add_range_sum point_set_range_composite; do
+          for test in point_add_range_sum point_set_range_composite predecessor_problem; do
             grep -Fq "tests/verify/segtree/$test.test.cpp" _site/DataStructure/Segtree.hpp.html
           done
 
@@ -429,7 +429,7 @@ jobs:
           grep -Fq "/blob/$GITHUB_SHA/DataStructure/Segtree.hpp" "$html"
           grep -Fq '使用例' "$html"
           grep -Fq 'Verified with' "$html"
-          for test in point_add_range_sum point_set_range_composite; do
+          for test in point_add_range_sum point_set_range_composite predecessor_problem; do
             grep -Fq "tests/verify/segtree/$test.test.cpp" "$html"
           done
           echo "$url"

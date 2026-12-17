@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdlib>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <string>
@@ -18,6 +19,7 @@ bool yes() { return true; }
 
 int calls;
 long long counted_sum(long long a, long long b) { ++calls; return a + b; }
+long long counted_max(long long a, long long b) { ++calls; return std::max(a, b); }
 
 struct NoDefault {
     int x;
@@ -35,12 +37,54 @@ Affine compose(Affine x, Affine y) {
 Affine identity() { return {1, 0}; }
 bool equal(Affine x, Affine y) { return x.a == y.a && x.b == y.b; }
 
+// 各高さで、最後の実要素が左の子・右の子になる場合を両方試す。
+void check_boundaries() {
+    for (int power = 1; power <= (1 << 17); power *= 2) {
+        for (int n : {power - 1, power, power + 1}) {
+            Segtree<long long, sum, zero> s(n);
+            Segtree<long long, sum, zero> ones(std::vector<long long>(n, 1));
+            if (!n) continue;
+            s.set(n - 1, 5);
+            s.add(n - 1, 2);
+            s.set(0, 1);
+            check(s.all_prod() == (n == 1 ? 1 : 8));
+            for (int i = 0; i <= n; ++i) {
+                check(ones.prod(0, i) == i && ones.prod(i, n) == n - i);
+                check(s.prod(i, n) == (i == 0 ? s.all_prod() : i == n ? 0 : 7));
+                check(ones.max_right<at_most_ten>(i) == std::min(n, i + 10));
+                check(ones.min_left<at_most_ten>(i) == std::max(0, i - 10));
+            }
+        }
+    }
+    // 末尾のパディングを含む部分木なら、実データが非 2 冪長でも 1 ノードで済む。
+    Segtree<long long, counted_sum, zero> s(std::vector<long long>(13, 1));
+    calls = 0;
+    check(s.prod(8, 13) == 5 && calls == 0);
+    check(s.prod(7, 13) == 6 && calls == 1);
+
+    // 2 段上の最大値が変わらなくても、それより下の更新は残る。
+    Segtree<long long, counted_max, zero> m(129);
+    m.set(3, 10);
+    calls = 0;
+    m.set(0, 4);
+    check(calls == 2 && m.get(0) == 4 && m.prod(0, 2) == 4 && m.all_prod() == 10);
+    m.set(3, 1);
+    check(m.all_prod() == 4);
+    m.add(128, 8);
+    check(m.all_prod() == 8);
+}
+
 int main() {
+    check_boundaries();
     Segtree<long long, sum, zero> empty;
     check(empty.empty() && empty.size() == 0 && empty.prod(0, 0) == 0 && empty.all_prod() == 0);
     check(empty.max_right<at_most_ten>(0) == 0 && empty.min_left<at_most_ten>(0) == 0);
     bool rejected = false;
     try { Segtree<long long, sum, zero> invalid(-1); } catch (const std::length_error&) { rejected = true; }
+    check(rejected);
+    rejected = false;
+    try { Segtree<long long, sum, zero> invalid(std::numeric_limits<int>::max()); }
+    catch (const std::length_error&) { rejected = true; }
     check(rejected);
     Segtree<bool, both, yes> bits(std::vector<bool>{true, false, true});
     check(!bits.all_prod() && bits.prod(2, 3));

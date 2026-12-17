@@ -36,7 +36,10 @@ private:
         return __builtin_ctz(x);
 #else
         int k = 0;
-        while (!(x & 1)) { x >>= 1; ++k; }
+        while (!(x & 255)) { x >>= 8; k += 8; }
+        if (!(x & 15)) { x >>= 4; k += 4; }
+        if (!(x & 3)) { x >>= 2; k += 2; }
+        if (!(x & 1)) ++k;
         return k;
 #endif
     }
@@ -52,8 +55,27 @@ private:
 #endif
     }
 
-    static bool is_pow2(Index x) {
-        return (x & (x - 1)) == 0; // x != 0
+    // 左端から幅 2^k の区間を取るとき、開始位置は L をその幅で切り上げた位置。
+    // 右端からなら R を切り下げた位置で終わる。mask は未回収部分の長さ。
+    S fold_right(Index L, Index mask) const {
+        S acc = seg[L >> trailing_zeros(mask)];
+        const Index base = L - 1;
+        while ((mask &= mask - 1) != 0)
+            acc = op(std::move(acc), seg[(base >> trailing_zeros(mask)) + 1]);
+        return acc;
+    }
+    S fold_left(Index base, Index mask) const {
+        S acc = seg[(base >> trailing_zeros(mask)) - 1];
+        while ((mask &= mask - 1) != 0)
+            acc = op(seg[(base >> trailing_zeros(mask)) - 1], std::move(acc));
+        return acc;
+    }
+
+    // 葉は実データと、最後の要素を更新するときに必要な兄弟まで確保する。
+    // 空列では根を確保し、N == 1 では根と葉を兼ねる。
+    Index storage_size() const {
+        const Index end = N + siz;
+        return end + (end & 1);
     }
 
     void build() {
@@ -71,15 +93,29 @@ private:
     }
 
     void assign_leaf(Index i, S value) {
-        if constexpr (std::is_trivially_copyable_v<S> && sizeof(S) <= 2 * sizeof(void*)) {
-            // 更新値をレジスタで親へ伝搬し、兄弟ノードだけを読み込む。
+        if constexpr (std::is_scalar_v<S>) {
+            // スカラーは更新値を保持して 2 段ずつ上がる。整数なら 2 段ごとに
+            // 値の変化を調べる。変わらなければそれより上の再計算は不要。
             seg[i] = value;
-            while (i > 1) {
+            auto step = [&] {
                 value = (i & 1) ? op(seg[i ^ 1], value) : op(value, seg[i ^ 1]);
                 i >>= 1;
+            };
+            while (i >= 4) {
+                step();
+                seg[i] = value;
+                step();
+                if constexpr (std::is_integral_v<S>) {
+                    if (value == seg[i]) return;
+                }
                 seg[i] = value;
             }
+            if (i > 1) {
+                step();
+                seg[1] = value;
+            }
         } else {
+            // 構造体などでは左右の分岐を避けるため、連続する 2 要素を使う。
             seg[i] = std::move(value);
             while (i > 1) {
                 i >>= 1;
@@ -91,14 +127,15 @@ private:
 public:
     Segtree() : Segtree(0) {}
     Segtree(int siz) : siz(checked_size(static_cast<std::size_t>(siz))),
-        N(ceil_pow2(this->siz)), seg(std::size_t(2) * N, e()) {}
+        N(ceil_pow2(this->siz)), seg(storage_size(), e()) {}
     Segtree(const std::vector<S>& vec) : siz(checked_size(vec.size())),
         N(ceil_pow2(siz)) {
         const S identity = e();
-        seg.reserve(std::size_t(2) * N);
+        const Index capacity = storage_size();
+        seg.reserve(capacity);
         seg.resize(N, identity);
         seg.insert(seg.end(), vec.begin(), vec.end());
-        seg.resize(std::size_t(2) * N, identity);
+        seg.resize(capacity, identity);
         build();
     }
 
@@ -122,29 +159,25 @@ public:
     S prod(int l, int r) const { // [l,r)
         assert(0 <= l && l <= r && r <= siz);
         if (l == r) return e();
-        if (l == 0 && r == siz) return seg[1];
         if (r == l + 1) return seg[N + l];
-
         const Index L = N + l, R = N + r;
-        // 両端の最小共通祖先を境界で二分する。
-        // 各側の長さの立っているビットが、回収すべきノードに対応する。
+        if (l == 0) {
+            if (r == siz) return seg[1];
+            return fold_left(R, r);
+        }
+        if (r == siz) {
+            // [l, N) の分解を、実際の末尾を含むノードで打ち切る。
+            // l-1 と siz-1 の最上位の相違ビットが最後に使う高さになる。
+            const int k = floor_log2((l - 1) ^ (siz - 1));
+            return fold_right(L, (N - l) & ((Index(2) << k) - 1));
+        }
+        // 両端の葉の最小共通祖先で区間を二分し、左右それぞれ端から回収する。
         const int h = floor_log2(L ^ (R - 1));
-        const Index mid = ((R - 1) >> h) << h;
-        Index a = mid - L, b = R - mid;
-        if (a == b && a == (Index(1) << h)) return seg[L >> (h + 1)];
-
-        int k = trailing_zeros(a);
-        S left = seg[L >> k];
-        while ((a &= a - 1) != 0) {
-            k = trailing_zeros(a);
-            left = op(std::move(left), seg[(mid - a) >> k]);
-        }
-        k = trailing_zeros(b);
-        S right = seg[(R >> k) - 1];
-        while ((b &= b - 1) != 0) {
-            k = trailing_zeros(b);
-            right = op(seg[((mid + b) >> k) - 1], std::move(right));
-        }
+        const Index width = Index(1) << h;
+        if (R - L == 2 * width) return seg[L >> (h + 1)];
+        const Index mid = (R - 1) & -width;
+        S left = fold_right(L, mid - L);
+        S right = fold_left(R, R - mid);
         return op(std::move(left), std::move(right));
     }
     S all_prod() const { return seg[1]; }
@@ -157,25 +190,24 @@ public:
         assert(0 <= L && L <= siz);
         assert(f(e()));
         if (L == siz) return siz;
-        Index l = N + L;
+        // [L, N) を構成する部分木を左から順に調べ、初めて偽になる木だけ下る。
+        const Index base = N + L - 1;
         S sm = e();
-        do {
-            l >>= trailing_zeros(l);
+        for (Index mask = N - L; mask; mask &= mask - 1) {
+            Index l = (base >> trailing_zeros(mask)) + 1;
             S next = op(sm, seg[l]);
             if (!f(next)) {
                 while (l < N) {
                     l <<= 1;
                     next = op(sm, seg[l]);
-                    if (f(next)) {
-                        sm = std::move(next);
-                        ++l;
-                    }
+                    const bool ok = static_cast<bool>(f(next));
+                    if (ok) sm = std::move(next);
+                    l += ok;
                 }
                 return static_cast<int>(l - N);
             }
             sm = std::move(next);
-            ++l;
-        } while (!is_pow2(l));
+        }
         return siz;
     }
     template <auto f>
@@ -189,25 +221,24 @@ public:
         assert(0 <= R && R <= siz);
         assert(f(e()));
         if (R == 0) return 0;
-        Index r = N + R;
+        // [0, R) を右から調べる。非可換でも積の順序を崩さない。
+        const Index base = N + R;
         S sm = e();
-        do {
-            r = (r >> trailing_zeros(r)) - 1;
-            if (r == 0) r = 1; // R == N のときは根を回収する。
+        for (Index mask = R; mask; mask &= mask - 1) {
+            Index r = (base >> trailing_zeros(mask)) - 1;
             S next = op(seg[r], sm);
             if (!f(next)) {
                 while (r < N) {
                     r = (r << 1) | 1;
                     next = op(seg[r], sm);
-                    if (f(next)) {
-                        sm = std::move(next);
-                        --r;
-                    }
+                    const bool ok = static_cast<bool>(f(next));
+                    if (ok) sm = std::move(next);
+                    r -= ok;
                 }
                 return static_cast<int>(r - N + 1);
             }
             sm = std::move(next);
-        } while (!is_pow2(r));
+        }
         return 0;
     }
     template <auto f>
