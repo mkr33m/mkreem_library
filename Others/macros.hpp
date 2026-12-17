@@ -2,6 +2,7 @@
 #define macros_HPP
 
 #include <cassert>
+#include <climits>
 #include <cmath>
 #include <queue>
 #include <vector>
@@ -31,7 +32,52 @@ using ld = long double;
 #define rrepl(i, a, b) for(long long i = (a); i >= (b); i--)
 #define all(x) (x).begin(), (x).end()
 #define rall(x) (x).rbegin(), (x).rend()
-#define for_subset(sub, bit) for (ll sub = (bit); sub >= 0; sub = (sub == 0 ? -1 : (sub - 1) & (bit)))
+
+// 非負の ll の部分マスクを降順に列挙する。マスク式は開始時に一度だけ評価する。
+// 0 を含める場合は、0 - 1 のときだけ符号ビットが立つようにして終了する。
+#define for_subset(sub, mask) \
+    for (ll mkreem_mask_##sub = (mask), sub = mkreem_mask_##sub; \
+         sub >= 0; sub = (sub - 1) & (mkreem_mask_##sub | LLONG_MIN))
+#define for_nonempty_subset(sub, mask) \
+    for (ll mkreem_mask_##sub = (mask), sub = mkreem_mask_##sub; \
+         sub > 0; sub = (sub - 1) & mkreem_mask_##sub)
+#define for_proper_subset(sub, mask) \
+    for (ll mkreem_mask_##sub = (mask), \
+            sub = mkreem_mask_##sub > 0 ? (mkreem_mask_##sub - 1) & mkreem_mask_##sub : -1; \
+         sub >= 0; sub = (sub - 1) & (mkreem_mask_##sub | LLONG_MIN))
+
+namespace mkreem_subset_detail {
+template <int Unroll, class F>
+constexpr void enumerate(ll mask, F&& f) {
+    if constexpr (Unroll <= 1) {
+        for_subset(s, mask) f(ll(s));
+    } else if (mask == 0) {
+        f(0LL);
+    } else {
+        // 最下位の 1 を外し、上位の各部分集合につき「含む、含まない」の順に展開する。
+        const ll low = mask & -mask;
+        enumerate<Unroll / 2>(mask ^ low, [&](ll s) {
+            f(s + low);
+            f(ll(s));
+        });
+    }
+}
+} // namespace mkreem_subset_detail
+
+// for_subset と同順。Unroll 個ずつ展開し、コールバックはコピーしない。
+template <int Unroll = 4, class F>
+constexpr void for_each_subset(ll mask, F&& f) {
+    static_assert(1 <= Unroll && Unroll <= 32 && (Unroll & (Unroll - 1)) == 0,
+                  "Unroll must be 1, 2, 4, 8, 16 or 32");
+    if (mask < 0) return;
+    // 下位 k ビットがすべて 1 のときは単純なカウントダウンでよい。
+    if ((mask & (mask + 1ULL)) == 0) {
+        for (ll s = mask; s >= 0; --s) f(ll(s));
+    } else {
+        mkreem_subset_detail::enumerate<Unroll>(mask, f);
+    }
+}
+
 #define UNIQUE(v) (std::sort(all(v)), (v).erase(std::unique(all(v)), (v).end()))
 #define pcnt(x) __builtin_popcount(x)
 #define llpcnt(x) __builtin_popcountll(x)
