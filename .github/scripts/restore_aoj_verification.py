@@ -121,7 +121,13 @@ def same_inputs():
     changed = {p for p in paths if p and not p.startswith("docs/") and p not in ALLOWED}
     if not changed:
         return True
-    if changed.intersection(CASES) or not all(p.endswith((".hpp", ".cpp", ".cpp.in")) for p in changed):
+    # main also changed the include generator's input and a tracked binary.
+    # Keep both paths in 'changed': require the full compiler comparisons
+    # below, rejecting either file if it is an AOJ dependency.
+    extra_paths = {"default_libraries.txt", "Math/zzz"}
+    if changed.intersection(CASES) or not all(
+        p.endswith((".hpp", ".cpp", ".cpp.in")) or p in extra_paths for p in changed
+    ):
         return False
     try:
         return same_translation_units(changed)
