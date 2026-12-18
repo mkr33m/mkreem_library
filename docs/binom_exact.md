@@ -5,7 +5,7 @@ documentation_of: //Math/detail/binom_exact.hpp
 
 ## 概要
 
-二項係数 $\binom{n}{k}$ を正確な整数として求める内部実装です。[Binom](Binom.md) の `binom_exact`、`try_binom_exact` と、[combinatorial_enumeration](combinatorial_enumeration.md) の個数・順位の計算が共有しています。ユーザーが直接 include する必要はありません。
+二項係数 $\binom{n}{k}$ を正確な整数として求める内部実装です。[Binom](https://mkr33m.github.io/mkreem_library/Math/Binom.hpp.html) の `binom_exact`、`try_binom_exact` と、[combinatorial_enumeration](https://mkr33m.github.io/mkreem_library/Algorithm/combinatorial_enumeration.hpp.html) の個数・順位の計算が共有しています。ユーザーが直接 include する必要はありません。
 
 直接使うものではないため、次の公開関数を使ってください。
 
@@ -59,4 +59,4 @@ $k$ を $\min(k,n-k)$ に置き換え、$\binom{n}{i}$ を $i=1,\ldots,k$ の順
 
 ## Verify
 
-このページ専用の Verify はありません。AtCoder の公開サンプルによる Verify は [combinatorial_enumeration](combinatorial_enumeration.md) の 5 問で、二項係数の計算そのものは対象外です。
+このページ専用の Verify はありません。AtCoder の公開サンプルによる Verify は [combinatorial_enumeration](https://mkr33m.github.io/mkreem_library/Algorithm/combinatorial_enumeration.hpp.html) の 5 問で、二項係数の計算そのものは対象外です。

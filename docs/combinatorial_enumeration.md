@@ -360,18 +360,32 @@ int main() {
 - ビットマスクは $i$ 番目のビットが要素 $i$ に対応します。順序は辞書順ではなく、整数の昇順です。
 - Gray code の配列は常に昇順に整列しています。連続する 2 つの選び方は、1 つ取り除いて 1 つ加えた関係です。順序は辞書順でも整数順でもありません。
 - ペアリングは長さ $n$ の平坦な列です。`a[2*i]` と `a[2*i+1]` が同じペアで、小さい方が前です。ペア同士は先頭の昇順に並びます。`for_each_pairing`、`next_pairing`、`pairing_rank` の順序はこの列の辞書順です。
-- 部分ペアリングは、選んだペアだけを同じ形式で並べた長さ $2\cdot\mathrm{pairs}$ の列です。訪問順は規定しません。
-- 空入力の扱いは次のとおりです。
+- 部分ペアリングは、選んだペアだけを同じ形式で並べた長さ $2\cdot\mathrm{pairs}$ の列です。訪問順は、未使用の最小要素を余らせる枝が可能ならそれを先に、次にその最小要素の相手を小さい順に選ぶ DFS の順です。
+- 空入力と、選べない場合の扱いは次の 2 つの表のとおりです。
+
+空の列を訪問する場合です。
 
 | 呼び出し | 結果 |
 | --- | --- |
-| `k = 0` の組合せ、重複組合せ、部分順列 | 空の列を 1 回訪問 |
+| `k = 0` の組合せ（固定長、マスク、Gray を含む）、重複組合せ、部分順列 | 空の列を 1 回訪問 |
 | `for_each_pairing(0, f)` | 空の列を 1 回訪問 |
 | `for_each_partial_pairing(n, 0, f)` | 空の列を 1 回訪問 |
 | `for_each_cartesian_product({}, f)` | 空の列を 1 回訪問 |
 | `for_each_integer_partition(0, f)`、`for_each_composition(0, f)`、`for_each_set_partition(0, f)` | 空の列を 1 回訪問 |
 | `for_each_composition(n, 0, f)`、`for_each_weak_composition(n, 0, f)` | $n=0$ のとき空の列を 1 回、$n>0$ なら訪問なし |
-| 選べない場合（$k>n$、奇数の $n$ のペアリング、`pairs` が $\lfloor n/2\rfloor$ 超、`sizes` に 0 を含む直積、$n<k$ の正の合成） | 訪問なしで `true` |
+選べない場合は、どれも例外にせず訪問なしで `true` を返します。
+
+| 呼び出し | 訪問なしになる条件 |
+| --- | --- |
+| 通常の組合せ（固定長、マスク、Gray を含む）、部分順列 | $k>n$ |
+| 重複組合せ | $k>n$ でも有効。$n=0$ かつ $k>0$ のときだけ訪問なし |
+| `for_each_pairing` | $n$ が奇数 |
+| `for_each_partial_pairing(n, pairs, f)` | `pairs` が $\lfloor n/2\rfloor$ 超 |
+| `for_each_cartesian_product` | `sizes` に 0 を含む |
+| `for_each_composition(n, k, f)` | $n<k$ |
+| `for_each_composition(n, 0, f)`、`for_each_weak_composition(n, 0, f)` | $n>0$ |
+
+例外になる場合は、次の「入力の前提」と「順位と個数の例外」を見てください。
 
 ## 訪問関数
 
@@ -379,18 +393,20 @@ int main() {
 - `bool` を返す関数が `false` を返すと列挙を打ち切り、`for_each_*` が `false` を返します。最後まで進む、または訪問がなければ `true` です。
 - 列挙中は同じ配列を使い回します。引数の参照を保存せず、必要なら複製してください。
 - `for_each_pairing(n, add, undo, f)` は、探索を打ち切っても追加済みのペアすべてに `undo` を呼び、状態を戻してから返ります。訪問関数が例外を投げた場合は戻りません。
-- `n` と `k` などが負なら `std::invalid_argument` です。
+- `for_each_*` に負の `n`、`k`、`pairs`、`sizes` の要素を渡すと `std::invalid_argument` です。
 
 ## 制約と計算量
 
 ### 入力の前提
 
-- `next_combination`、`prev_combination`、`next_pairing`、`prev_pairing` は、有効な配列を渡す前提で、入力の検査をしません。有効かどうかは `is_valid_combination`、`is_valid_pairing` で確かめられます。端では配列を変更せず `false` を返します。
+- `next_combination`、`prev_combination`、`next_pairing`、`prev_pairing` の配列版は、有効な配列を渡す前提で、入力の検査をしません。有効かどうかは `is_valid_combination`、`is_valid_pairing` で確かめられます。端では配列を変更せず `false` を返します。
+- 配列を受け取る関数のうち、有効でない配列に `std::invalid_argument` を投げるのは `combination_rank` と `pairing_rank` です。
 - `next_pairing` は長さ 4 未満または奇数の配列に `false` を返します。
-- マスク版は $0\le n\le64$ です。$n=0$ と $n=64$ も扱えます。`next_combination_mask` は符号なし整数型で、64 ビット以下のものだけを受け取ります。$n$ がその型の幅を超える、またはマスクが下位 $n$ ビットの外に 1 を持つと `std::invalid_argument` です。
-- `first_combination(n, k)`、`last_combination(n, k)`、`first_combination_mask`、`combination_unrank` は $0\le k\le n$ を要求し、満たさないと `std::invalid_argument` です。`first_pairing`、`last_pairing` と `pairing_unrank` は偶数の非負の $n$ が必要です。
-- `combination_rank`、`pairing_rank` は有効でない列を `std::invalid_argument` にします。
-- `for_each_combination(n, k, f)` は $k>n$ で例外にせず、訪問なしです。
+- マスク版は $0\le n\le64$ です。$n=0$ と $n=64$ も扱えます。$n>64$ なら、マスク版は `for_each_combination_mask` を含めて `std::invalid_argument` です。
+- `next_combination_mask`、`prev_combination_mask` は符号なし整数型で、64 ビット以下のものだけを受け取ります。$n$ がその型の幅を超える、またはマスクが下位 $n$ ビットの外に 1 を持つと `std::invalid_argument` です。
+- `first_combination`、`last_combination`、`first_combination_mask`、`last_combination_mask`、`combination_unrank` は $0\le k\le n$ を要求し、満たさないと `std::invalid_argument` です。`for_each_combination_mask` は $k>n$ で例外にせず、訪問なしです。
+- `first_pairing`、`last_pairing` と `pairing_unrank` は偶数の非負の $n$ が必要です。
+- `for_each_combination`（固定長を含む）と `for_each_combination_gray` も、$k>n$ で例外にせず訪問なしです。
 
 ### 順位と個数の例外
 
@@ -398,7 +414,7 @@ int main() {
 | --- | --- |
 | `std::overflow_error` | `count_combinations`、`count_pairings`、`combination_rank`、`pairing_rank` の結果が `Int` に収まらない |
 | `std::out_of_range` | `combination_unrank`、`pairing_unrank` に負の順位、または個数以上の順位を渡した |
-| `std::invalid_argument` | 有効でない配列、負のサイズ、$k>n$ のマスク版や `first_combination` など |
+| `std::invalid_argument` | `combination_rank`、`pairing_rank` に渡した有効でない配列。負のサイズ。`first_*`、`last_*`、`combination_unrank` の $k>n$ や奇数の $n$。$n>64$ のマスク版。有効でないマスクや幅を渡した `next_combination_mask`、`prev_combination_mask` |
 
 - `count_combinations` は範囲外の選び方（$k<0$ や $k>n$）に 0 を返します。例外ではありません。
 - 既定の `Int` は `long long` です。`unsigned __int128` などを明示すると、128 ビット幅まで扱えます。`unrank` には `Int` の既定がなく、`rank` の型を使います。
@@ -408,24 +424,57 @@ int main() {
 
 ### 時間と追加空間
 
-二項係数は [binom_exact](binom_exact.md) と同じ内部実装で、1 回に $O(\min(k,n-k)+1)$ 時間かかります。
+時間は、訪問関数、`add`、`undo` の実行時間を除いて数えます。出力列は訪問関数に渡す列や戻り値の列、作業領域はそれ以外に必要な領域です。二項係数は [binom_exact](https://mkr33m.github.io/mkreem_library/Math/detail/binom_exact.hpp.html) と同じ内部実装で、1 回に時間 $O(\min(k,n-k)+1)$、作業領域 $O(1)$ です。
 
-| 操作 | 時間 | 追加空間 |
-| --- | --- | --- |
-| `next_combination`、`prev_combination` | 1 回最悪 $O(k)$ | $O(1)$ |
-| `for_each_combination` | 出力数 $\times$ 最悪 $O(k)$ | $O(k)$ |
-| マスク版の 1 回の更新 | $O(1)$ | $O(1)$ |
-| Gray code の 1 回の更新 | 最悪 $O(k)$。配列の書き換えは隣り合う高々 2 箇所 | $O(k)$ |
-| `for_each_pairing`（$n\le64$） | 探索木の大きさに比例。ペアリング数の定数倍 | $O(n)$ |
-| `for_each_pairing`（$n>64$）、`for_each_partial_pairing` | 出力数に依存 | $O(n)$ |
-| `next_pairing`、`prev_pairing` | 末尾の更新長 $s$ で $O(s)$。全列挙で償却 $O(1)$ | [next_pairing](next_pairing.md) を参照 |
-| `count_combinations` | $O(\min(k,n-k)+1)$ | $O(1)$ |
-| `combination_rank` | 通常 $O(k^2)$。総数が 128 ビットを超える場合は最悪 $O(k^3)$ | $O(1)$ |
-| `combination_unrank` | 通常 $O(k^2\log n)$。総数が 128 ビットを超える場合はさらに増える | 出力 $O(k)$ |
-| `count_pairings`、`pairing_rank`、`pairing_unrank` | $O(n)$ | 出力 $O(n)$ |
-| その他の列挙 | 出力数に応じる。1 回の更新は列の長さ以下 | 出力 $O(\text{列の長さ})$ |
+#### 組合せとペアリングの列挙と更新
 
-`combination_rank` は各要素で二項係数を 1 回か 2 回求め、`combination_unrank` は各位置で二分探索をしながら求めます。そのため $k$ が大きいときは順位の計算が列挙より重くなります。
+| 操作 | 時間 | 出力列 | 作業領域 |
+| --- | --- | --- | --- |
+| `next_combination`、`prev_combination` | 1 回最悪 $O(k+1)$。`next` は全列挙で償却 $O(1+k/(n-k+1))$ | 渡した配列を更新 | $O(1)$ |
+| `is_valid_combination` | $O(k+1)$ | なし | $O(1)$ |
+| `first_combination`、`last_combination` | $O(k+1)$ | $O(k+1)$ | $O(1)$ |
+| `for_each_combination` | 準備 $O(k+1)$。全列挙では、これに出力数 $\times$ `next` の償却 $O(1+k/(n-k+1))$ を加える | $O(k+1)$ | $O(1)$ |
+| マスク版の `first`、`last`、`next`、`prev`、`for_each` の 1 回の更新 | $O(1)$ | 64 ビット整数 | $O(1)$ |
+| `for_each_combination_gray` | 準備 $O(k+1)$。1 回の更新は最悪 $O(k+1)$。配列の書き換えは隣り合う高々 2 箇所 | $O(k+1)$ | $O(1)$ |
+| `first_pairing`、`last_pairing` | $O(n+1)$ | $O(n+1)$ | $O(1)$ |
+| `is_valid_pairing` | $O(n+1)$ | なし | $n\le64$ なら $O(1)$。$n>64$ なら使用済み配列 $O(n)$ |
+| `next_pairing`、`prev_pairing` | 調べた接尾辞長 $s$ で $O(s)$。全列挙で償却 $O(1)$ | 渡した配列を更新 | $n\le64$ なら $O(1)$。$n>64$ なら $O(s)$ |
+| `for_each_pairing`（$n\le64$） | 初期化 $O(n+1)$。以降は探索木の節点数に比例し、ペアリング数の定数倍 | $O(n)$ | $O(1)$。再帰の深さは高々 32 |
+| `for_each_pairing`（$n>64$）、`for_each_partial_pairing` | 初期化 $O(n+1)$。以降は探索木の節点数に比例 | 長さ $2\cdot\mathrm{pairs}$。`for_each_pairing` なら $n$ | $O(n)$。出力が短くても $O(n)$ |
+
+`next_pairing`、`prev_pairing` の $s$ は、更新位置を探すために調べた接尾辞の長さで、これ以上ないと分かって `false` を返す場合の全体 $n$ も含みます。実際に書き換えた長さではありません。詳しくは [next_pairing](https://mkr33m.github.io/mkreem_library/Algorithm/next_pairing.hpp.html) を参照してください。
+
+#### 個数と順位
+
+| 操作 | 時間 | 出力列 | 作業領域 |
+| --- | --- | --- | --- |
+| `count_combinations` | $O(\min(k,n-k)+1)$ | なし | $O(1)$ |
+| `combination_rank` | 入力検査込みで通常 $O((k+1)^2)$。保守的な上界は $O((k+1)^3)$ | なし | $O(1)$ |
+| `combination_unrank` | 通常 $O((k+1)^2\log(n+2))$。保守的な上界は $O((k+1)^3\log(n+2))$ | $O(k)$ | $O(1)$ |
+| `count_pairings` | $O(n+1)$ | なし | $O(1)$ |
+| `pairing_rank` | 入力検査込みで $O(n+1)$ | なし | $n>64$ なら使用済み配列 $O(n)$。$n\le64$ なら定数 |
+| `pairing_unrank` | $O(n+1)$ | $O(n)$ | $O(1)$ |
+
+- 通常の `combination_rank` は、各要素で二項係数を高々 2 回求めます。`combination_unrank` は、各位置で $O(\log(n+2))$ 回の二分探索をし、1 回ごとに二項係数を求めます。
+- 残りの組合せの総数が 128 ビットを超えると、差の計算に使えません。このとき先頭の一部から $j$ 個選ぶ場合に分け、最大 $k$ 組の二項係数の積を加算することがあります。1 回の計算が $O((k+1)^2)$ に増えるため、上の保守的な上界になります。
+- `pairing_rank` と `pairing_unrank` では、各桁でのビット操作が最大 64 要素の範囲だけなので、1 桁は $O(1)$ です。
+
+#### その他の列挙
+
+$m$ は `sizes` の長さです。更新 1 回の時間は最悪の場合で、出力の長さだけでなく $n$ などに比例するものがあります。整数分割と項数を決めない合成は、1 回の更新で長さが大きく変わります。
+
+| 操作 | 準備 | 更新 1 回（最悪） | 出力列 | 作業領域 |
+| --- | --- | --- | --- | --- |
+| `for_each_combination_with_repetition` | $O(k+1)$ | $O(k+1)$ | $O(k+1)$ | $O(1)$ |
+| `for_each_partial_permutation`（$k<n$） | $O(n+k)$ | 探索木を戻る段数に比例して $O(k)$。節点数は出力数の 2 倍以下で、全体は $O(n+k+\text{出力数})$ | $O(k)$ | $O(n+k)$ |
+| `for_each_partial_permutation`（$k=n$） | $O(n)$ | `std::next_permutation` で $O(n)$ | $O(n)$ | $O(1)$ |
+| `for_each_cartesian_product` | $O(m+1)$ | $O(m+1)$ | $O(m)$ | $O(1)$ |
+| `for_each_integer_partition` | $O(1)$ | $O(n+1)$ | 長さは最大 $n$ | $O(1)$ |
+| `for_each_composition(n, k, f)`、`for_each_weak_composition` | $O(k+1)$ | $O(k+1)$ | $O(k+1)$ | $O(1)$ |
+| `for_each_composition(n, f)` | $O(n+1)$ | $O(n+1)$ | 長さは最大 $n$ | $O(1)$ |
+| `for_each_set_partition` | $O(n+1)$ | $O(n+1)$ | $O(n+1)$ | $O(n)$ |
+
+`for_each_partial_permutation` は $k=0$ と $k>n$ なら $O(1)$ です。`for_each_cartesian_product` は、大きさ 1 の座標が並ぶと繰り上げが毎回その長さだけ続くため、償却 $O(1)$ にはなりません。
 
 ## Verify
 

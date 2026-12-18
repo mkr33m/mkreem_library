@@ -7,7 +7,7 @@ documentation_of: //Algorithm/next_combination.hpp
 
 $N$ 個から $K$ 個を選ぶ組合せを列挙します。最初の選び方を `{0, 1, ..., K-1}` とし、`next_combination` が真を返す間、次の組合せを使えます。
 
-このヘッダは [combinatorial_enumeration](combinatorial_enumeration.md) を読み込む互換ヘッダです。旧来の `#include "Algorithm/next_combination.hpp"` と `next_combination` の使い方は変わりません。`prev_combination`、固定長の配列版、マスク版、順位の計算などは統合先のページを参照してください。
+このヘッダは [combinatorial_enumeration](https://mkr33m.github.io/mkreem_library/Algorithm/combinatorial_enumeration.hpp.html) を読み込む互換ヘッダです。旧来の `#include "Algorithm/next_combination.hpp"` と `next_combination` の使い方は変わりません。`prev_combination`、固定長の配列版、マスク版、順位の計算などは統合先のページを参照してください。
 
 ## 使用例
 
@@ -64,4 +64,4 @@ bool next_combination(std::array<int, K>& idx, int N);
 
 ## Verify
 
-[AtCoder ABC263 C](https://atcoder.jp/contests/abc263/tasks/abc263_c) の公開サンプルで確認します。統合先のほかの列挙は [combinatorial_enumeration](combinatorial_enumeration.md) を参照してください。
+[AtCoder ABC263 C](https://atcoder.jp/contests/abc263/tasks/abc263_c) の公開サンプルで確認します。統合先のほかの列挙は [combinatorial_enumeration](https://mkr33m.github.io/mkreem_library/Algorithm/combinatorial_enumeration.hpp.html) を参照してください。

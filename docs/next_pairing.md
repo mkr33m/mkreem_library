@@ -7,7 +7,7 @@ documentation_of: //Algorithm/next_pairing.hpp
 
 $2M$ 人を $M$ 組のペアに分ける全パターンを列挙します。各パターンでは `vec[2*i]` と `vec[2*i+1]` が同じペアです。
 
-このヘッダは [combinatorial_enumeration](combinatorial_enumeration.md) を読み込む互換ヘッダです。旧来の `#include "Algorithm/next_pairing.hpp"` と `next_pairing` の使い方は変わりません。`prev_pairing`、探索中にペアを加えて取り消す `for_each_pairing`、部分ペアリング、順位の計算などは統合先のページを参照してください。
+このヘッダは [combinatorial_enumeration](https://mkr33m.github.io/mkreem_library/Algorithm/combinatorial_enumeration.hpp.html) を読み込む互換ヘッダです。旧来の `#include "Algorithm/next_pairing.hpp"` と `next_pairing` の使い方は変わりません。`prev_pairing`、探索中にペアを加えて取り消す `for_each_pairing`、部分ペアリング、順位の計算などは統合先のページを参照してください。
 
 ## 使用例
 
@@ -58,8 +58,8 @@ bool next_pairing(std::array<T, N>& vec);
 
 次があれば `vec` を更新して `true`、最後なら変更せずに `false` を返します。長さが 4 未満の列では `false` です。
 
-更新で変わる末尾の長さを $s$ とすると、1 回あたり時間 $O(s)$ です。全列挙では償却 $O(1)$ です。追加空間は、$2M\le64$ なら定数です。それより大きい場合は、更新に必要な接尾辞だけを一時的に持つため $O(s)$ です。
+更新位置を探すために調べた接尾辞の長さを $s$ とすると、1 回あたり時間 $O(s)$ です。$s$ は、次がなく `false` を返す場合の全体の長さも含み、実際に書き換えた長さではありません。全列挙では償却 $O(1)$ です。追加空間は、$2M\le64$ なら定数です。それより大きい場合は、更新に必要な接尾辞だけを一時的に持つため $O(s)$ です。
 
 ## Verify
 
-[AtCoder ABC236 D](https://atcoder.jp/contests/abc236/tasks/abc236_d) の公開サンプルで確認します。この問題の検証コードは、同じヘッダの `for_each_pairing` を使います。統合先のほかの列挙は [combinatorial_enumeration](combinatorial_enumeration.md) を参照してください。
+[AtCoder ABC236 D](https://atcoder.jp/contests/abc236/tasks/abc236_d) の公開サンプルで確認します。この問題の検証コードは、同じヘッダの `for_each_pairing` を使います。統合先のほかの列挙は [combinatorial_enumeration](https://mkr33m.github.io/mkreem_library/Algorithm/combinatorial_enumeration.hpp.html) を参照してください。
