@@ -1,0 +1,159 @@
+// g++ -std=c++17 -O3 -DNDEBUG -march=native -I. -x c++ benchmarks/combinatorial_enumeration.cpp.in -o bench
+// 全列挙の 1 状態あたりの時間 (ns)。初回を除く 7 回の中央値。入出力は計測外。
+#include "Algorithm/combinatorial_enumeration.hpp"
+#include <chrono>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+
+namespace {
+using U64 = std::uint64_t;
+volatile U64 sink;
+
+// 変更前 (8ad71b6) と同じ更新処理。
+bool old_combination(std::vector<int>& idx, int N) {
+    int K = (int)idx.size();
+    // 後ろから
+    for (int i = K - 1; i >= 0; i--) {
+        // idx[i] の max は N-K+i
+        if (idx[i] < N - K + i) {
+            idx[i]++;
+            for (int j = i + 1; j < K; j++) { // (i,K) は辞書順最小に
+                idx[j] = idx[j - 1] + 1;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+template<class T>
+bool old_pairing(std::vector<T>& vec) {
+    const int N = (int)vec.size();
+    std::vector<bool> used(N, false);
+    int largest = -1;
+    for (int i = N - 1; i >= 0; --i) {
+        int current = (int)vec[i];
+        used[current] = true;
+        if (current > largest) {
+            largest = current;
+        }
+        if (i % 2 == 0 || current == largest) {
+            continue;
+        }
+        int next = current + 1;
+        while (!used[next]) {
+            ++next;
+        }
+        vec[i] = next;
+        used[next] = false;
+        int j = i + 1;
+        for (int x = 0; x < N; ++x) {
+            if (used[x]) {
+                vec[j++] = x;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+template<class F>
+void measure(const char* name, long long count, U64 expected, F f) {
+    using Clock = std::chrono::steady_clock;
+    const int repeats = int(1 + 500000 / count);
+    std::array<double, 7> results{};
+    for (int t = -1; t < 7; ++t) {
+        auto start = Clock::now();
+        for (int i = 0; i < repeats; ++i) {
+            const auto sum = f();
+            sink = sum;
+            if (sum != expected) std::abort();
+        }
+        const auto elapsed = std::chrono::duration<double, std::nano>(Clock::now() - start);
+        if (t >= 0) results[t] = elapsed.count() / (count * repeats);
+    }
+    std::sort(results.begin(), results.end());
+    std::cout << ' ' << name << '=' << results[3];
+}
+
+template<class Seq, class Step>
+U64 enumerate(Seq a, Step step) {
+    U64 sum = 0;
+    do {
+        sum += a.back();
+    } while (step(a));
+    return sum;
+}
+
+template<int K>
+void combinations(int n) {
+    // vector 版では k を実行時に決め、固定長配列にだけ定数 K を渡す。
+    volatile int runtime_size = K;
+    int k = runtime_size;
+    const auto count = count_combinations(n, k);
+    auto baseline = [=] {
+        return enumerate(first_combination(n, k), [=](auto& a) { return old_combination(a, n); });
+    };
+    const U64 expected = baseline();
+    std::cout << "combination n=" << n << " k=" << K;
+    measure("old", count, expected, baseline);
+    measure("vector", count, expected, [=] {
+        return enumerate(first_combination(n, k), [=](auto& a) { return next_combination(a, n); });
+    });
+    measure("array-loop", count, expected, [=] {
+        return enumerate(first_combination<K>(n), [=](auto& a) {
+            return enumeration_detail::step_combination<true>(a.data(), n, K);
+        });
+    });
+    measure("array", count, expected, [=] {
+        return enumerate(first_combination<K>(n), [=](auto& a) { return next_combination(a, n); });
+    });
+    measure("mask", count, expected, [=] {
+        U64 sum = 0;
+        for_each_combination_mask(n, k, [&](U64 x) { sum += 63 - __builtin_clzll(x); });
+        return sum;
+    });
+    measure("gray", count, expected, [=] {
+        U64 sum = 0;
+        for_each_combination_gray(n, k, [&](const auto& a, int, int) { sum += a.back(); });
+        return sum;
+    });
+    std::cout << '\n';
+}
+
+template<int N>
+void pairings() {
+    auto baseline = [] { return enumerate(first_pairing(N), old_pairing<int>); };
+    const U64 expected = baseline();
+    const auto count = count_pairings(N);
+    std::cout << "pairing n=" << N;
+    measure("old", count, expected, baseline);
+    measure("vector", count, expected, [] {
+        return enumerate(first_pairing(N), [](auto& a) { return next_pairing(a); });
+    });
+    measure("array", count, expected, [] {
+        return enumerate(first_pairing<N>(), [](auto& a) { return next_pairing(a); });
+    });
+    measure("dfs", count, expected, [] {
+        U64 sum = 0;
+        for_each_pairing(N, [&](const auto& a) { sum += a.back(); });
+        return sum;
+    });
+    std::cout << '\n';
+}
+} // namespace
+
+int main() {
+    std::cout << std::fixed << std::setprecision(2);
+    combinations<2>(64);
+    combinations<3>(64);
+    combinations<5>(34);
+    combinations<8>(21);
+    combinations<10>(22);
+    combinations<17>(22);
+    combinations<26>(30);
+    pairings<10>();
+    pairings<14>();
+    pairings<16>();
+}

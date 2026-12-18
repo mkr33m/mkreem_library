@@ -10,19 +10,11 @@
 #include <vector>
 
 #include "../Others/macros.hpp"
+#include "detail/binom_exact.hpp"
 #include "extended_gcd.hpp"
 
-// 対称性で k を半分以下にすると、途中の二項係数も単調に増える。
 inline std::optional<ll> try_binom_exact(ll n, ll k) {
-    if (k < 0 || k > n) return 0LL;
-    k = std::min(k, n - k);
-    ll x = 1;
-    for (ll i = 1; i <= k; ++i) {
-        __int128 next = __int128(x) * (n - i + 1) / i;
-        if (next > std::numeric_limits<ll>::max()) return std::nullopt;
-        x = ll(next);
-    }
-    return x;
+    return binom_detail::try_exact<ll>(n, k);
 }
 
 inline ll binom_exact(ll n, ll k) {

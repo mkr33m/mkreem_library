@@ -12,6 +12,7 @@
 #include "Algorithm/SparseDoubling.hpp"
 #include "Algorithm/TreeMo.hpp"
 #include "Algorithm/bisect.hpp"
+#include "Algorithm/combinatorial_enumeration.hpp"
 #include "Algorithm/convex_search.hpp"
 #include "Algorithm/exponential_search.hpp"
 #include "Algorithm/fibonacci_search.hpp"

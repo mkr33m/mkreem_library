@@ -42,6 +42,15 @@ jobs:
             tests/tree.cpp -o "$RUNNER_TEMP/tree-test"
           "$RUNNER_TEMP/tree-test"
 
+      - name: Check combinatorial enumeration, ranks and early termination
+        run: |
+          sources=(tests/combinatorial_enumeration.cpp tests/combinatorial_enumeration_other_tu.cpp)
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            "${sources[@]}" -o "$RUNNER_TEMP/enumeration-test"
+          "$RUNNER_TEMP/enumeration-test"
+          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror "${sources[@]}" -o "$RUNNER_TEMP/enumeration-release"
+          "$RUNNER_TEMP/enumeration-release"
+
       - name: Check Mo orders, rollback, point updates and tree paths
         run: |
           g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -225,6 +234,12 @@ jobs:
             grep -Fq 'tests/verify/zeta/' "_site/Math/$header.hpp.html"
           done
 
+      - name: Check combinatorial enumeration Verify links
+        run: |
+          for header in Algorithm/{combinatorial_enumeration,next_combination,next_pairing} Math/detail/binom_exact; do
+            grep -Fq 'tests/verify/enumeration/' "_site/$header.hpp.html"
+          done
+
       - name: Check Mo Verify links
         run: |
           for page in Mo:abc293_g RollbackMo:staticrmq MoWithUpdates:practice2_b TreeMo:abc014_4; do
@@ -378,6 +393,21 @@ jobs:
             grep -Fq 'tests/verify/rolling_hash/' "$html"
             echo "$url"
             grep -m 1 '<h1' "$html"
+          done
+
+      - name: Check public enumeration examples and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for header in Algorithm/{combinatorial_enumeration,next_combination,next_pairing} Math/detail/binom_exact; do
+            url="${SITE_URL%/}/$header.hpp.html"
+            html="$RUNNER_TEMP/enumeration-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq 'tests/verify/enumeration/' "$html"
+            echo "$url"
           done
 
       - name: Check public Mo examples and Verify links
