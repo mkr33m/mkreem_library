@@ -1,0 +1,79 @@
+// g++ -std=c++17 -O2 -I. -x c++ benchmarks/subset.cpp.in -o subset-bench
+// 全 17 ビットマスクに対する 3^17 回の処理。ウォームアップ後 11 回の中央値。
+#include "Others/macros.hpp"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <random>
+
+namespace {
+using U = unsigned long long;
+constexpr int size = 1 << 17;
+constexpr int rounds = 11;
+enum class Work { Sum, Product, Max };
+
+template <int Version, Work Kind>
+U run(const unsigned* a, const unsigned* b) {
+    U result = 0;
+    for (int m = 0; m < size; ++m) {
+        U sum = 0;
+        auto visit = [&](ll s) {
+            if constexpr (Kind == Work::Sum) sum += s;
+            if constexpr (Kind == Work::Product) sum += U(a[s]) * b[m ^ s];
+            if constexpr (Kind == Work::Max) sum = std::max(sum, U(a[s]) + b[m ^ s]);
+        };
+        if constexpr (Version == -1) {
+            for (ll s = m; s >= 0; s = (s == 0 ? -1 : (s - 1) & m)) visit(s);
+        } else if constexpr (Version == 0) {
+            for_subset(s, m) visit(s);
+        } else {
+            for_each_subset<Version>(m, visit);
+        }
+        result += sum;
+    }
+    return result;
+}
+
+template <Work Kind>
+void measure(const char* title, const unsigned* a, const unsigned* b, std::mt19937& rng) {
+    using Clock = std::chrono::steady_clock;
+    const auto variants = std::array{run<-1, Kind>, run<0, Kind>, run<1, Kind>, run<2, Kind>,
+                                     run<4, Kind>, run<8, Kind>, run<16, Kind>, run<32, Kind>};
+    const char* names[] = {"old", "macro", "x1", "x2", "x4", "x8", "x16", "x32"};
+    std::array<int, 8> order{0, 1, 2, 3, 4, 5, 6, 7};
+    std::array<std::array<double, rounds>, 8> times{};
+    const U expected = variants[0](a, b);
+    for (int round = -1; round < rounds; ++round) {
+        std::shuffle(order.begin(), order.end(), rng);
+        for (int i : order) {
+            const auto start = Clock::now();
+            const U actual = variants[i](a, b);
+            const auto stop = Clock::now();
+            if (actual != expected) std::abort();
+            if (round >= 0)
+                times[i][round] = std::chrono::duration<double, std::milli>(stop - start).count();
+        }
+    }
+    std::cout << title << ", checksum = " << expected << '\n';
+    for (size_t i = 0; i < variants.size(); ++i) {
+        std::sort(times[i].begin(), times[i].end());
+        const double elapsed = times[i][rounds / 2];
+        std::cout << std::setw(5) << names[i] << "  " << elapsed << " ms  "
+                  << times[0][rounds / 2] / elapsed << "x\n";
+    }
+}
+} // namespace
+
+int main() {
+    std::mt19937 rng(269);
+    std::vector<unsigned> a(size), b(size);
+    for (auto& x : a) x = rng() % 10000;
+    for (auto& x : b) x = rng() % 10000;
+    std::cout << std::fixed << std::setprecision(3);
+    measure<Work::Sum>("sum", a.data(), b.data(), rng);
+    measure<Work::Product>("product", a.data(), b.data(), rng);
+    measure<Work::Max>("max", a.data(), b.data(), rng);
+}
