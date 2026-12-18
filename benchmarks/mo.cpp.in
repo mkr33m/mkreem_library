@@ -1,0 +1,135 @@
+// g++ -std=c++17 -O2 -DNDEBUG -I. -x c++ benchmarks/mo.cpp.in -o mo-bench
+// 各方式の初回を捨て、以降 5 回の中央値を出力する。単位は ms。
+#include "Algorithm/Mo.hpp"
+#include <chrono>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <random>
+
+namespace {
+constexpr int n = 200000;
+using Clock = std::chrono::steady_clock;
+struct Query { int l, r, id; };
+struct Result { double build, run, total; long long moves, checksum; };
+std::vector<int> a(n);
+
+double ms(Clock::time_point s, Clock::time_point t) {
+    return std::chrono::duration<double, std::milli>(t - s).count();
+}
+
+// 変更前と同じ比較関数・移動順で実行する。
+template<class Add, class Del, class Out>
+Result baseline(std::vector<Query> qs, Add add, Del del, Out out) {
+    auto t0 = Clock::now();
+    int width = std::max(1, int(n / std::sqrt(qs.size())));
+    std::sort(qs.begin(), qs.end(), [width](Query x, Query y) {
+        if (x.l / width != y.l / width) return x.l < y.l;
+        return (x.l / width & 1) ? x.r > y.r : x.r < y.r;
+    });
+    auto t1 = Clock::now();
+    int l = 0, r = 0;
+    for (auto q : qs) {
+        while (l > q.l) add(--l);
+        while (r < q.r) add(r++);
+        while (l < q.l) del(l++);
+        while (r > q.r) del(--r);
+        out(q.id);
+    }
+    auto t2 = Clock::now();
+    long long moves = 0;
+    l = r = 0;
+    for (auto q : qs) {
+        moves += std::abs(q.l - l) + std::abs(q.r - r);
+        l = q.l;
+        r = q.r;
+    }
+    return {ms(t0,t1), ms(t1,t2), ms(t0,t2), moves, 0};
+}
+
+template<bool Distinct>
+Result run(const std::vector<Query>& qs, int k, MoOrder kind) {
+    std::vector<int> freq(n);
+    long long value = 0, checksum = 0;
+    auto add = [&](int i) {
+        if constexpr (Distinct) value += freq[a[i]]++ == 0;
+        else value += a[i];
+    };
+    auto del = [&](int i) {
+        if constexpr (Distinct) value -= --freq[a[i]] == 0;
+        else value -= a[i];
+    };
+    auto out = [&](int id) { checksum += value * (1 + id % 97); };
+    if (k == 0) {
+        auto res = baseline(qs, add, del, out);
+        res.checksum = checksum;
+        return res;
+    }
+    Mo mo(n, add, del);
+    mo.set_order(kind);
+    mo.reserve(int(qs.size()));
+    for (auto q : qs) mo.add_query(q.l, q.r);
+    auto t0 = Clock::now();
+    mo.build();
+    auto t1 = Clock::now();
+    if (k == 1) mo.template solve_unrolled<1>(out);
+    if (k == 2) mo.template solve_unrolled<2>(out);
+    if (k == 4) mo.template solve_unrolled<4>(out);
+    if (k == 8) mo.template solve_unrolled<8>(out);
+    auto t2 = Clock::now();
+    return {ms(t0,t1), ms(t1,t2), ms(t0,t2), mo.get_move_count(), checksum};
+}
+
+double median(std::vector<double> v) {
+    std::sort(v.begin(), v.end());
+    return v[v.size() / 2];
+}
+
+template<bool Distinct>
+void bench(const std::vector<Query>& qs) {
+    std::cout << (Distinct ? "distinct" : "sum") << " Q=" << qs.size() << '\n';
+    const char* names[] = {"Snake", "Hilbert", "Morton", "Auto"};
+    long long expected = 0;
+    for (auto kind : {MoOrder::Snake, MoOrder::Hilbert, MoOrder::Morton, MoOrder::Auto}) {
+        for (int k : {0, 1, 2, 4, 8}) {
+            if (k == 0 && kind != MoOrder::Snake) continue;
+            if (k > 1 && kind != MoOrder::Auto) continue;
+            std::vector<double> build, run_time, total;
+            long long moves = 0;
+            for (int i = 0; i <= 5; ++i) {
+                auto res = run<Distinct>(qs, k, kind);
+                if (k == 0 && i == 0) expected = res.checksum;
+                if (res.checksum != expected) std::abort();
+                moves = res.moves;
+                if (i) {
+                    build.push_back(res.build);
+                    run_time.push_back(res.run);
+                    total.push_back(res.total);
+                }
+            }
+            std::cout << (k ? names[int(kind)] : "original") << ' ' << k << ' '
+                      << median(build) << ' ' << median(run_time) << ' ' << median(total)
+                      << ' ' << moves << std::endl;
+        }
+    }
+}
+} // namespace
+
+int main() {
+    std::cout << std::fixed << std::setprecision(2);
+    std::mt19937 rng(123456);
+    for (auto& x : a) x = int(rng() % n);
+    for (int mode = 0; mode < 3; ++mode) {
+        const int count = mode == 1 ? 20000 : 200000;
+        std::vector<Query> qs;
+        for (int i = 0; i < count; ++i) {
+            int l = rng() % (n + 1), r = rng() % (n + 1);
+            if (mode == 2) r = std::min(n, l + int(rng() % 1001));
+            if (l > r) std::swap(l, r);
+            qs.push_back({l, r, i});
+        }
+        std::cout << (mode == 2 ? "short" : "uniform") << "  name/unroll/build/run/total/moves\n";
+        bench<false>(qs);
+        bench<true>(qs);
+    }
+}

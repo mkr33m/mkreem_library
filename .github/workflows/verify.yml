@@ -42,6 +42,14 @@ jobs:
             tests/tree.cpp -o "$RUNNER_TEMP/tree-test"
           "$RUNNER_TEMP/tree-test"
 
+      - name: Check Mo orders, rollback, point updates and tree paths
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/mo.cpp -o "$RUNNER_TEMP/mo-test"
+          "$RUNNER_TEMP/mo-test"
+          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror tests/mo.cpp -o "$RUNNER_TEMP/mo-release"
+          "$RUNNER_TEMP/mo-release"
+
       - name: Check Grid operations against naive results
         run: |
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
@@ -217,6 +225,12 @@ jobs:
             grep -Fq 'tests/verify/zeta/' "_site/Math/$header.hpp.html"
           done
 
+      - name: Check Mo Verify links
+        run: |
+          for page in Mo:abc293_g RollbackMo:staticrmq MoWithUpdates:practice2_b TreeMo:abc014_4; do
+            grep -Fq "tests/verify/mo/${page#*:}.test.cpp" "_site/Algorithm/${page%:*}.hpp.html"
+          done
+
       - name: Check Doubling Verify links
         run: |
           for header in Algorithm/{Doubling,SparseDoubling,LazyDoubling,BidirectionalDoubling} Graph/{FunctionalGraph,FunctionalGraphMonoid,FunctionalGraphGroup,TreeDoubling}; do
@@ -364,6 +378,22 @@ jobs:
             grep -Fq 'tests/verify/rolling_hash/' "$html"
             echo "$url"
             grep -m 1 '<h1' "$html"
+          done
+
+      - name: Check public Mo examples and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for page in Mo:abc293_g RollbackMo:staticrmq MoWithUpdates:practice2_b TreeMo:abc014_4; do
+            header="Algorithm/${page%:*}.hpp"
+            url="${SITE_URL%/}/$header.html"
+            html="$RUNNER_TEMP/mo-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/$header" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq "tests/verify/mo/${page#*:}.test.cpp" "$html"
+            echo "$url"
           done
 
       - name: Check public Doubling pages and Verify links
