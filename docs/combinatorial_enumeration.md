@@ -373,6 +373,7 @@ int main() {
 | `for_each_cartesian_product({}, f)` | 空の列を 1 回訪問 |
 | `for_each_integer_partition(0, f)`、`for_each_composition(0, f)`、`for_each_set_partition(0, f)` | 空の列を 1 回訪問 |
 | `for_each_composition(n, 0, f)`、`for_each_weak_composition(n, 0, f)` | $n=0$ のとき空の列を 1 回、$n>0$ なら訪問なし |
+
 選べない場合は、どれも例外にせず訪問なしで `true` を返します。
 
 | 呼び出し | 訪問なしになる条件 |
