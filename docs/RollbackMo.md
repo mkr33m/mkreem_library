@@ -7,7 +7,7 @@ documentation_of: //Algorithm/RollbackMo.hpp
 
 区間への追加はできるが削除ができない集計（区間最小値など）を、オフラインでまとめて処理します。状態を保存して巻き戻すことで削除の代わりにします。`change(i)` で添字を 1 個反映し、`save()` で状態の控え（トークン）を返し、`rollback(token)` でその状態へ戻します。ID は登録順に $0$ から振られます。
 
-削除ができる集計なら [Mo](https://mkr33m.github.io/mkreem_library/Algorithm/Mo.hpp.html) の方が簡単で速く動きます。一点更新があるなら [MoWithUpdates](https://mkr33m.github.io/mkreem_library/Algorithm/MoWithUpdates.hpp.html) です。
+削除ができる集計なら [Mo](https://mkr33m.github.io/mkreem_library/Algorithm/Mo.hpp.html) の方が `save`・`rollback` が不要で簡単に書けます。速さは集計とクエリ次第で、どちらが速いとは言い切れません。一点更新があるなら [MoWithUpdates](https://mkr33m.github.io/mkreem_library/Algorithm/MoWithUpdates.hpp.html) です。
 
 添字は 0-indexed、区間は半開区間 $[l,r)$ です。
 
@@ -75,14 +75,15 @@ int main() {
 - `save` と `rollback` は入れ子の順（後に保存した状態から先に戻す）で呼ばれます。`rollback` は保存した時点から `change` を呼んだだけの状態に対して呼ばれるので、変更履歴の長さや集計値をそのまま控えにできます。`save()` の戻り値は `std::move` して `rollback` に渡されます。
 - ブロック内に収まるクエリや空区間も処理されます。
 - `add_query` の範囲は `assert` で検査します（`NDEBUG` では無効）。
-- `solve_all` の戻り値の要素型は `get()` の型です。既定構築と代入ができない型は一時的に `std::optional` を使います。
-- ブロック幅は $B=\max(1,\lfloor N/\sqrt Q\rfloor)$ です。左端がブロックごとに分かれ、ブロック内では `Add` が右端の昇順、`Delete` が降順で処理されます。
+- `solve_all` の戻り値の要素型は、`get()` の戻り値型から参照と最上位の `const`・`volatile` を除いた型（`std::decay_t<decltype(get())>`）です。既定構築と代入ができない型は一時的に `std::optional` を使います。
+- ブロック幅は、自動（既定）で $Q>0$ のときだけ $B=\max(1,\lfloor N/\sqrt Q\rfloor)$ です。`set_block_size(b)` で指定した $b>0$ はそのまま使います。左端がブロックごとに分かれ、ブロック内では `Add` が右端の昇順、`Delete` が降順で処理されます。
 
 ### 計算量
 
-$Q$ をクエリ数、$C$ を `change`・`save`・`rollback` 1 回の計算量とします。
+$Q$ をクエリ数、$C_c$ を `change` 1 回、$C_s$ を `save` と `rollback` 1 回の計算量とします。
 
-- 並べ替えは $O(Q\log (Q+1))$（$Q\ge4096$ では基数ソート）、空間は $O(Q)$ です。
-- `change` の呼び出しは、ブロックごとに $O(N)$、クエリごとに $O(B)$ で、合計 $O(N^2/B+QB)$ 回です。自動幅なら $O(N\sqrt Q+Q)$ 回です。
-- `save` と `rollback` はクエリごと、ブロックごとに各 1 回です。
+- 並べ替えは、$Q<4096$ の小さいときは比較ソートで $O(Q\log (Q+1))$、$Q\ge4096$ では固定長の基数ソートで $O(Q)$ です。空間は $O(Q)$ です。
+- `change` の呼び出しは、ブロックごとに $O(N)$、クエリごとに $O(B)$ で、合計 $O(N(1+N/B)+QB)$ 回です。自動幅なら $O(N\sqrt Q+Q)$ 回です。
+- `save` と `rollback` は、クエリごとに各 1 回、クエリのあるブロックごとに各 1 回で、合わせて $O(Q)$ 回です。
+- 全体は $O((N\sqrt Q+Q)\,C_c+Q\,C_s)$ に並べ替えの時間を加えたものです（自動幅）。
 - $Q=0$ なら `solve` は何もしません。
