@@ -7,6 +7,8 @@ int main() {
     std::cin >> k >> n;
     auto a = first_combination(n, k);
     do {
-        for (int i = 0; i < k; ++i) std::cout << a[i] + 1 << (i + 1 == k ? '\n' : ' ');
+        // 公開サンプルの各行は末尾にも空白を含む。
+        for (int x : a) std::cout << x + 1 << ' ';
+        std::cout << '\n';
     } while (next_combination(a, n));
 }
