@@ -17,8 +17,6 @@
 #include "Algorithm/exponential_search.hpp"
 #include "Algorithm/fibonacci_search.hpp"
 #include "Algorithm/golden_section_search.hpp"
-#include "Algorithm/next_combination.hpp"
-#include "Algorithm/next_pairing.hpp"
 #include "Algorithm/ternary_search.hpp"
 #include "Algorithm/unimodal_search.hpp"
 #include "DataStructure/Imos2D.hpp"

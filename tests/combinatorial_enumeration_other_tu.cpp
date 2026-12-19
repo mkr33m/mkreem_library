@@ -1,5 +1,4 @@
-#include "../Algorithm/next_pairing.hpp"
-#include "../Algorithm/next_combination.hpp"
+#include "../Algorithm/combinatorial_enumeration.hpp"
 
 bool check_enumeration_other_tu() {
     auto a = first_combination(5, 2);

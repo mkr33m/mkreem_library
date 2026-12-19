@@ -5,7 +5,7 @@ documentation_of: //Algorithm/combinatorial_enumeration.hpp
 
 ## 概要
 
-組合せ、ペアリング、重複組合せ、部分順列、直積、整数分割、合成、集合分割を列挙します。組合せとペアリングは、次・前の列への更新、辞書順の順位、順位からの復元にも対応します。`Algorithm/next_combination.hpp` と `Algorithm/next_pairing.hpp` は、このヘッダを読み込むだけの互換ヘッダです。
+組合せ、ペアリング、重複組合せ、部分順列、直積、整数分割、合成、集合分割を列挙します。組合せとペアリングは、次・前の列への更新、辞書順の順位、順位からの復元にも対応します。`Algorithm/combinatorial_enumeration.hpp` を include するだけで、組合せとペアリングの両方を利用できます。
 
 ## 目的別の使い分け
 
@@ -443,7 +443,7 @@ int main() {
 | `for_each_pairing`（$n\le64$） | 初期化 $O(n+1)$。以降は探索木の節点数に比例し、ペアリング数の定数倍 | $O(n)$ | $O(1)$。再帰の深さは高々 32 |
 | `for_each_pairing`（$n>64$）、`for_each_partial_pairing` | 初期化 $O(n+1)$。以降は探索木の節点数に比例 | 長さ $2\cdot\mathrm{pairs}$。`for_each_pairing` なら $n$ | $O(n)$。出力が短くても $O(n)$ |
 
-`next_pairing`、`prev_pairing` の $s$ は、更新位置を探すために調べた接尾辞の長さで、これ以上ないと分かって `false` を返す場合の全体 $n$ も含みます。実際に書き換えた長さではありません。詳しくは [next_pairing](https://mkr33m.github.io/mkreem_library/Algorithm/next_pairing.hpp.html) を参照してください。
+`next_pairing`、`prev_pairing` の $s$ は、更新位置を探すために調べた接尾辞の長さで、これ以上ないと分かって `false` を返す場合の全体 $n$ も含みます。実際に書き換えた長さではありません。
 
 #### 個数と順位
 

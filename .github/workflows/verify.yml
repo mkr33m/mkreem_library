@@ -236,7 +236,7 @@ jobs:
 
       - name: Check combinatorial enumeration Verify links
         run: |
-          for header in Algorithm/{combinatorial_enumeration,next_combination,next_pairing} Math/detail/binom_exact; do
+          for header in Algorithm/combinatorial_enumeration Math/detail/binom_exact; do
             grep -Fq 'tests/verify/enumeration/' "_site/$header.hpp.html"
           done
 
@@ -399,7 +399,7 @@ jobs:
         env:
           SITE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
-          for header in Algorithm/{combinatorial_enumeration,next_combination,next_pairing} Math/detail/binom_exact; do
+          for header in Algorithm/combinatorial_enumeration Math/detail/binom_exact; do
             url="${SITE_URL%/}/$header.hpp.html"
             html="$RUNNER_TEMP/enumeration-page.html"
             curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
