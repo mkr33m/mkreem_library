@@ -5,7 +5,5 @@
 int main() {
     long long n;
     std::cin >> n;
-    const auto d = enum_divisors(n);
-    for (int i = 0; i < int(d.size()); i += 2) std::cout << d[i] << '\n';
-    for (int i = int(d.size() / 2) * 2 - 1; i >= 0; i -= 2) std::cout << d[i] << '\n';
+    for (auto d : enum_divisors(n)) std::cout << d << '\n';
 }

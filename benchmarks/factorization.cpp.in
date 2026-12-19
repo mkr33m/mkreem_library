@@ -1,6 +1,7 @@
 // 同じファイルを旧版・新版それぞれの -I でビルドし、ns/入力の中央値を比較する。
 // g++ -std=c++17 -O2 -I. -x c++ benchmarks/factorization.cpp.in -o bench
 // 64 bit の重いケースは ./bench --large で追加する。
+// 約数列挙だけの比較は ./bench --divisors。旧版のビルド時は -DOLD_DIVISORS_API を追加。
 #include "Math/enum_divisors.hpp"
 #include "Math/osa_k.hpp"
 #include "Math/prime_factorize_map.hpp"
@@ -55,6 +56,36 @@ int main(int argc, char** argv) {
     std::vector<U> a(10000);
     for (U& x : a) x = 1 + gen() % 1000000;
     osa_k table(1000000);
+    if (argc > 1 && std::string(argv[1]) == "--divisors") {
+        auto single = [](U n) { return enum_divisors(n); };
+        auto unordered = [&](U n) {
+#ifdef OLD_DIVISORS_API
+            return table.enum_divisors(n);
+#else
+            return table.enum_divisors_unsorted(n);
+#endif
+        };
+        auto compare = [&](const std::string& name, const std::vector<U>& inputs) {
+            measure(name + "-single", inputs, single);
+            measure(name + "-osa_k", inputs, [&](U n) { return table.enum_divisors(n); });
+            measure(name + "-osa_k-unsorted", inputs, unordered);
+            measure(name + "-osa_k-sort", inputs, [&](U n) {
+                auto d = unordered(n);
+                std::sort(d.begin(), d.end());
+                return d;
+            });
+        };
+        compare("1e6", a);
+        compare("many", {720720, 831600, 982800, 997920});
+        measure("103680-divisors", {897612484786617600ULL}, single);
+        measure("squares", {44100, 705600, 176400, 396900}, single);
+        measure("powers", {1ULL << 63, 531441, 390625}, single);
+        measure("primes", {999983, 999979, 999961}, single);
+        a.resize(500);
+        for (U& x : a) x = 1 + gen() % 1000000000;
+        measure("1e9", a, single);
+        return 0;
+    }
     measure("osa_k-factorize", a, [&](U n) { return table.prime_factorize(n); });
     measure("osa_k-divisors", a, [&](U n) { return table.enum_divisors(n); });
     run("1e6", a);
