@@ -1,4 +1,3 @@
-#include "../Algorithm/LIS.cpp"
 #include "../Algorithm/LIS.hpp"
 #include "../Algorithm/OnlineLIS.hpp"
 #include "../Algorithm/RollbackLIS.hpp"
