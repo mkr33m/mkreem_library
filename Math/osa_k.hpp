@@ -10,6 +10,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "detail/divisors.hpp"
 
 struct osa_k {
 private:
@@ -112,7 +113,7 @@ public:
     /**
      * @brief Nの素因数の結果から、Nの約数を列挙する
      * @param idx 何番目の素因数を見ているか
-     * @remark O(log(N))
+     * @remark 列挙する約数の個数に比例する時間（各指数は正）
      */
     void dfs(std::vector<std::pair<ll, ll>>& pf_N, std::vector<ll>& divs_N, ll div = 1, int idx = 0) {
         if (idx == (int)pf_N.size()) {
@@ -127,27 +128,32 @@ public:
         }
     }
 
+    // 正の約数を昇順に返す。
     std::vector<ll> enum_divisors(ll N) {
+        FactorPower factors[max_factors];
+        int count = factorize_into(static_cast<int>(N), factors);
+        return divisors_detail::sorted_divisors<ll>(factors, factors + count);
+    }
+
+    // 従来の enum_divisors と同じ dfs 順で返す。
+    std::vector<ll> enum_divisors_unsorted(ll N) {
         FactorPower factors[max_factors];
         int count = factorize_into(static_cast<int>(N), factors);
         std::size_t total = 1;
         for (int i = 0; i < count; ++i) {
             total *= factors[i].exponent + 1;
         }
-        std::vector<ll> divs_N;
-        divs_N.reserve(total);
-        divs_N.push_back(1);
+        std::vector<ll> divs_N(total);
+        divs_N[0] = 1;
+        std::size_t size = 1;
         // 大きい素因数から展開すると、従来の dfs と同じ順番になる。
         for (int i = count - 1; i >= 0; --i) {
-            std::size_t block_size = divs_N.size();
-            for (int e = 0; e < factors[i].exponent; ++e) {
-                std::size_t start = e * block_size;
-                for (std::size_t j = 0; j < block_size; ++j) {
-                    divs_N.push_back(divs_N[start + j] * factors[i].prime);
-                }
-            }
+            const std::size_t added = size * factors[i].exponent;
+            for (std::size_t j = 0; j < added; ++j)
+                divs_N[size + j] = divs_N[j] * factors[i].prime;
+            size += added;
         }
-        return divs_N; // 未ソート
+        return divs_N;
     }
 };
 
