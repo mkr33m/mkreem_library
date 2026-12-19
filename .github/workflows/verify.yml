@@ -51,6 +51,16 @@ jobs:
           g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror "${sources[@]}" -o "$RUNNER_TEMP/enumeration-release"
           "$RUNNER_TEMP/enumeration-release"
 
+      - name: Check LIS reconstruction, counts, rollback and optimized searches
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/lis.cpp -o "$RUNNER_TEMP/lis-test"
+          "$RUNNER_TEMP/lis-test"
+          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror tests/lis.cpp -o "$RUNNER_TEMP/lis-release"
+          "$RUNNER_TEMP/lis-release"
+          g++ -std=c++17 -O2 -DMKREEM_LIS_PORTABLE -Wall -Wextra -Werror tests/lis.cpp -o "$RUNNER_TEMP/lis-portable"
+          "$RUNNER_TEMP/lis-portable"
+
       - name: Check Mo orders, rollback, point updates and tree paths
         run: |
           g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -156,6 +166,9 @@ jobs:
           g++ -std=c++20 tests/default_includes_optional.cpp -o "$RUNNER_TEMP/default-includes-optional"
           "$RUNNER_TEMP/default-includes-optional"
 
+      - name: Compile and run the LIS examples
+        run: python .github/scripts/check_lis_examples.py
+
       - name: Compile and run the rolling hash examples
         run: python .github/scripts/check_rolling_hash_examples.py
 
@@ -238,6 +251,12 @@ jobs:
         run: |
           for header in Algorithm/combinatorial_enumeration Math/detail/binom_exact; do
             grep -Fq 'tests/verify/enumeration/' "_site/$header.hpp.html"
+          done
+
+      - name: Check LIS Verify links
+        run: |
+          for page in LIS:longest_increasing_subsequence OnlineLIS:abc006_4 RollbackLIS:abc165_f; do
+            grep -Fq "tests/verify/lis/${page#*:}.test.cpp" "_site/Algorithm/${page%:*}.hpp.html"
           done
 
       - name: Check Mo Verify links
@@ -408,6 +427,23 @@ jobs:
             grep -Fq 'Verified with' "$html"
             grep -Fq 'tests/verify/enumeration/' "$html"
             echo "$url"
+          done
+
+      - name: Check public LIS examples and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for page in LIS:longest_increasing_subsequence OnlineLIS:abc006_4 RollbackLIS:abc165_f; do
+            header="Algorithm/${page%:*}.hpp"
+            url="${SITE_URL%/}/$header.html"
+            html="$RUNNER_TEMP/lis-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/$header" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq "tests/verify/lis/${page#*:}.test.cpp" "$html"
+            echo "$url"
+            grep -m 1 '<h1' "$html"
           done
 
       - name: Check public Mo examples and Verify links
