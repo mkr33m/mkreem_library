@@ -73,10 +73,10 @@ int main() {
 
     // 増加列への最小分割
     auto groups = lis_partition(a);
-    assert((groups == std::vector<std::vector<int>>{{0, 4}, {1, 2}, {3}}));
+    assert((groups == std::vector<std::vector<int>>{ {0, 4}, {1, 2}, {3} }));
 
     // 2 次元。入力順は問わず、元の添字を返す
-    std::vector<std::pair<int, int>> p{{3, 4}, {1, 1}, {2, 3}, {3, 1}, {2, 2}};
+    std::vector<std::pair<int, int>> p{ {3, 4}, {1, 1}, {2, 3}, {3, 1}, {2, 2} };
     assert(lis_2d_length(p) == 3);
     assert((lis_2d_length<false, true>(p) == 4));  // x は広義、y は狭義
     assert((lis_2d_indices<false, true>(p) == std::vector<int>{1, 4, 2, 0}));
