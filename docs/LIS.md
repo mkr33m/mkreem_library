@@ -13,11 +13,9 @@ documentation_of: //Algorithm/LIS.hpp
 
 添字はすべて 0-indexed です。
 
-### 旧 `Algorithm/LIS.cpp` との関係
+### 従来の関数名 `LIS`
 
-実装は `Algorithm/LIS.hpp` に移りました。`Algorithm/LIS.cpp` は `#include` の互換のために残してあり、中身は `LIS.hpp` を読み込むだけです。新しく書くコードでは `LIS.hpp` を使ってください。
-
-従来の `LIS(a)` と `LIS<int, false>(a)` はそのまま使えます。
+`#include "Algorithm/LIS.hpp"` だけで使えます。従来の `LIS(a)` と `LIS<int, false>(a)` もそのまま呼び出せます。新しく書くコードでは `lis_length` を使ってください。
 
 | 従来 | 現在の同等な呼び出し |
 | --- | --- |
