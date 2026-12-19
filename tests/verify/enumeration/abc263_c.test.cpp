@@ -1,6 +1,6 @@
 // verification-helper: PROBLEM https://atcoder.jp/contests/abc263/tasks/abc263_c
 #include <iostream>
-#include "../../../Algorithm/next_combination.hpp"
+#include "../../../Algorithm/combinatorial_enumeration.hpp"
 
 int main() {
     int k, n;

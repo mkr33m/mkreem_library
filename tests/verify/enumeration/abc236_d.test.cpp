@@ -1,7 +1,7 @@
 // verification-helper: PROBLEM https://atcoder.jp/contests/abc236/tasks/abc236_d
 #include <algorithm>
 #include <iostream>
-#include "../../../Algorithm/next_pairing.hpp"
+#include "../../../Algorithm/combinatorial_enumeration.hpp"
 
 int main() {
     int m, score[16][16]{};

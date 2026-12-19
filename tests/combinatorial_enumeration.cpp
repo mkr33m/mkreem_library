@@ -1,5 +1,3 @@
-#include "../Algorithm/next_combination.hpp"
-#include "../Algorithm/next_pairing.hpp"
 #include "../Algorithm/combinatorial_enumeration.hpp"
 
 #include <climits>
