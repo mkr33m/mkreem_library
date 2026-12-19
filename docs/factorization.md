@@ -11,8 +11,8 @@ documentation_of: //Math/detail/factorization.hpp
 | --- | --- |
 | 素数の昇順に `{素数, 指数}` の列がほしい | [prime_factorize_vector](../prime_factorize_vector.hpp.html) |
 | 素数をキーに指数を参照したい | [prime_factorize_map](../prime_factorize_map.hpp.html) |
-| 正の約数をすべて列挙したい | [enum_divisors](../enum_divisors.hpp.html) |
-| 上限以下の多数の整数を分解したい | 前計算表の [osa_k](../osa_k.hpp.html) |
+| 正の約数をすべて昇順に列挙したい | [enum_divisors](../enum_divisors.hpp.html) |
+| 上限以下の多数の整数を分解したい（約数も昇順、または順序不要で列挙できる） | 前計算表の [osa_k](../osa_k.hpp.html) |
 
 ## 使用例
 
