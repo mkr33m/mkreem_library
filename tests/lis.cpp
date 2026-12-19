@@ -182,7 +182,31 @@ void fails(F f) {
     check(false);
 }
 
+// 最初の 64 個だけ見て値域を推測したとき、後から反対側の端点が来る場合。
+template<class T>
+void domain_edges() {
+    const T lo = std::numeric_limits<T>::lowest(), hi = std::numeric_limits<T>::max();
+    std::vector<T> a(65), b(65);
+    for (int delta = 1; delta <= 65; ++delta) {
+        for (int i = 0; i < 64; ++i) {
+            a[i] = i % 2 ? hi : T(hi - delta);
+            b[i] = i % 2 ? lo : T(lo + delta);
+        }
+        a.back() = lo;
+        b.back() = hi;
+        check(lis_length(a) == 2 && lis_length(b, std::greater<>()) == 2);
+    }
+}
+
 void edge_cases() {
+    domain_edges<signed char>();
+    domain_edges<unsigned char>();
+    domain_edges<short>();
+    domain_edges<unsigned short>();
+    domain_edges<int>();
+    domain_edges<unsigned>();
+    domain_edges<long long>();
+    domain_edges<unsigned long long>();
     V a{3, 1, 2, 2, 5};
     check(LIS(a) == 3 && LIS<int, false>(a) == 4);
     check(lis_length(std::string("abcabc")) == 3);

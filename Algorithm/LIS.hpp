@@ -100,6 +100,10 @@ int small_domain(It first, It last) {
         hi = std::max(hi, x);
     }
     if (U(U(hi) - U(lo)) >= 64 || lo == hi) return -1;
+    // 64 個の連続値が型の範囲内に収まる起点を選ぶ。端で差が折り返して
+    // 正反対の端の値まで小さいオフセットと判定されるのを防ぐ。
+    if constexpr (Asc) lo = std::min(lo, T(std::numeric_limits<T>::max() - 63));
+    else hi = std::max(hi, T(std::numeric_limits<T>::lowest() + 63));
     std::uint64_t mask = 0;
     for (; first != last; ++first) {
         U d = Asc ? U(U(*first) - U(lo)) : U(U(hi) - U(*first));
@@ -148,7 +152,6 @@ inline void batch(std::vector<Item<It>>& tails, It first, Compare& comp, Emit& e
     }
 }
 #endif
-
 
 template<bool Strict, class It, class Compare, class Emit>
 int scan(It first, It last, Compare& comp, Emit emit) {
@@ -245,15 +248,25 @@ int LIS(const std::vector<T>& a) {
     return lis_length<strict>(a);
 }
 
-template<bool Strict = true, class It, class Compare = std::less<>, class = lis_detail::Item<It>>
-std::vector<int> lis_ending_lengths(It first, It last, Compare comp = {}) {
+namespace lis_detail {
+
+template<bool Strict, class It, class Compare>
+std::vector<int> levels(It first, It last, Compare& comp, int& length) {
     std::vector<int> d;
     if constexpr (std::is_base_of_v<std::random_access_iterator_tag,
                                     typename std::iterator_traits<It>::iterator_category>) {
         if (first != last) d.reserve(last - first);
     }
-    lis_detail::scan<Strict>(first, last, comp, [&](int k) { d.push_back(k); });
+    length = scan<Strict>(first, last, comp, [&](int k) { d.push_back(k); });
     return d;
+}
+
+} // namespace lis_detail
+
+template<bool Strict = true, class It, class Compare = std::less<>, class = lis_detail::Item<It>>
+std::vector<int> lis_ending_lengths(It first, It last, Compare comp = {}) {
+    int length;
+    return lis_detail::levels<Strict>(first, last, comp, length);
 }
 
 template<bool Strict = true, class R, class Compare = std::less<>, class = lis_detail::Value<R>>
@@ -284,8 +297,8 @@ std::vector<int> lis_starting_lengths(const R& a, Compare comp = {}) {
 // 同じ段の値は出現順に非増加。直前の段で一番右の添字が必ず使える。
 template<bool Strict = true, class It, class Compare = std::less<>, class = lis_detail::Item<It>>
 std::vector<int> lis_indices(It first, It last, Compare comp = {}) {
-    auto d = lis_ending_lengths<Strict>(first, last, comp);
-    int k = lis_detail::maximum(d);
+    int k;
+    auto d = lis_detail::levels<Strict>(first, last, comp, k);
     std::vector<int> result(k);
     for (int i = int(d.size()); k > 0;) {
         --i;
@@ -324,34 +337,48 @@ struct LisMembership {
     std::vector<bool> possible, essential;
 };
 
+namespace lis_detail {
+
 // 逆向きに各段で接続可能な最大値を保持。残りの判定は O(N)。
-template<bool Strict = true, class R, class Compare = std::less<>>
-LisMembership lis_membership(const R& a, Compare comp = {}) {
-    using T = lis_detail::Value<R>;
-    auto d = lis_ending_lengths<Strict>(a, comp);
-    int n = int(d.size()), length = lis_detail::maximum(d);
-    LisMembership result{std::vector<bool>(n), std::vector<bool>(n)};
-    std::vector<int> best(length, -1), count(length);
+// 各段の最初の候補を必須と仮定し、2 個目が見つかった時点で取り消す。
+template<bool Strict, bool Possible, bool Essential, class R, class Compare>
+LisMembership membership(const R& a, Compare& comp) {
+    int length;
+    auto d = levels<Strict>(std::begin(a), std::end(a), comp, length);
+    int n = int(d.size());
+    LisMembership result;
+    if constexpr (Possible) result.possible.resize(n);
+    if constexpr (Essential) result.essential.resize(n);
+    std::vector<int> best(length, -1);
     for (int i = n; i-- > 0;) {
         int k = d[i] - 1;
-        if (k + 1 == length || (best[k+1] >= 0 && lis_detail::before<Strict, T>(a[i], a[best[k+1]], comp))) {
-            result.possible[i] = true;
-            best[k] = i;
-            ++count[k];
+        if (k + 1 != length &&
+            (best[k+1] < 0 || !before<Strict, Value<R>>(a[i], a[best[k+1]], comp))) continue;
+        if constexpr (Possible) result.possible[i] = true;
+        if constexpr (Essential) {
+            if (best[k] == -1) result.essential[i] = true;
+            else result.essential[best[k]] = false;
         }
+        best[k] = i;
     }
-    for (int i = 0; i < n; ++i) result.essential[i] = result.possible[i] && count[d[i]-1] == 1;
     return result;
+}
+
+} // namespace lis_detail
+
+template<bool Strict = true, class R, class Compare = std::less<>>
+LisMembership lis_membership(const R& a, Compare comp = {}) {
+    return lis_detail::membership<Strict, true, true>(a, comp);
 }
 
 template<bool Strict = true, class R, class Compare = std::less<>>
 std::vector<bool> lis_possible(const R& a, Compare comp = {}) {
-    return lis_membership<Strict>(a, comp).possible;
+    return lis_detail::membership<Strict, true, false>(a, comp).possible;
 }
 
 template<bool Strict = true, class R, class Compare = std::less<>>
 std::vector<bool> lis_essential(const R& a, Compare comp = {}) {
-    return lis_membership<Strict>(a, comp).essential;
+    return lis_detail::membership<Strict, false, true>(a, comp).essential;
 }
 
 // 右端から復元すると各段で添字は最大、値は最小となる。
