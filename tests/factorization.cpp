@@ -42,13 +42,15 @@ void check_small(int n, osa_k& table) {
         divisors.push_back(d);
         if (d != n / d) divisors.push_back(n / d);
     }
+    std::sort(divisors.begin(), divisors.end());
     CHECK(enum_divisors(n) == divisors);
     if (n <= 100000) {
         std::vector<std::pair<long long, long long>> pf(factors.begin(), factors.end());
         CHECK(table.prime_factorize(n) == pf);
         std::vector<long long> dfs;
         table.dfs(pf, dfs);
-        CHECK(table.enum_divisors(n) == dfs);
+        CHECK(table.enum_divisors_unsorted(n) == dfs);
+        CHECK(table.enum_divisors(n) == std::vector<long long>(divisors.begin(), divisors.end()));
     }
 }
 
@@ -67,11 +69,10 @@ void check_large(U n, const Powers& expected) {
     CHECK(rest == 1);
     auto d = enum_divisors(n);
     CHECK(d.size() == count);
-    for (std::size_t i = 0; i < count; i += 2) {
+    for (std::size_t i = 0; i < count; ++i) {
         CHECK(d[i] && n % d[i] == 0);
-        CHECK(i == 0 || d[i - 2] < d[i]);
-        if (i + 1 < count) CHECK(d[i] < d[i + 1] && d[i + 1] == n / d[i]);
-        else CHECK(n / d[i] == d[i]);
+        CHECK(i == 0 || d[i - 1] < d[i]);
+        CHECK(d[count - 1 - i] == n / d[i]);
     }
 }
 
@@ -79,13 +80,20 @@ void check_boundaries() {
     CHECK(enum_divisors(0U).empty() && enum_divisors(-1).empty());
     CHECK(prime_factorize_vector(0) == std::vector<std::pair<int, int>>{{0, 1}});
     CHECK(prime_factorize_map(-12LL) == std::map<long long, int>{{-12, 1}});
-    CHECK(enum_divisors(12) == std::vector<int>({1, 12, 2, 6, 3, 4}));
-    CHECK(enum_divisors(std::uint8_t(36)) == std::vector<std::uint8_t>({1,36,2,18,3,12,4,9,6}));
+    CHECK(enum_divisors(12) == std::vector<int>({1, 2, 3, 4, 6, 12}));
+    CHECK(enum_divisors(std::uint8_t(36)) == std::vector<std::uint8_t>({1, 2, 3, 4, 6, 9, 12, 18, 36}));
     CHECK(prime_factorize_vector(std::int16_t(32767)) ==
           std::vector<std::pair<std::int16_t, int>>{{7,1},{31,1},{151,1}});
     CHECK(prime_factorize_vector(std::numeric_limits<long long>::max()) ==
           std::vector<std::pair<long long, int>>{{7,2},{73,1},{127,1},{337,1},{92737,1},{649657,1}});
     check_large(1, {});
+    // 作業配列の切り替えと、最後の素数冪のブロック数が奇数・偶数の両方を確認。
+    check_large(128ULL * 2187 * 125, {{2,7},{3,7},{5,3}});
+    check_large(128ULL * 2187 * 25, {{2,7},{3,7},{5,2}});
+    check_large(256ULL * 2187 * 25, {{2,8},{3,7},{5,2}});
+    check_large(256ULL * 2187 * 25 * 7, {{2,8},{3,7},{5,2},{7,1}});
+    check_large(256ULL * 2187 * 125, {{2,8},{3,7},{5,3}});
+    check_large(256ULL * 2187 * 3125, {{2,8},{3,7},{5,5}});
     check_large(4295098369ULL, {{65537,2}});
     // 平方差の探索回数、p-1 法・ECM、遅延正規化の切り替えを挟む素数の積。
     for (U q : {1570697, 1570729}) check_large(700001 * q, {{700001,1},{q,1}});
@@ -115,8 +123,8 @@ void check_boundaries() {
     CHECK(prime_factorize_vector(__int128_t(1) << 100) ==
           std::vector<std::pair<__int128_t, int>>{{2,100}});
     const auto wide = enum_divisors(__uint128_t(1) << 100);
-    CHECK(wide.size() == 101 && wide[1] == (__uint128_t(1) << 100) &&
-          wide.back() == (__uint128_t(1) << 50));
+    CHECK(wide.size() == 101);
+    for (int i = 0; i <= 100; ++i) CHECK(wide[i] == (__uint128_t(1) << i));
 #endif
 }
 } // namespace
@@ -125,7 +133,14 @@ int main() {
     check_boundaries();
     osa_k table(100000);
     for (int i = 1; i <= 100000; ++i) check_small(i, table);
-    osa_k bigger(1100000);
+    osa_k bigger(1500000);
+    for (int n : {720720, 831600, 1441440, 1500000}) {
+        const auto d = bigger.enum_divisors(n);
+        CHECK(d == enum_divisors(static_cast<long long>(n)));
+        auto unordered = bigger.enum_divisors_unsorted(n);
+        std::sort(unordered.begin(), unordered.end());
+        CHECK(d == unordered);
+    }
     CHECK(bigger.prime_factorize(1031 * 1031) ==
           std::vector<std::pair<long long, long long>>{{1031,2}});
     std::mt19937_64 rng(20261216);
