@@ -40,7 +40,7 @@ int main() {
     // 長さ。Strict = true が狭義、false が広義
     assert(lis_length(a) == 3);          // 1, 2, 5
     assert(lis_length<false>(a) == 4);   // 1, 2, 2, 5
-    assert(LIS(a) == 3 && LIS<int, false>(a) == 4);  // 従来の書き方
+    assert((LIS(a) == 3 && LIS<int, false>(a) == 4));  // 従来の書き方
     assert(lis_length(std::vector<int>{}) == 0);
     assert(lis_length<false>(std::vector<int>{4, 3, 3, 1}, std::greater<>()) == 4);
 
@@ -78,7 +78,7 @@ int main() {
     // 2 次元。入力順は問わず、元の添字を返す
     std::vector<std::pair<int, int>> p{{3, 4}, {1, 1}, {2, 3}, {3, 1}, {2, 2}};
     assert(lis_2d_length(p) == 3);
-    assert(lis_2d_length<false, true>(p) == 4);  // x は広義、y は狭義
+    assert((lis_2d_length<false, true>(p) == 4));  // x は広義、y は狭義
     assert((lis_2d_indices<false, true>(p) == std::vector<int>{1, 4, 2, 0}));
 }
 ```
@@ -89,24 +89,24 @@ int main() {
 
 | 求めたいもの | 関数 | 返り値 | 時間計算量 |
 | --- | --- | --- | --- |
-| 長さだけ | `lis_length` | `int` | $O(N \log L)$ |
-| 1 つ復元（添字） | `lis_indices` | `std::vector<int>` | $O(N \log L)$ |
-| 1 つ復元（値） | `lis_values` | `std::vector<値の型>` | $O(N \log L)$ |
-| 各位置を終点とする長さ | `lis_ending_lengths` | `std::vector<int>` | $O(N \log L)$ |
-| 各位置を始点とする長さ | `lis_starting_lengths` | `std::vector<int>` | $O(N \log L)$ |
-| 値が辞書順最小の LIS | `lis_lexicographic_values`, `lis_lexicographic_indices` | 値または添字の列 | $O(N \log L)$ |
-| 添字が辞書順最小の LIS | `lis_earliest_indices` | `std::vector<int>` | $O(N \log L)$ |
-| 所属（可能かつ必須） | `lis_membership` | `LisMembership`（`possible`, `essential`） | $O(N \log L)$ |
-| 所属（片方だけ） | `lis_possible`, `lis_essential` | `std::vector<bool>` | $O(N \log L)$ |
+| 長さだけ | `lis_length` | `int` | $O(N \log (L+1))$ |
+| 1 つ復元（添字） | `lis_indices` | `std::vector<int>` | $O(N \log (L+1))$ |
+| 1 つ復元（値） | `lis_values` | `std::vector<値の型>` | $O(N \log (L+1))$ |
+| 各位置を終点とする長さ | `lis_ending_lengths` | `std::vector<int>` | $O(N \log (L+1))$ |
+| 各位置を始点とする長さ | `lis_starting_lengths` | `std::vector<int>` | $O(N \log (L+1))$ |
+| 値が辞書順最小の LIS | `lis_lexicographic_values`, `lis_lexicographic_indices` | 値または添字の列 | $O(N \log (L+1))$ |
+| 添字が辞書順最小の LIS | `lis_earliest_indices` | `std::vector<int>` | $O(N \log (L+1))$ |
+| 所属（可能かつ必須） | `lis_membership` | `LisMembership`（`possible`, `essential`） | $O(N \log (L+1))$ |
+| 所属（片方だけ） | `lis_possible`, `lis_essential` | `std::vector<bool>` | $O(N \log (L+1))$ |
 | LIS の個数 | `lis_count` | `Count`（既定は `std::uint64_t`） | $O(N \log N)$ |
 | 重み最大の増加部分列 | `weighted_lis` | `WeightedLISResult<Weight>`（`weight`, `indices`） | $O(N \log N)$ |
-| 山型の長さ | `bitonic_length` | `int` | $O(N \log L)$ |
-| 山型の復元 | `bitonic_indices` | `std::vector<int>` | $O(N \log L)$ |
+| 山型の長さ | `bitonic_length` | `int` | $O(N \log (N+1))$ |
+| 山型の復元 | `bitonic_indices` | `std::vector<int>` | $O(N \log (N+1))$ |
 | 増加列への最小分割 | `lis_partition` | `std::vector<std::vector<int>>` | $O(N \log N)$ |
 | 2 次元の長さ | `lis_2d_length` | `int` | $O(N \log N)$ |
 | 2 次元の復元 | `lis_2d_indices` | `std::vector<int>`（元の添字） | $O(N \log N)$ |
 
-$N$ は要素数、$L$ は LIS の長さです。$L \le N$ なので、すべて $O(N \log N)$ でも抑えられます。空列では長さ・個数を除いて空の結果を返します（下の「空列と端点」を参照）。
+$N$ は要素数、$L$ は LIS の長さです。$L=0,1$ でも正しく表せるよう $\log(L+1)$ と書いています。$L \le N$ なので、すべて $O(N \log (N+1))$ でも抑えられます。山型だけは、通常の LIS の長さ $L$ が小さくても逆方向の列が長くなり得るため、時間は $O(N \log (N+1))$ です。空列では長さ・個数を除いて空の結果を返します（下の「空列と端点」を参照）。
 
 ### テンプレート引数の順と既定値
 
@@ -162,7 +162,8 @@ $N$ は要素数、$L$ は LIS の長さです。$L \le N$ なので、すべて
 
 - `lis_indices` は、添字が昇順の LIS を 1 つ返します。空列では空です。
 - `lis_values` は、その添字に対応する値を返します。この値の列は、LIS の中で値の辞書順が最小になるものです。
-- `lis_lexicographic_values` は `lis_values` と同じ値の列です。`lis_lexicographic_indices` は、その値の列になる添字のうち、添字の列も辞書順で最小のものを返します。同じ値が複数あるときにどれを選ぶかだけが違います。
+- `lis_lexicographic_values` は `lis_values` と比較関数の下で等価な列です。`lis_lexicographic_indices` は、その値の列になる添字のうち、添字の列も辞書順で最小のものを返します。同じ値が複数あるときにどれを選ぶかだけが違います。
+- 比較関数が、異なるレコードを等価とみなす場合（たとえば pair の first だけで比較する場合）、等価な列でも選ばれる要素そのものは異なることがあります。
 - `lis_earliest_indices` は、値ではなく添字の列を辞書順で最小にします。
 
 値の辞書順は `comp` に従います。値の辞書順と添字の辞書順は別の基準なので、LIS が複数あると結果が異なることがあります。
@@ -180,7 +181,7 @@ $N$ は要素数、$L$ は LIS の長さです。$L \le N$ なので、すべて
 
 `lis_count` は LIS の個数を数えます。
 
-- 添字の集合が異なれば別の部分列として数えます。値が同じでも位置が違えば別です。たとえば `{3, 1, 2, 2, 5}` の狭義 LIS は、添字が $\{1,2,4\}$ と $\{1,3,4\}$ の 2 個です。
+- 添字の集合が異なれば別の部分列として数えます。値が同じでも位置が違えば別です。たとえば `{3, 1, 2, 2, 5}` の狭義 LIS は、添字が (1,2,4) と (1,3,4) の 2 個です。
 - 空列では、空部分列が 1 個あるので $1$ を返します。
 - `Count` は既定で `std::uint64_t` です。`Count(0)`, `Count(1)`, `+=` が使えれば、modint のような型も指定できます。
 - `Count` が組み込みの整数型のとき、最終的な結果が桁あふれする場合に限って `std::overflow_error` を投げます。途中の値が大きくても、最終結果に影響しなければ例外にはなりません。
@@ -222,10 +223,10 @@ x でソートし、同じ x の中で y を並べてから y に対して LIS �
 
 ## 整数型の高速化
 
-要素が 64 bit 以下の組み込み整数型で、比較関数が `std::less<>` か `std::greater<>`（または `std::less<T>`, `std::greater<T>`）のときは、内部で高速な探索に切り替わります。結果は同じです。`#include` の前に `MKREEM_LIS_PORTABLE` を定義すると、この高速化を無効にして標準の二分探索だけを使います。
+要素が 64 bit 以下の組み込み整数型（`bool` は除く）で、比較関数が `std::less<>` か `std::greater<>`（または `std::less<T>`, `std::greater<T>`）のときは、内部で高速な探索に切り替わります。結果は同じです。`#include` の前に `MKREEM_LIS_PORTABLE` を定義すると、この高速化を無効にして標準の二分探索だけを使います。
 
 ## 計算量のまとめ
 
-- 長さだけの `lis_length` は、時間 $O(N \log L)$、追加空間 $O(L+1)$ です。
+- 長さだけの `lis_length` は、時間 $O(N \log (L+1))$、追加空間 $O(L+1)$ です。
 - 他の関数は、結果や途中の配列のために $O(N)$ の空間を使います。
 - 内部では「長さ $k$ の増加部分列の末尾の最小値」を保持し、各要素を二分探索で置き換えます。狭義は `lower_bound`、広義は `upper_bound` に相当します。

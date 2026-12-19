@@ -59,10 +59,13 @@ int main() {
 
     // pop と rollback
     RollbackLIS<int> r;
-    assert(r.push(1) == 1);
-    assert(r.push(2) == 2);
+    [[maybe_unused]] int l1 = r.push(1);
+    assert(l1 == 1);
+    [[maybe_unused]] int l2 = r.push(2);
+    assert(l2 == 2);
     int mark = r.snapshot();  // 2 要素の状態
-    assert(r.push(0) == 1);   // 0 を終点とする長さは 1
+    [[maybe_unused]] int l0 = r.push(0);  // 0 を終点とする長さは 1
+    assert(l0 == 1);
     assert((r.tails() == std::vector<int>{0, 2}));
     r.pop();                  // 直前の push を取り消す
     assert((r.tails() == std::vector<int>{1, 2}));
@@ -83,7 +86,7 @@ int main() {
 | 関数 | 説明 | 計算量 |
 | --- | --- | --- |
 | `RollbackLIS(comp = {})` | 空の状態で作る | $O(1)$ |
-| `int push(const T& x)` | `x` を末尾に追加し、`x` を終点とする増加部分列の最大長を返す。変更前の 1 箇所を記録する | 償却 $O(\log L)$ |
+| `int push(const T& x)` | `x` を末尾に追加し、`x` を終点とする増加部分列の最大長を返す。変更前の 1 箇所を記録する | 償却 $O(\log (L+1))$ |
 | `void pop()` | 直前の `push` を取り消す。空のときは呼べない | $O(1)$ |
 | `int snapshot() const` | 現在の追加済みの要素数を返す。巻き戻しの目印になる | $O(1)$ |
 | `void rollback(int mark)` | 要素数が `mark` になるまで `pop` する。$0 \le \text{mark} \le$ `size()` | $O(\text{size()} - \text{mark})$ |
@@ -94,7 +97,7 @@ int main() {
 | `const std::vector<T>& tails() const` | 長さごとの末尾の最小値 | $O(1)$ |
 | `void reserve(int n)` | 内部配列の容量を $n$ 個分確保する。$n \ge 0$ | $O(n)$ |
 
-$L$ は現在の LIS の長さです。`push` の記録は 1 回あたり $O(1)$ の空間で、全体で $O(N)$ です。
+$L$ は追加後の LIS の長さで、$L=0,1$ でも正しく表せるよう $\log(L+1)$ と書いています。`push` の記録は 1 回あたり $O(1)$ の空間で、全体で $O(N)$ です。
 
 ## 前提と注意点
 
@@ -109,4 +112,4 @@ $L$ は現在の LIS の長さです。`push` の記録は 1 回あたり $O(1)$
 
 ## 計算量
 
-$N$ 回の `push` に $O(N \log N)$、`pop` と `rollback` は取り消した `push` の数に比例します。DFS で各頂点を 1 回ずつ追加して取り消すなら、全体で $O(N \log N)$ です。空間は $O(N)$ です。
+$N$ 回の `push` に $O(N \log (N+1))$、`pop` と `rollback` は取り消した `push` の数に比例します。DFS で各頂点を 1 回ずつ追加して取り消すなら、全体で $O(N \log (N+1))$ です。空間は $O(N)$ です。
