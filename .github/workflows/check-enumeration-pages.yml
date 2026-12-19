@@ -19,10 +19,11 @@ jobs:
           get_page() {
             curl --location --fail --silent --show-error --retry 2 --max-time 20 "$BASE$1?revision=$REVISION"
           }
-          set -x
           test "$(get_page source-revision.txt)" = "$REVISION"
           get_page '' > index.html
-          get_page Algorithm/combinatorial_enumeration.hpp.html > enumeration.html
+          page=Algorithm/combinatorial_enumeration.hpp
+          grep -Fq "href=\"$BASE$page\"" index.html
+          get_page "$page" > enumeration.html
           grep -i -e 'combinatorial_enumeration' -e 'next_combination.hpp' -e 'next_pairing.hpp' -e '<title>' index.html | cut -c1-520
           grep -F 'tests/verify/enumeration/' enumeration.html | cut -c1-380
           grep -Fq 'combinatorial_enumeration.hpp' index.html
@@ -30,33 +31,16 @@ jobs:
           grep -Fq "/blob/$REVISION/Algorithm/combinatorial_enumeration.hpp" enumeration.html
           grep -Fq '使用例' enumeration.html
           for task in abc236_d abc263_c abc318_d abc367_c abc386_e; do
-            page="tests/verify/enumeration/$task.test.cpp.html"
-            grep -Fq "tests/verify/enumeration/$task.test.cpp" enumeration.html
-            get_page "$page" > /dev/null
+            page="tests/verify/enumeration/$task.test.cpp"
+            grep -Fq "href=\"$BASE$page\"" enumeration.html
+            get_page "$page" > task.html
+            grep -Fq "$task.test.cpp" task.html
             echo "Linked and available: $page"
           done
           for name in next_combination next_pairing; do
             grep -Fq "$name" enumeration.html
             if grep -F "$name.hpp" index.html enumeration.html; then exit 1; fi
-            code=$(curl --silent --show-error --max-time 20 --retry 2 -o /dev/null -w '%{http_code}' "${BASE}Algorithm/$name.hpp.html?revision=$REVISION")
-            echo "$name.hpp.html $code"
+            code=$(curl --silent --show-error --max-time 20 --retry 2 -o /dev/null -w '%{http_code}' "${BASE}Algorithm/$name.hpp?revision=$REVISION")
+            echo "$name.hpp $code"
             test "$code" = 404
           done
-
-      - name: Inspect the public page in headless Chrome
-        if: always()
-        run: |
-          if ! fc-list :lang=ja | grep -q .; then
-            apt-get download fonts-noto-cjk
-            dpkg-deb -x fonts-noto-cjk*.deb "$RUNNER_TEMP/noto"
-            mkdir -p "$HOME/.local/share/fonts"
-            cp "$RUNNER_TEMP"/noto/usr/share/fonts/opentype/noto/*.ttc "$HOME/.local/share/fonts/"
-            fc-cache -f
-            fc-match :lang=ja
-          fi
-          google-chrome --headless --disable-gpu --window-size=1160,830 --virtual-time-budget=6000 \
-            --screenshot="$RUNNER_TEMP/enumeration.png" "${BASE}Algorithm/combinatorial_enumeration.hpp.html?revision=$REVISION"
-          test -s "$RUNNER_TEMP/enumeration.png"
-          echo "::group::PNG of the public enumeration page"
-          base64 -w 3000 "$RUNNER_TEMP/enumeration.png" | sed 's/^/PNG /'
-          echo "::endgroup::"
