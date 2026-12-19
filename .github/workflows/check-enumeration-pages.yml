@@ -1,0 +1,55 @@
+name: Check public enumeration pages for PR 45
+
+on:
+  push:
+    branches: [test/enumeration-pages-45]
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      BASE: https://mkr33m.github.io/mkreem_library/
+      REVISION: 99996f8ce1eb4e835ea887086b398d8baff4ee19
+    steps:
+      - name: Check the deployed index, API, examples, Verify links and old URLs
+        run: |
+          get_page() {
+            curl --fail --silent --show-error --retry 2 --max-time 20 "$BASE$1?revision=$REVISION"
+          }
+          test "$(get_page source-revision.txt)" = "$REVISION"
+          get_page '' > index.html
+          get_page Algorithm/combinatorial_enumeration.hpp.html > enumeration.html
+          grep -F 'Algorithm/combinatorial_enumeration.hpp.html' index.html | head -c 350
+          grep -Fq 'Algorithm/combinatorial_enumeration.hpp.html' index.html
+          grep -F '組合せとペアリングの両方を利用できます' enumeration.html
+          grep -Fq "/blob/$REVISION/Algorithm/combinatorial_enumeration.hpp" enumeration.html
+          grep -Fq '使用例' enumeration.html
+          for task in abc236_d abc263_c abc318_d abc367_c abc386_e; do
+            page="tests/verify/enumeration/$task.test.cpp.html"
+            grep -Fq "$page" enumeration.html
+            get_page "$page" > /dev/null
+            echo "Linked and available: $page"
+          done
+          for name in next_combination next_pairing; do
+            grep -Fq "$name" enumeration.html
+            if grep -F "$name.hpp" index.html enumeration.html; then exit 1; fi
+            code=$(curl --silent --show-error --max-time 20 --retry 2 -o /dev/null -w '%{http_code}' "${BASE}Algorithm/$name.hpp.html?revision=$REVISION")
+            echo "$name.hpp.html $code"
+            test "$code" = 404
+          done
+
+      - name: Inspect the public page in headless Chrome
+        if: always()
+        run: |
+          if ! fc-list :lang=ja | grep -q .; then
+            apt-get download fonts-noto-cjk && dpkg-deb -x fonts-noto-cjk*.deb "$HOME/.local"
+          fi
+          google-chrome --headless --disable-gpu --window-size=1160,830 --virtual-time-budget=6000 \
+            --screenshot="$RUNNER_TEMP/enumeration.png" "${BASE}Algorithm/combinatorial_enumeration.hpp.html?revision=$REVISION"
+          test -s "$RUNNER_TEMP/enumeration.png"
+          echo "::group::PNG of the public enumeration page"
+          base64 -w 3000 "$RUNNER_TEMP/enumeration.png" | sed 's/^/PNG /'
+          echo "::endgroup::"
