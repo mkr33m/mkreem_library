@@ -1,0 +1,86 @@
+// g++ -std=c++17 -O2 -DNDEBUG -I. -x c++ benchmarks/lis.cpp.in -o bench
+// 旧 LIS.cpp (99996f8) と比較。データ生成と入出力は時間に含めない。
+#include "Algorithm/LIS.hpp"
+#include <chrono>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <random>
+
+namespace {
+using V = std::vector<int>;
+volatile int sink;
+
+template<bool Strict>
+int baseline(const V& a) {
+    V tails;
+    tails.reserve(a.size());
+    for (int x : a) {
+        auto it = Strict ? std::lower_bound(tails.begin(), tails.end(), x)
+                         : std::upper_bound(tails.begin(), tails.end(), x);
+        if (it == tails.end()) tails.push_back(x);
+        else *it = x;
+    }
+    return int(tails.size());
+}
+
+template<bool Strict = true>
+void measure(const char* name, const V& a) {
+    using Clock = std::chrono::steady_clock;
+    int reference = baseline<Strict>(a);
+    if (lis_length<Strict>(a) != reference) std::abort();
+    std::vector<double> times[2];
+    for (int r = 0; r < 11; ++r) {
+        for (int j = 0; j < 2; ++j) {
+            int id = (r + j) % 2;
+            const auto start = Clock::now();
+            int result = id ? lis_length<Strict>(a) : baseline<Strict>(a);
+            sink = result;
+            const auto end = Clock::now();
+            if (result != reference) std::abort();
+            times[id].push_back(std::chrono::duration<double, std::milli>(end - start).count());
+        }
+    }
+    for (auto& v : times) std::sort(v.begin(), v.end());
+    std::cout << name << ',' << Strict << ',' << reference << ',' << times[0][5]
+              << ',' << times[1][5] << ',' << times[0][5] / times[1][5] << '\n';
+}
+} // namespace
+
+int main() {
+    std::cout << std::fixed << std::setprecision(4)
+              << "case,strict,length,baseline_ms,lis_ms,speedup\n";
+    constexpr int n = 500000;
+    std::mt19937 rng(20261219);
+    V a(n);
+    std::iota(a.begin(), a.end(), 0);
+    std::shuffle(a.begin(), a.end(), rng);
+    measure("permutation", a);
+    std::iota(a.begin(), a.end(), 0);
+    measure("increasing", a);
+    for (int i = 0; i < n; i += 10) std::swap(a[i], a[i+1]);
+    measure("near_sorted", a);
+    std::iota(a.rbegin(), a.rend(), 0);
+    measure("decreasing", a);
+    std::fill(a.begin(), a.end(), 1);
+    measure("equal", a);
+    measure<false>("equal", a);
+    for (int& x : a) x = int(rng() % 16);
+    measure("random16", a);
+    measure<false>("random16", a);
+    for (int i = 0; i < n; ++i) a[i] = std::min(i, n-1-i);
+    measure("mountain", a);
+    for (int period : {16, 1024}) {
+        for (int i = 0; i < n; ++i) a[i] = i % period;
+        measure(period == 16 ? "period16" : "period1024", a);
+    }
+    std::iota(a.begin(), a.end(), 0);
+    std::fill(a.begin()+50000, a.end(), 25000);
+    measure("fixed_middle", a);
+    for (int i = 50000; i < n; ++i) a[i] = 25000 + (i % 2 ? 1 : -1);
+    measure("two_middle", a);
+    for (int i = 50000; i < n; ++i) a[i] = 50000 - i;
+    measure("left_endpoint", a);
+    for (int i = 0; i < n; ++i) a[i] = i / 4;
+    measure("runs4", a);
+}
