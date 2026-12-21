@@ -65,7 +65,8 @@ $V$ を状態数、$L$ を登録文字列の長さの合計、$N$ を本文の�
 | 根からの連続した走査（`count`、`contains`、`find_*`、`move(0, s)`） | 全体で償却 $O((N+1)\log(d+2))$ |
 | `move(v, s)` | 開始深さを加えた $O((\mathrm{depth}(v)+N+1)\log(d+2))$ |
 | `count_each`、`count_distinct` | $O((N+1)\log(d+2)+V+A+M)$ |
-| `find_first`、`find_all`、`for_each_match`、`match_ids` | 上の走査に初回 $O(V+A)$ の準備を加える。`find_all`、`for_each_match` は出力する一致の件数も加える |
+| `find_first`、`find_all`、`for_each_match` | 上の走査に初回 $O(V+A)$ の準備を加える。`find_all`、`for_each_match` は出力する一致の件数も加える |
+| `match_ids(v)` | $O(1+Z_v)$（$Z_v$ はその状態での一致件数）。初回のみ `prepare_matches` の $O(V+A)$ が加わる |
 | 集約、`forbidden_states` | $O(V+A)$ |
 
 領域は $O(V+A+M)$ で、文字種の大きさに依存しません。
