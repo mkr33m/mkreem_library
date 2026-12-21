@@ -36,7 +36,7 @@ int main() {
 }
 ```
 
-結果（ID は `he`=0、`she`=1、`hers`=2）。この環境では実行していません。
+結果（ID は `he`=0、`she`=1、`hers`=2）です。
 
 ```text
 1: [1, 4)
@@ -81,7 +81,9 @@ int main() {
 }
 ```
 
-結果は `5`（`aba`、`abb`、`bab`、`bba`、`bbb`）です。この環境では実行していません。
+結果は `5`（`aba`、`abb`、`bab`、`bba`、`bbb`）です。
+
+空パターンを登録した辞書では、`transition_matrix()` は空行列になります。このとき `row(0)` は呼ばず、答えは $0$ とします。
 
 ## 記号
 
@@ -93,6 +95,8 @@ int main() {
 | $M$ | ID の枠数 `id_count()`。$A$ とは別 |
 | $N$ | 本文の長さ |
 | $K$ | `store_matches=true` で保持する一致リストの全要素数 |
+
+以下の時間は、`Mapper` の呼び出しと `aggregate` のモノイド演算が $O(1)$ という仮定での値です。
 
 ## テンプレート引数と文字の変換
 
@@ -137,7 +141,9 @@ int main() {
 }
 ```
 
-結果は `2 3` です（`7` は表にないので根に戻る）。この環境では実行していません。`alpha.size()` は重複を除いた個数、`alpha(x)` は番号か $-1$ を返します。
+結果は `2 3` です（`7` は表にないので根に戻る）。`alpha.size()` は重複を除いた個数、`alpha(x)` は番号か $-1$ を返します。
+
+元の要素数を $B$、異なる値の個数を $D$ とすると、前処理は $O(B\log(B+2))$ です。文字の変換は 1 回ごとに $O(\log(D+2))$ かかるので、登録や走査の文字数にこの係数が掛かります。
 
 ## 構築
 
@@ -145,7 +151,7 @@ int main() {
 | --- | --- |
 | `AhoCorasick(M = 0, mapper = Mapper())` | $M$ 個の ID 枠と根を作る。$M<0$ は `std::invalid_argument` |
 | `AhoCorasick(patterns, mapper = Mapper())` | `std::vector<S>` の各要素を ID $0,1,\dots$ で登録し `build` まで行う |
-| `add(s, id)` | ID `id` で `s` を登録する。$0\le id$。$M$ 以上なら枠を広げる |
+| `add(s, id)` | ID `id` で `s` を登録する。$0\le id<$ `INT_MAX`。$M$ 以上なら枠を広げる |
 | `add(s)` | 最小の未使用 ID で登録し、その ID を返す |
 | `read()` | 標準入力から空白区切りで $M$ 個を読み、ID $0,1,\dots$ で登録して `build` まで行う |
 | `build()` | 失敗リンクと遷移を完成させる。一度だけ |
@@ -157,7 +163,7 @@ int main() {
 - 同じ ID を複数回登録すると、`getID` は最後の登録の終端を返します。`count_each` などの集計は全登録分を合算します。ID の重複は想定した使い方でなければ避けます。
 - 同じ文字列を異なる ID で登録でき、それぞれ別の一致として数えます。
 - 空文字列は根を終端にします。全状態の `get_cnt` に $1$ が加わり、長さ $N$ の本文では $N+1$ 箇所で一致します。
-- ID や状態数が `int` に収まらないと `std::length_error` です。
+- 状態数 $V$、ID の枠数 $M$、登録数 $A$ はいずれも `INT_MAX` 以下です。超える登録や、`INT_MAX` 以上の明示 ID は `std::length_error` です。
 
 計算量: コンストラクタ $O(M+\mathrm{siz})$。`add` 全体は $O(L+\mathrm{siz}\,V+A+M)$。`build` は $O(\mathrm{siz}\,V)$ で、`store_matches=true` なら一致リストの複製に $O(K)$ が加わります。保持する領域は $O(M+A+\mathrm{siz}\,V+K)$ です。
 
@@ -194,18 +200,18 @@ int main() {
 | `has_match(v)` | `get_cnt(v) != 0`。接尾辞のどれかが登録文字列 | $O(1)$ |
 | `get_idxes(v)` | 一致の ID 一覧への参照。`store_matches=false` なら常に空 | $O(1)$ |
 | `output_link(v)` | 失敗リンクをたどって最初に見つかる、直接登録のある状態。なければ $-1$。$v$ 自身は含まない | 初回 $O(V+A)$、以後 $O(1)$ |
-| `match_ids(v)` | $v$ の一致の ID を、$v$ 自身の登録順、次に短い方へ並べたリスト | $O(1+\text{件数})$ |
+| `match_ids(v)` | $v$ の一致の ID を、$v$ 自身の登録順、次に短い方へ並べたリスト | 初回 $O(V+A)$ + $O(1+\text{件数})$ |
 | `prepare_matches()` | 上記の列挙用の表を作る。呼ばなくても自動で作られる | 初回 $O(V+A)$ |
 
-`is_accept` と `has_match` は異なります。`"he"` だけを登録したとき、`"she"` に対応する状態は `has_match` が真で `is_accept` は偽です。
+`is_accept` と `has_match` は異なります。`"he"` と `"sher"` を登録したとき、`move(0, "she")` で着く状態（`"she"`）は `"sher"` の真の接頭辞で終端ではないので `is_accept` は偽です。接尾辞 `"he"` が一致するので `has_match` は真です。
 
 `store_matches=false`（既定）でも `match_ids`、`output_link`、検索系の列挙はすべて使えます。`get_idxes` は従来との互換のためで、`store_matches=true` では ID の一覧を状態ごとに複製して持つので、全要素数 $K$ の時間と領域がかかります。同じ文字列を大量に登録すると $K$ が非常に大きくなるので、通常は既定の `false` と `match_ids` を使います。
 
-`get_idxes` と `match_ids` の並びは同じです（その状態自身の登録順、次に失敗リンク先の順）。
+`store_matches=true` のとき、`get_idxes` と `match_ids` の並びは同じです（その状態自身の登録順、次に失敗リンク先の順）。
 
 ## 検索
 
-`S` は本文（文字列、整数列）です。状態を持たない検索は $O(N)$ 時間で、`find_*` と `for_each_match` は一致の件数に比例する時間が加わります。
+`S` は本文（文字列、整数列）です。`find_all` と `for_each_match` には一致の件数に比例する時間が加わります。
 
 | 操作 | 戻り値 | 時間 |
 | --- | --- | --- |
@@ -249,19 +255,19 @@ std::vector<std::vector<T>> transition_matrix(bool avoid = true) const;
 - `safe_transitions()`: 禁止状態（`has_match` が真）を除いた状態を、元の番号の昇順に $0,1,\dots$ と振り直します。`states[k]` は圧縮番号 $k$ の元の状態、`index[v]` は元の状態 $v$ の圧縮番号（禁止なら $-1$）、`next[k][c]` は文字番号 $c$ で進んだ先の圧縮番号（禁止状態なら $-1$）です。空パターンがあると根も禁止で、`states` は空です。
 - `transition_matrix<T>(avoid)`: 行が遷移元、列が遷移先の正方行列で、`a[v][u]` は $v$ から $u$ へ進める文字の個数です。`avoid=true`（既定）は `safe_transitions` の圧縮番号を使い、禁止状態へ向かう遷移を除きます。`avoid=false` は全 $V$ 状態を元の番号のまま使い、すべての遷移を数えます。根は行 $0$ です（空パターンで根が禁止のときは空行列）。`T` は `T(0)`、`T(1)`、`+=` を持つ型です。
 
-`Mat<T> a(ac.transition_matrix<T>())` で [Matrix](https://mkr33m.github.io/mkreem_library/Math/Matrix.hpp.html) に直接渡せます。長さ $n$ の列の数は `a.pow(n).row(0)` の和です。行列は $O(V^2)$ の領域を使うので $V$ が数百以下の場合向けです。時間は $O(\mathrm{siz}\,V+V^2)$ です。
+`Mat<T> a(ac.transition_matrix<T>())` で [Matrix](https://mkr33m.github.io/mkreem_library/Math/Matrix.hpp.html) に直接渡せます。長さ $n$ の列の数は `a.pow(n).row(0)` の和です。ただし `avoid=true` で空パターンがあると行列は空なので、`row(0)` を呼ばず答えを $0$ とします。行列は $O(V^2)$ の領域を使うので $V$ が数百以下の場合向けです。時間は $O(\mathrm{siz}\,V+V^2)$ です。
 
 ## 注意点
 
 - `add` は `build` 前、検索・集約は `build` 後です。`assert` で確認しています。
 - 添字や状態番号の範囲外は検査しません。`getID` や `get_cnt` は範囲内の値を渡します。
-- 状態番号・件数・ID は `int` に収めます。
-- 本文の長さが `INT_MAX` に達する列挙は `std::length_error` です。
+- 状態番号・件数・ID は `int` に収めます（上限は「構築」の項）。
+- 列挙（`find_first`、`find_all`、`for_each_match`）は、本文の長さが `INT_MAX` ちょうどまで扱えます。`INT_MAX` 文字を読んだ後に、さらに次の 1 文字を処理しようとすると `std::length_error` です。
 
 ## アルゴリズム
 
-登録文字列から Trie を作り、BFS で失敗リンク（文字列の最長の真の接尾辞で Trie にある状態）を求めます。無い遷移は失敗リンク先の遷移で補い、完成した遷移表を持ちます。$\mathrm{get\_cnt}(v)$ は $v$ 自身の登録数と $\mathrm{get\_cnt}(\mathrm{fail}(v))$ の和です。失敗リンクを辺とした木が失敗木で、状態 $v$ の部分木は $v$ を接尾辞に持つ状態の集合です。
+登録文字列から Trie を作り、BFS で失敗リンク（文字列の最長の真の接尾辞で Trie にある状態）を求めます。無い遷移は失敗リンク先の遷移で補い、完成した遷移表を持ちます。根以外の $v$ では、$\mathrm{get\_cnt}(v)$ は $v$ 自身の登録数と $\mathrm{get\_cnt}(\mathrm{fail}(v))$ の和です。根の $\mathrm{get\_cnt}(0)$ は空パターンの登録数です。失敗リンクを辺とした木が失敗木で、状態 $v$ の部分木は $v$ を接尾辞に持つ状態の集合です。
 
 ## Verify
 
-ABC305 G（行列と併用）、ABC362 G・ABC268 G・ABC091 B（他の三つの版）で検証しています。
+ABC305 G（行列と併用）、ABC362 G・ABC268 G・ABC091 B（他の三つの版）の公開サンプルで検証しています。提出が AC になることを確認したものではありません。

@@ -26,7 +26,7 @@ int main() {
 }
 ```
 
-結果（この環境では実行していません）。
+結果です。
 
 ```text
 1 2 1
@@ -54,15 +54,18 @@ struct SparseAhoCorasick;
 
 ## 計算量
 
-$V$ を状態数、$L$ を登録文字列の長さの合計、$N$ を本文の長さ、$d$ を 1 状態から出る辺の最大数とします。$A$ は登録回数、$M$ は ID の枠数です。
+$V$ を状態数、$L$ を登録文字列の長さの合計、$N$ を本文の長さ、$d$ を 1 状態から出る辺の最大数（根だけなら $0$）とします。$A$ は登録回数、$M$ は ID の枠数です。`Mapper`、`Key` の比較、`aggregate` の演算は $O(1)$ とします。`std::map` の探索は $O(\log(d+2))$ です。
 
 | 操作 | 時間 |
 | --- | --- |
-| `add` 全体 | $O(L\log d+A+M)$ |
-| `build` | $O(L\log d)$ 程度 |
-| `step`、`to` の 1 回 | 最悪 $O(\mathrm{depth}(v)\log d)$ |
-| 連続した走査（`count`、`contains`、`find_*`、`move`） | 全体で償却 $O(N\log d)$ |
-| `count_each`、`count_distinct` | $O(N\log d+V+A+M)$ |
+| `add` 全体 | $O(L\log(d+2)+A+M)$ |
+| `build` | $O(V+L\log(d+2))$ |
+| `parent`、`depth` | 初回 $O(V)$、以後 $O(1)$ |
+| `step`、`to` の 1 回 | 最悪 $O((\mathrm{depth}(v)+1)\log(d+2))$ |
+| 根からの連続した走査（`count`、`contains`、`find_*`、`move(0, s)`） | 全体で償却 $O((N+1)\log(d+2))$ |
+| `move(v, s)` | 開始深さを加えた $O((\mathrm{depth}(v)+N+1)\log(d+2))$ |
+| `count_each`、`count_distinct` | $O((N+1)\log(d+2)+V+A+M)$ |
+| `find_first`、`find_all`、`for_each_match`、`match_ids` | 上の走査に初回 $O(V+A)$ の準備を加える。`find_all`、`for_each_match` は出力する一致の件数も加える |
 | 集約、`forbidden_states` | $O(V+A)$ |
 
 領域は $O(V+A+M)$ で、文字種の大きさに依存しません。
@@ -71,4 +74,4 @@ $V$ を状態数、$L$ を登録文字列の長さの合計、$N$ を本文の�
 
 ## Verify
 
-ABC362 G で、`read` と `count_each` を使って検証しています。
+ABC362 G の公開サンプルで、`read` と `count_each` を使って検証しています。提出が AC になることを確認したものではありません。
