@@ -91,6 +91,15 @@ jobs:
             tests/zeta_mobius.cpp -o "$RUNNER_TEMP/zeta-portable"
           "$RUNNER_TEMP/zeta-portable"
 
+      - name: Check Aho-Corasick matches, automaton DP and dictionary updates
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/aho_corasick.cpp -o "$RUNNER_TEMP/aho-corasick"
+          "$RUNNER_TEMP/aho-corasick"
+          g++ -std=c++20 -O2 -DNDEBUG -funsigned-char -DMKREEM_AHO_PORTABLE -Wall -Wextra -Werror \
+            tests/aho_corasick.cpp -o "$RUNNER_TEMP/aho-corasick-release"
+          "$RUNNER_TEMP/aho-corasick-release"
+
       - name: Check rolling hashes against naive sequences and grids
         run: |
           sources=(tests/rolling_hash.cpp tests/rolling_hash_other_tu.cpp tests/rolling_hash_2d.cpp)
@@ -245,6 +254,12 @@ jobs:
           done
           for header in zeta_mobius bitwise_convolution subset_convolution set_power_series divisor_transform osa_k; do
             grep -Fq 'tests/verify/zeta/' "_site/Math/$header.hpp.html"
+          done
+
+      - name: Check Aho-Corasick Verify links
+        run: |
+          for page in AhoCorasick:abc305_g SparseAhoCorasick:abc362_g DynamicAhoCorasick:abc091_b WeightedAhoCorasick:abc268_g; do
+            grep -Fq "tests/verify/aho_corasick/${page#*:}.test.cpp" "_site/String/${page%:*}.hpp.html"
           done
 
       - name: Check combinatorial enumeration Verify links
@@ -543,3 +558,20 @@ jobs:
             grep -Fq "tests/verify/segtree/$test.test.cpp" "$html"
           done
           echo "$url"
+
+      - name: Check public Aho-Corasick examples and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for page in AhoCorasick:abc305_g SparseAhoCorasick:abc362_g DynamicAhoCorasick:abc091_b WeightedAhoCorasick:abc268_g; do
+            header="String/${page%:*}.hpp"
+            url="${SITE_URL%/}/$header.html"
+            html="$RUNNER_TEMP/aho-corasick-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/$header" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq "tests/verify/aho_corasick/${page#*:}.test.cpp" "$html"
+            echo "$url"
+            grep -m 1 '<h1' "$html"
+          done
