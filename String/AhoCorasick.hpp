@@ -1,164 +1,495 @@
 #ifndef AhoCorasick_HPP
 #define AhoCorasick_HPP
 
+#include <algorithm>
 #include <array>
 #include <cassert>
+#include <climits>
+#include <cstdint>
 #include <iostream>
-#include <queue>
+#include <optional>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
-template <int siz, int base, bool store_matches = false> // 文字列の種類数
-struct AhoCorasick {
-private:
-    struct Node {
-        /**
-         * @param accept なんらかの文字列の終端となっているか
-         * @param cnt このノードで終わる（追加された）文字列集合の要素数
-         * @param idxes このノードで終わる（追加された）文字列集合の要素の添え字
-         */
-        std::array<int, siz> nxt;
-        std::array<bool, siz> is_child;
-        int par;
-        bool accept;
-        int failure_link;
-        int cnt;
-        std::vector<int> idxes;
-        Node() : par(-1), accept(false), failure_link(0), cnt(0), idxes() {
-            for (int i = 0; i < siz; i++) {
-                nxt[i] = -1;
-                is_child[i] = false;
-            }
-        }
-    };
-    std::vector<Node> nodes;
-    int M;
-    std::vector<int> ID;
-    bool built;
+// 固定長の遷移表に値を詰めるための座標圧縮。未知の値は -1。
+template<class T>
+class AhoCorasickAlphabet {
+    std::vector<T> keys;
 public:
-    /**
-     * @param M 文字列集合数
-     */
-    AhoCorasick(int M) : M(M), ID(M, -1), built(false) {
-        nodes.emplace_back(Node());
+    explicit AhoCorasickAlphabet(std::vector<T> values) : keys(std::move(values)) {
+        std::sort(keys.begin(), keys.end());
+        keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+        if (keys.size() > INT_MAX) throw std::length_error("AhoCorasick alphabet");
     }
-    /**
-     * @brief idx 番目の文字列 S を追加する
-     */
-    void add(const std::string& S, int idx) {
-        assert(!built);
-        assert(0 <= idx && idx < M);
-        int pos = 0;
-        for (char ch : S) {
-            assert(0 <= ch - base && ch - base < siz);
-            if (nodes[pos].nxt[ch - base] == -1) {
-                nodes[pos].nxt[ch - base] = (int)nodes.size();
-                nodes[pos].is_child[ch - base] = true;
-                nodes.emplace_back(Node());
-                nodes.back().par = pos;
+    int size() const { return int(keys.size()); }
+    int operator()(const T& value) const {
+        auto it = std::lower_bound(keys.begin(), keys.end(), value);
+        return it == keys.end() || *it != value ? -1 : int(it - keys.begin());
+    }
+};
+
+namespace aho_corasick_detail {
+
+template<class S>
+decltype(auto) sequence(const S& s) {
+    if constexpr (std::is_convertible_v<const S&, std::string_view>) return std::string_view(s);
+    else return (s);
+}
+
+template<int Sigma, int Base>
+struct Offset {
+    template<class T>
+    int operator()(T x) const {
+        // char の符号に依存せず 0..255 を扱う。負の base 指定時は従来の符号を使う。
+        if constexpr (std::is_same_v<T, char> && Base >= 0)
+            return (*this)(static_cast<unsigned char>(x));
+        else {
+            static_assert(std::is_integral_v<T> && sizeof(T) <= sizeof(std::uint64_t));
+            if constexpr (std::is_unsigned_v<T> && Base < 0)
+                if (x > INT_MAX) return -1;
+            const auto i = std::uint64_t(x) - std::uint64_t(Base);
+            return i < Sigma ? int(i) : -1;
+        }
+    }
+};
+
+template<int Sigma>
+struct Dense {
+    static_assert(Sigma > 0);
+    using Symbol = int;
+    struct Row {
+        std::array<int, Sigma> next;
+        int count = 0;
+        Row() { next.fill(-1); }
+    };
+    std::vector<Row> rows{1};
+
+    static bool valid(int c) { return 0 <= c && c < Sigma; }
+    int edge(int v, int c) const { return rows[v].next[c]; }
+    int insert(int v, int c) {
+        int u = edge(v, c);
+        if (u >= 0) return u;
+        if (rows.size() == INT_MAX) throw std::length_error("AhoCorasick states");
+        u = int(rows.size());
+        rows.emplace_back();
+        rows[v].next[c] = u;
+        return u;
+    }
+    int go(int v, int c, const std::vector<int>&) const {
+        return valid(c) ? edge(v, c) : 0;
+    }
+
+    // 行を初めて処理する時点では、非負の遷移先はすべて Trie の子。
+    void complete(int v, std::vector<int>& fail, std::vector<int>& order) {
+        auto& row = rows[v].next;
+        const auto& fallback = rows[fail[v]].next;
+        for (int i = 0; i < Sigma; ++i) {
+            const int u = row[i];
+            if (u == -1) {
+                row[i] = v ? fallback[i] : 0;
+            } else {
+                fail[u] = v ? fallback[i] : 0;
+                order.push_back(u);
             }
-            pos = nodes[pos].nxt[ch - base];
         }
-        nodes[pos].accept = true;
-        nodes[pos].cnt++;
-        if (store_matches) {
-            nodes[pos].idxes.push_back(idx);
+    }
+    template<class F>
+    void neighbors(int v, F f) const {
+        for (int u : rows[v].next) f(u);
+    }
+};
+
+template<class Edges, bool Store, class Mapper>
+class Automaton {
+    using Symbol = typename Edges::Symbol;
+    struct Registration { int state, id, length; };
+    Edges edges;
+    Mapper encode;
+    std::vector<int> ids, fail, order;
+    std::vector<Registration> entries;
+    int unused = 0;
+    bool built = false;
+    // 従来の get_idxes 用。Store=false では頂点ごとの vector を作らない。
+    std::vector<std::vector<int>> lists;
+    // 列挙・Trie 情報・Euler Tour は、それぞれ必要になったときだけ構築する。
+    mutable std::vector<int> output, first, next_entry, parents, depths, in, out;
+
+    int& count_ref(int v) { return edges.rows[v].count; }
+
+    template<class S>
+    void insert(const S& s, int id) {
+        assert(!built && id >= 0);
+        if (id == INT_MAX || entries.size() == INT_MAX)
+            throw std::length_error("AhoCorasick patterns");
+        int v = 0, len = 0;
+        for (auto x : sequence(s)) {
+            const Symbol c = encode(x);
+            if (!Edges::valid(c)) throw std::out_of_range("AhoCorasick symbol");
+            v = edges.insert(v, c);
+            ++len;
         }
-        ID[idx] = pos;
+        if (id >= id_count()) ids.resize(id + 1, -1);
+        ids[id] = v;
+        entries.push_back({v, id, len});
+        ++count_ref(v);
+        if constexpr (Store) {
+            lists.resize(size());
+            lists[v].push_back(id);
+        }
+    }
+
+    void prepare_trie() const {
+        assert(built);
+        if (!depths.empty()) return;
+        parents.resize(size(), -1);
+        depths.resize(size(), -1);
+        depths[0] = 0;
+        // 補完済みの遷移先は現在の深さ以下。BFS で初めて見る先だけが子になる。
+        for (int v : order) edges.neighbors(v, [&](int u) {
+            if (depths[u] == -1) {
+                depths[u] = depths[v] + 1;
+                parents[u] = v;
+            }
+        });
+    }
+
+    void prepare_euler() const {
+        assert(built);
+        if (!in.empty()) return;
+        in.resize(size());
+        out.assign(size(), 1);
+        for (int i = size() - 1; i > 0; --i) out[fail[order[i]]] += out[order[i]];
+        // out は未処理なら部分木サイズ、処理後は次の子の区間の始端。
+        out[0] = 1;
+        for (int v : order) if (v) {
+            int& cursor = out[fail[v]];
+            in[v] = cursor;
+            cursor += out[v];
+            out[v] = in[v] + 1;
+        }
+    }
+
+    template<class F>
+    void visit(int v, F f) const {
+        for (int u = v; u != -1; u = output[u])
+            for (int j = first[u]; j != -1; j = next_entry[j]) f(entries[j]);
+    }
+
+    template<class S, class F>
+    void scan(const S& s, F f) const {
+        assert(built);
+        int v = 0, r = 0;
+        if (!f(v, r)) return;
+        for (auto x : sequence(s)) {
+            if (r == INT_MAX) throw std::length_error("AhoCorasick text");
+            v = step(v, x);
+            if (!f(v, ++r)) return;
+        }
+    }
+
+public:
+    struct Match { int l, r, id; };
+
+    Automaton(int m = 0, Mapper mapper = Mapper()) : encode(std::move(mapper)) {
+        if (m < 0) throw std::invalid_argument("AhoCorasick ID count");
+        ids.assign(m, -1);
+        entries.reserve(m);
+        if constexpr (Store) lists.resize(1);
+    }
+    template<class S>
+    explicit Automaton(const std::vector<S>& patterns, Mapper mapper = Mapper())
+        : Automaton(0, std::move(mapper)) {
+        ids.reserve(patterns.size());
+        entries.reserve(patterns.size());
+        for (const auto& s : patterns) add(s);
+        build();
+    }
+    void reserve_nodes(int n) {
+        assert(n >= 0);
+        edges.rows.reserve(n);
+        if constexpr (Store) lists.reserve(n);
+    }
+    int size() const { return int(edges.rows.size()); }
+    int id_count() const { return int(ids.size()); }
+    int getID(int idx) const { return ids[idx]; }
+
+    void add(const std::string& s, int idx) { insert(s, idx); }
+    template<class S>
+    void add(const S& s, int idx) { insert(s, idx); }
+    template<class S>
+    int add(const S& s) {
+        while (unused < id_count() && ids[unused] >= 0) ++unused;
+        insert(s, unused);
+        return unused++;
     }
     void read() {
         assert(!built);
-        for (int i = 0; i < M; i++) {
-            std::string S; std::cin >> S;
-            add(S, i);
+        std::string s;
+        for (int i = 0; i < id_count(); ++i) {
+            std::cin >> s;
+            add(s, i);
         }
         build();
     }
     void build() {
         assert(!built);
+        fail.resize(size());
+        order.reserve(size());
+        order.push_back(0);
+        for (int i = 0; i < size(); ++i) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(MKREEM_AHO_PORTABLE)
+            // 大きな Trie の BFS は挿入順から離れるので、キュー内の少し先を読む。
+            if constexpr (sizeof(typename Edges::Row) <= 128) {
+                if (i + 24U < order.size()) {
+                    const int u = order[i + 24U];
+                    __builtin_prefetch(&edges.rows[u], 1, 1);
+                    __builtin_prefetch(&fail[u], 0, 1);
+                }
+            }
+#endif
+            const int v = order[i], f = fail[v];
+            if (v) {
+                count_ref(v) += get_cnt(f);
+                if constexpr (Store) {
+                    if (!lists[f].empty())
+                        lists[v].insert(lists[v].end(), lists[f].begin(), lists[f].end());
+                }
+            }
+            edges.complete(v, fail, order);
+        }
         built = true;
-        std::queue<int> q;
-        for (int i = 0; i < siz; i++) {
-            int c = nodes[0].nxt[i];
-            if (c != -1) { // 根の子は全て failure_link=0
-                q.emplace(c);
-            } else {
-                nodes[0].nxt[i] = 0;
-            }
-        }
-        // 各状態の failure_link を、BFS 順で埋めていく
-        while (!q.empty()) {
-            /**
-             * 親の failure_link を見る（ノードを X、それに対応する文字列を S とする）
-             * -> もしそこから文字 i が生えているなら、文字列 S+i に対応するノードが c の failure_link になる
-             * -> そうでないなら、X の failure_link を見る
-             */
-            int v = q.front(); q.pop();
-            int f = nodes[v].failure_link;
-            nodes[v].cnt += nodes[f].cnt;
-            if (store_matches) {
-                for (int i : nodes[f].idxes) {
-                    nodes[v].idxes.push_back(i);
-                }
-            }
-            for (int i = 0; i < siz; i++) {
-                int c = nodes[v].nxt[i];
-                bool child = nodes[v].is_child[i];
-                if (c != -1 && child) { // 遷移先がある（ただし、子が存在するという意味で）
-                    // 親 v の failure_link から i に対応する文字進んだ状態が、子 c の failure_link
-                    nodes[c].failure_link = nodes[f].nxt[i];
-                    q.emplace(c);
-                } else { // 遷移先がない（子が存在しない）
-                    // 親 v から、i に対応する文字の遷移で遷移先がないなら、
-                    // 次行くべきなのは、親 v の failure_link から i に対応する文字進んだ状態
-                    nodes[v].nxt[i] = nodes[f].nxt[i];
-                }
-            }
-        }
     }
-    /**
-     * @brief idx 番目の文字列に対応する頂点番号を返す
-     */
-    int getID(int idx) const {
-        return ID[idx];
+
+    // to は変換済みの文字番号を受け取る。構築前は Trie の辺（存在しなければ -1）。
+    int to(int pos, Symbol i) const {
+        assert(Edges::valid(i));
+        return built ? edges.go(pos, i, fail) : edges.edge(pos, i);
     }
-    /**
-     * @brief Trie 木上の状態数を返す
-     */
-    int size() const {
-        return (int)nodes.size();
+    template<class T>
+    int step(int v, T x) const {
+        assert(built);
+        return edges.go(v, encode(x), fail);
     }
-    /**
-     * @brief ノード pos から i で遷移したときの遷移先を返す
-     */
-    int to(int pos, int i) const {
-        return nodes[pos].nxt[i];
+    template<class S>
+    int move(int v, const S& s) const {
+        for (auto x : sequence(s)) v = step(v, x);
+        return v;
     }
-    /**
-     * @brief ノード pos を始点とした failure_link 鎖上の accept ノードに対応する文字列（の添え字）を返す
-     */
+    int failure_link(int v) const { return built ? fail[v] : 0; }
+    int get_cnt(int v) const { return edges.rows[v].count; }
+    int terminal_count(int v) const {
+        return get_cnt(v) - (built && v ? get_cnt(fail[v]) : 0);
+    }
+    bool is_accept(int v) const { return terminal_count(v) != 0; }
+    bool has_match(int v) const { return get_cnt(v) != 0; }
     const std::vector<int>& get_idxes(int pos) const {
-        return nodes[pos].idxes;
+        if constexpr (Store) return lists[pos];
+        static const std::vector<int> empty;
+        return empty;
     }
-    /**
-     * @brief ノード pos を始点とした failure_link 鎖上の accept ノード数を返す
-     */
-    int get_cnt(int pos) const {
-        return nodes[pos].cnt;
+
+    const std::vector<int>& bfs_order() const { assert(built); return order; }
+    std::vector<int> reverse_bfs_order() const {
+        assert(built);
+        return {order.rbegin(), order.rend()};
     }
-    /**
-     * @brief ノード pos が accept かどうかを返す
-     */
-    bool is_accept(int pos) const {
-        return nodes[pos].accept;
+    int parent(int v) const { prepare_trie(); return parents[v]; }
+    int depth(int v) const { prepare_trie(); return depths[v]; }
+    std::vector<std::vector<int>> failure_tree() const {
+        assert(built);
+        std::vector<std::vector<int>> tree(size());
+        for (int v : order) if (v) tree[fail[v]].push_back(v);
+        return tree;
     }
-    /**
-     * @brief ノード pos の failure_link を返す
-     */
-    int failure_link(int pos) const {
-        return nodes[pos].failure_link;
+    std::pair<int, int> subtree_range(int v) const {
+        prepare_euler();
+        return {in[v], out[v]};
+    }
+
+    // 終端に直接登録された ID のみを登録順に結ぶ。根の先は -1。
+    void prepare_matches() const {
+        assert(built);
+        if (!output.empty()) return;
+        first.assign(size(), -1);
+        next_entry.resize(entries.size());
+        for (int j = int(entries.size()) - 1; j >= 0; --j) {
+            const int v = entries[j].state;
+            next_entry[j] = first[v];
+            first[v] = j;
+        }
+        output.assign(size(), -1);
+        for (int v : order) if (v) {
+            const int f = fail[v];
+            output[v] = first[f] >= 0 ? f : output[f];
+        }
+    }
+    int output_link(int v) const { prepare_matches(); return output[v]; }
+    std::vector<int> match_ids(int v) const {
+        prepare_matches();
+        std::vector<int> result;
+        result.reserve(get_cnt(v));
+        visit(v, [&](const Registration& a) { result.push_back(a.id); });
+        return result;
+    }
+
+    template<class S>
+    bool contains(const S& s) const {
+        assert(built);
+        int v = 0;
+        if (has_match(v)) return true;
+        for (auto x : sequence(s)) {
+            v = step(v, x);
+            if (has_match(v)) return true;
+        }
+        return false;
+    }
+    template<class S>
+    long long count(const S& s) const {
+        assert(built);
+        int v = 0;
+        long long sum = get_cnt(0);
+        for (auto x : sequence(s)) {
+            v = step(v, x);
+            sum += get_cnt(v);
+        }
+        return sum;
+    }
+    template<class S>
+    std::vector<long long> count_each(const S& s) const {
+        assert(built);
+        std::vector<long long> hits(size()), result(id_count());
+        int v = 0;
+        hits[0] = 1;
+        for (auto x : sequence(s)) {
+            v = step(v, x);
+            ++hits[v];
+        }
+        for (int i = size() - 1; i > 0; --i) hits[fail[order[i]]] += hits[order[i]];
+        for (auto a : entries) result[a.id] += hits[a.state];
+        return result;
+    }
+    template<class S>
+    int count_distinct(const S& s) const {
+        int n = 0;
+        for (auto x : count_each(s)) n += x != 0;
+        return n;
+    }
+
+    // 終点昇順、同じ終点では長い順、同じ文字列は登録順。
+    template<class S, class F>
+    void for_each_match(const S& s, F&& f) const {
+        prepare_matches();
+        scan(s, [&](int v, int r) {
+            if (has_match(v)) visit(v, [&](const Registration& a) {
+                f(Match{r - a.length, r, a.id});
+            });
+            return true;
+        });
+    }
+    template<class S>
+    std::vector<Match> find_all(const S& s) const {
+        std::vector<Match> result;
+        for_each_match(s, [&](Match m) { result.push_back(m); });
+        return result;
+    }
+    template<class S>
+    std::optional<Match> find_first(const S& s) const {
+        prepare_matches();
+        std::optional<Match> result;
+        scan(s, [&](int v, int r) {
+            if (!has_match(v)) return true;
+            const auto& a = entries[first[first[v] != -1 ? v : output[v]]];
+            result = Match{r - a.length, r, a.id};
+            return false;
+        });
+        return result;
+    }
+
+private:
+    template<class T, class Value, class Op>
+    std::vector<T> fold(Value value, Op op, T e) const {
+        assert(built);
+        std::vector<T> result(size(), e);
+        for (auto a : entries) result[a.state] = op(result[a.state], value(a));
+        for (int v : order) if (v) result[v] = op(result[v], result[fail[v]]);
+        return result;
+    }
+public:
+    // 非可換でも可。各頂点の登録順、次に failure link 側の順に畳み込む。
+    template<class T, class Op>
+    std::vector<T> aggregate(const std::vector<T>& weights, Op op, T e) const {
+        assert(weights.size() == ids.size());
+        return fold([&](Registration a) -> decltype(auto) { return weights[a.id]; }, op, e);
+    }
+    std::vector<bool> forbidden_states() const {
+        assert(built);
+        std::vector<bool> bad(size());
+        for (int v = 0; v < size(); ++v) bad[v] = has_match(v);
+        return bad;
+    }
+    std::vector<int> longest_match() const {
+        return fold([](Registration a) { return a.length; },
+                    [](int x, int y) { return std::max(x, y); }, -1);
+    }
+    std::vector<int> shortest_match() const {
+        auto d = fold([](Registration a) { return a.length; },
+                      [](int x, int y) { return std::min(x, y); }, INT_MAX);
+        for (int& x : d) if (x == INT_MAX) x = -1;
+        return d;
+    }
+    std::vector<std::uint64_t> match_masks() const {
+        if (id_count() > 64) throw std::length_error("AhoCorasick match mask");
+        return fold([](Registration a) { return std::uint64_t(1) << a.id; },
+                    [](std::uint64_t x, std::uint64_t y) { return x | y; }, std::uint64_t(0));
     }
 };
+} // namespace aho_corasick_detail
 
+template<int siz, int base, bool store_matches = false,
+         class Mapper = aho_corasick_detail::Offset<siz, base>>
+struct AhoCorasick : aho_corasick_detail::Automaton<aho_corasick_detail::Dense<siz>, store_matches, Mapper> {
+    using Base = aho_corasick_detail::Automaton<aho_corasick_detail::Dense<siz>, store_matches, Mapper>;
+    using Base::Base;
+
+    struct SafeTransitions {
+        std::vector<int> states, index;
+        std::vector<std::array<int, siz>> next;
+    };
+
+    // 禁止状態を除いて 0 から振り直す。禁止状態への遷移は -1。
+    SafeTransitions safe_transitions() const {
+        SafeTransitions t;
+        const auto bad = this->forbidden_states();
+        t.index.assign(this->size(), -1);
+        for (int v = 0; v < this->size(); ++v) if (!bad[v]) {
+            t.index[v] = int(t.states.size());
+            t.states.push_back(v);
+        }
+        t.next.resize(t.states.size());
+        for (int v : t.states)
+            for (int i = 0; i < siz; ++i)
+                t.next[t.index[v]][i] = t.index[this->to(v, i)];
+        return t;
+    }
+
+    // 行が遷移元、列が遷移先。Matrix のコンストラクタに直接渡せる。
+    template<class T = long long>
+    std::vector<std::vector<T>> transition_matrix(bool avoid = true) const {
+        const auto t = avoid ? safe_transitions() : SafeTransitions{};
+        int n = avoid ? int(t.states.size()) : this->size();
+        std::vector<std::vector<T>> a(n, std::vector<T>(n, T(0)));
+        for (int v = 0; v < n; ++v) {
+            for (int i = 0; i < siz; ++i) {
+                int u = avoid ? t.next[v][i] : this->to(v, i);
+                if (u >= 0) a[v][u] += T(1);
+            }
+        }
+        return a;
+    }
+};
 
 #endif // AhoCorasick_HPP

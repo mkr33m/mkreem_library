@@ -1,0 +1,97 @@
+// git show d5bd1347:String/AhoCorasick.hpp > baseline.hpp
+// g++ -I. -x c++ -std=c++17 -O3 -DNDEBUG -funsigned-char benchmarks/aho_corasick.cpp.in -o ac
+// 同じコマンドに -DAC_BASELINE を加えて旧版を作る。各実行は独立プロセス。
+// ./ac 26 1000000 5000000 1   (文字種数、目標頂点数、本文長、事前確保の有無)
+#ifdef AC_BASELINE
+#include "baseline.hpp"
+#else
+#include "String/AhoCorasick.hpp"
+#endif
+#include <chrono>
+#include <cstdlib>
+#include <random>
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <sys/resource.h>
+#endif
+
+long long peak_kib() {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS c{};
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &c, sizeof(c))) return -1;
+    return c.PeakWorkingSetSize / 1024;
+#else
+    rusage ru{};
+    if (getrusage(RUSAGE_SELF, &ru)) return -1;
+#ifdef __APPLE__
+    return ru.ru_maxrss / 1024;
+#else
+    return ru.ru_maxrss;
+#endif
+#endif
+}
+
+using Clock = std::chrono::steady_clock;
+double ms(Clock::time_point a, Clock::time_point b) {
+    return std::chrono::duration<double, std::milli>(b - a).count();
+}
+
+template<int Sigma>
+int run(int target, int n, bool preallocate) {
+    std::mt19937 rng(20261221);
+    auto generate = [&](int len) {
+        std::string s(len, 0);
+        for (char& c : s) c = char(rng() % Sigma);
+        return s;
+    };
+    const auto text = generate(n);
+    // 各長さ 40 のランダム列に短いパターンも混ぜる。生成時間を除外。
+    std::vector<std::string> patterns;
+    for (int i = 0; i < target / 12 + 100; ++i)
+        patterns.push_back(generate(i % 8 ? 40 : 3));
+    auto start = Clock::now();
+    AhoCorasick<Sigma, 0> ac(int(patterns.size()));
+#ifndef AC_BASELINE
+    if (preallocate) ac.reserve_nodes(target + 40);
+#else
+    (void)preallocate;
+#endif
+    int m = 0;
+    while (ac.size() < target && m < int(patterns.size())) {
+        ac.add(patterns[m], m);
+        ++m;
+    }
+    if (ac.size() < target) return 2;
+    auto inserted = Clock::now();
+    ac.build();
+    auto built = Clock::now();
+    long long checksum = 0;
+    for (int repeat = 0; repeat < 3; ++repeat) {
+        int v = 0;
+        for (unsigned char c : text) {
+            v = ac.to(v, c);
+            checksum += ac.get_cnt(v);
+        }
+    }
+    auto done = Clock::now();
+    std::cout << "sigma V M N add_ms build_ms scan_ms peak_KiB checksum\n"
+              << Sigma << ' ' << ac.size() << ' ' << m << ' ' << n << ' '
+              << ms(start, inserted) << ' ' << ms(inserted, built) << ' '
+              << ms(built, done) / 3 << ' ' << peak_kib() << ' ' << checksum << '\n';
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc != 5) return 1;
+    int v = std::atoi(argv[2]), n = std::atoi(argv[3]), reserve = std::atoi(argv[4]);
+    if (v < 1 || n < 0 || v > 100000000) return 1;
+    switch (std::atoi(argv[1])) {
+        case 2: return run<2>(v, n, reserve);
+        case 4: return run<4>(v, n, reserve);
+        case 26: return run<26>(v, n, reserve);
+        case 256: return run<256>(v, n, reserve);
+        default: return 1;
+    }
+}
