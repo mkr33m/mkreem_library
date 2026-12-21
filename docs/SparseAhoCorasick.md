@@ -16,7 +16,7 @@ documentation_of: //String/SparseAhoCorasick.hpp
 
 int main() {
     using Seq = std::vector<long long>;
-    SparseAhoCorasick<> ac(std::vector<Seq>{{1000000000000LL, 5}, {5}, {5, 7}});
+    SparseAhoCorasick<> ac(std::vector<Seq>{Seq{1000000000000LL, 5}, Seq{5}, Seq{5, 7}});
     Seq text{1000000000000LL, 5, 7, 5};
     auto each = ac.count_each(text);
     auto first = ac.find_first(text);

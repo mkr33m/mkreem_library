@@ -135,7 +135,7 @@ int main() {
     using Seq = std::vector<long long>;
     AhoCorasickAlphabet<long long> alpha({5, 1000000000000LL, 5});  // 2 種類
     AhoCorasick<2, 0, false, AhoCorasickAlphabet<long long>> ac(
-        std::vector<Seq>{{1000000000000LL, 5}, {5}}, alpha);
+        std::vector<Seq>{Seq{1000000000000LL, 5}, Seq{5}}, alpha);
     Seq text{5, 1000000000000LL, 5, 7};
     std::cout << alpha.size() << ' ' << ac.count(text) << '\n';
 }
