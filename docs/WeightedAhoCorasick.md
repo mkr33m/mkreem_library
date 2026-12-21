@@ -1,0 +1,75 @@
+---
+title: WeightedAhoCorasick
+documentation_of: //String/WeightedAhoCorasick.hpp
+---
+
+## 概要
+
+固定した辞書の各登録に重みを持たせ、本文に現れる有効な登録の重みの合計を求めます。登録の重みの変更、無効化、有効化が $O(\log V)$ でできます。使うのは `add`、`build`、`count`、`score`、`set_weight`、`add_weight`、`disable`、`enable` です。
+
+重み $w$ の登録 $P$ は、失敗木で $P$ の終端状態の部分木の全状態から $P$ を接尾辞に持つと見なせます。そこで部分木への加算を、Euler Tour 上の区間加算（差分の Fenwick Tree）で管理します。状態 $v$ の `score(v)` は 1 点の値で、$v$ で終わる一致の重みの合計です。
+
+## 使用例
+
+```cpp
+#include <iostream>
+#include "String/WeightedAhoCorasick.hpp"
+
+int main() {
+    WeightedAhoCorasick<2, 'a'> dict;
+    dict.add("a", 2);   // ID 0
+    dict.add("ab", 5);  // ID 1
+    dict.build();
+    std::cout << dict.count("aab") << '\n';
+    std::cout << dict.score(dict.automaton().move(0, "aab")) << '\n';
+    dict.disable(1);
+    std::cout << dict.count("aab") << '\n';
+    dict.set_weight(0, 3);
+    std::cout << dict.count("aab") << '\n';
+}
+```
+
+結果（この環境では実行していません）。`"aab"` には `a` が 2 回、`ab` が 1 回現れます。
+
+```text
+9
+5
+4
+6
+```
+
+## 操作
+
+```cpp
+template<int siz, int base, class T = long long>
+class WeightedAhoCorasick;
+```
+
+`T` は整数型です。内部は符号なしで計算するので、途中経過がオーバーフローしても、最終結果が `T` に収まれば正しい値になります。収まらない場合は $2^{\text{ビット数}}$ を法とした値です。文字の変換は [AhoCorasick](https://mkr33m.github.io/mkreem_library/String/AhoCorasick.hpp.html) の既定（$x-\mathrm{base}$、`char` は符号なしバイト）で、`Mapper` や `store_matches` は指定できません。
+
+$V$ を状態数、$A$ を登録数、$N$ を本文の長さ、$L$ を登録文字列の長さの合計とします。
+
+| 操作 | 内容 | 時間 |
+| --- | --- | --- |
+| `add(s, weight = T(1))` | `build` 前。`s` を登録して ID を返す。ID は $0$ から順（最小未使用 ID）。範囲外の文字は `std::out_of_range`。空文字列も可 | 密版の `add` と同じ |
+| `build()` | 一度だけ。以後は `add` 不可 | $O(\mathrm{siz}\,V+A\log V)$ |
+| `size()` | 登録数 $A$ | $O(1)$ |
+| `weight(id)`、`is_enabled(id)` | 現在の重み、有効かどうか | $O(1)$ |
+| `set_weight(id, x)` | 重みを `x` にする | $O(\log V)$ |
+| `add_weight(id, d)` | 重みに `d` を足す | $O(\log V)$ |
+| `disable(id)`、`enable(id)`、`set_enabled(id, on)` | ID の無効化、有効化。重みは保たれ、再び有効にすると現在の重みで復活する | $O(\log V)$ |
+| `score(v)` | 状態 $v$ で終わる一致（$v$ の接尾辞である有効な登録）の重みの合計。`build` 後 | $O(\log V)$ |
+| `count(s)` | 本文 `s` の全一致の重みの合計。範囲外の文字で根に戻る | $O(N\log V)$ |
+| `automaton()` | 内部の `AhoCorasick<siz, base>` への `const` 参照。`step`、`move`、`getID`、`subtree_range` などに使う | $O(1)$ |
+| `reserve_nodes(n)` | 状態数の領域を確保（`add` 前） | |
+
+- `id` は $0\le id<A$ とします。範囲外は検査しません。
+- 重みは ID（登録）ごとです。同じ文字列を二度登録すると別々の重みを持ち、どちらも一致します。
+- 無効な ID の重みは `count` と `score` に含まれません。`build` 前の `set_weight` や `disable` は設定だけを変え、`build` でまとめて反映されます。
+- 空文字列の登録（重みが有効なとき）は根の `score` に入り、`count` では $N+1$ 回分加わります。
+- 重みの既定値は $1$ なので、既定のままなら `count` は有効な登録の出現数です。
+- `score(automaton().move(0, s))` は、`s` の末尾で終わる一致だけの重みの合計です。
+
+## Verify
+
+ABC268 G で、文字列を逆順に登録して `disable`、`enable`、`score` を使い、検証しています。
