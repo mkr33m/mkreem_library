@@ -30,9 +30,23 @@ runs:
         if test -f "$RUNNER_TEMP/aoj-verification-provenance.txt"; then
           cp "$RUNNER_TEMP/aoj-verification-provenance.txt" .verify-helper/markdown/aoj-verification-provenance.txt
         fi
+    - name: Restore rendered documents from the exact main revision
+      uses: actions/cache/restore@v5
+      if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+      with:
+        path: ${{ runner.temp }}/reference-pages.json
+        key: reference-pages-v1-${{ github.event.pull_request.base.sha || github.event.before }}
+    - name: Prepare isolated Jekyll cache
+      shell: bash
+      run: |
+        mkdir .reference-pages
+        if test -s "$RUNNER_TEMP/reference-pages.json"; then
+          cp "$RUNNER_TEMP/reference-pages.json" .reference-pages/pages.json
+        fi
     - name: Render HTML with Jekyll
       uses: actions/jekyll-build-pages@v1
       env:
+        MKREEM_PAGE_CACHE: /github/workspace/.reference-pages
         RUBYOPT: -r/github/workspace/.github/scripts/parallel_pages.rb
       with:
         source: .verify-helper/markdown
@@ -49,7 +63,7 @@ runs:
       run: |
         if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
            { [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
-             ! git diff --quiet --no-renames "$BASE" HEAD -- .github/scripts/parallel_pages.rb .github/actions/build-reference; }; then
+             ! git diff --quiet --no-renames "$BASE" HEAD -- .github/scripts/parallel_pages.rb .github/scripts/reference_cache.rb .github/actions/build-reference; }; then
           echo 'required=true' >> "$GITHUB_OUTPUT"
         fi
     - name: Render with unmodified Jekyll for comparison
@@ -65,11 +79,60 @@ runs:
       run: |
         diff -qr _serial _site
         echo "Matched $(find _site -type f | wc -l) files against serial Jekyll."
+    - name: Repeat with a mix of cached and uncached documents
+      id: repeat
+      if: steps.compare.outputs.required == 'true'
+      shell: bash
+      run: |
+        if test -f .reference-pages/next.json; then
+          mv .reference-pages/hits .reference-pages/first-hits
+          python - <<'PY'
+        import json
+        from pathlib import Path
+        directory = Path(".reference-pages")
+        cache = json.loads((directory / "next.json").read_text())
+        if len(cache["pages"]) < 3:
+            raise SystemExit("Need at least three cacheable pages for the mixed build")
+        cache["pages"].pop(next(iter(cache["pages"])))
+        (directory / "pages.json").write_text(json.dumps(cache))
+        PY
+          echo 'enabled=true' >> "$GITHUB_OUTPUT"
+        fi
+    - name: Render incremental HTML for comparison
+      if: steps.repeat.outputs.enabled == 'true'
+      uses: actions/jekyll-build-pages@v1
+      env:
+        MKREEM_PAGE_CACHE: /github/workspace/.reference-pages
+        RUBYOPT: -r/github/workspace/.github/scripts/parallel_pages.rb
+      with:
+        source: .verify-helper/markdown
+        destination: _incremental
+        verbose: false
+    - name: Require real reuse and identical output
+      if: steps.repeat.outputs.enabled == 'true'
+      shell: bash
+      run: |
+        test "$(cat .reference-pages/hits)" -gt 0
+        diff -qr _serial _incremental
+        echo "Matched incremental and serial output for $(find _serial -type f | wc -l) files."
+    - name: Pass the rendered documents to the main gate
+      if: github.event_name == 'push'
+      shell: bash
+      run: |
+        if test -s .reference-pages/next.json; then
+          cp .reference-pages/next.json "$RUNNER_TEMP/reference-pages.json"
+        else
+          # Unsupported Jekyll versions always use the standard full build.
+          echo '{}' > "$RUNNER_TEMP/reference-pages.json"
+        fi
+        test -s "$RUNNER_TEMP/verified.json"
     - uses: actions/upload-artifact@v4
       if: github.event_name == 'push'
       with:
         name: verified-inputs
-        path: ${{ runner.temp }}/verified.json
+        path: |
+          ${{ runner.temp }}/verified.json
+          ${{ runner.temp }}/reference-pages.json
         if-no-files-found: error
         overwrite: true
         retention-days: 3

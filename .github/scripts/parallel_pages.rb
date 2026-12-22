@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "reference_cache"
+
 # Loaded only for the official Pages build step. Jekyll has already generated
 # redirects and resolved links when it calls render_pages. Keep site.pages
 # complete in each process and leave cleanup and writing the site to Jekyll.
@@ -39,7 +41,10 @@ module ParallelPages
       return super
     end
 
-    groups = ParallelPages.groups(all, selected)
+    cache = ReferenceCache.open(self, all)
+    total = selected.size
+    selected = cache.prepare(selected) { |page| render_regenerated(page, payload) } if cache
+    groups = ParallelPages.groups(all, selected).reject(&:empty?)
     warn "Jekyll: parallel rendering #{selected.size} document pages in #{groups.map(&:size)}"
     Dir.mktmpdir("jekyll-pages-") do |dir|
       children = []
@@ -72,6 +77,7 @@ module ParallelPages
         all[i].content = File.read("#{dir}/#{i}.body", encoding: "UTF-8")
       end
     end
+    cache&.finish(total)
   end
 end
 
