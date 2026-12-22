@@ -215,7 +215,6 @@ struct Writer {
 };
 
 template<class T> void render(Writer&, const T&, std::size_t depth = 0);
-template<class T> bool special(Writer&, const T&, std::size_t);
 template<class T> std::string repr(const T& x, std::size_t depth = 0) {
     Writer w(false);
     render(w, x, depth);
@@ -318,6 +317,10 @@ namespace views {
                 widths[j - c1] = std::max(widths[j - c1], s.size());
             }
             more_cols |= j < end;
+        }
+        if (widths.empty() && rows.size() == r2 - r1 && !more_cols) {
+            w << "[]";
+            return;
         }
         auto pad = [&](std::size_t n) {
             for (; n && !w.full(); --n) w << ' ';
@@ -545,7 +548,7 @@ constexpr bool has_special() {
 }
 
 template<class T>
-bool special(Writer& w, const T& x, std::size_t depth) {
+void special(Writer& w, const T& x, std::size_t depth) {
     if constexpr (views::has<T, views::GridLike> || views::has<T, views::MatrixLike>) {
         views::grid(w, x, 0, views::height(x), 0, std::size_t(-1), depth);
     } else if constexpr (views::has<T, views::SegtreeLike>) {
@@ -565,8 +568,7 @@ bool special(Writer& w, const T& x, std::size_t depth) {
         w << "RollingHash(size=" << x.size() << ", hash=";
         render(w, x.all_hash(), depth + 1);
         w << ')';
-    } else return false;
-    return true;
+    }
 }
 
 inline void render_quoted(Writer& w, const char* data, std::size_t n,
@@ -593,20 +595,36 @@ inline void render_quoted(Writer& w, const char* data, std::size_t n,
 
 // INT128.hpp のインクルード順に依存させない。最小値の絶対値も符号なしで取る。
 template<class T>
+constexpr auto magnitude_of(T x) {
+    constexpr bool wide = std::is_same_v<T, __int128_t> || std::is_same_v<T, __uint128_t>;
+    using U = std::conditional_t<wide, __uint128_t, unsigned long long>;
+    auto n = static_cast<U>(x);
+    if constexpr (std::is_signed_v<T> || std::is_same_v<T, __int128_t>)
+        if (x < 0) return U(0) - n;
+    return n;
+}
+
+template<class T>
+constexpr const char* infinity_name(T x) {
+    auto n = magnitude_of(x);
+    if (n == 1000390039ULL) return "INF";
+    if (n == 1000000039000000039ULL) return "LLINF";
+    return nullptr;
+}
+
+template<class T>
 void render_integer(Writer& w, T x) {
     constexpr bool wide = std::is_same_v<T, __int128_t> || std::is_same_v<T, __uint128_t>;
     bool negative = false;
     if constexpr (std::is_signed_v<T> || std::is_same_v<T, __int128_t>) negative = x < 0;
-    using U = std::conditional_t<wide, __uint128_t, unsigned long long>;
-    U magnitude = static_cast<U>(x);
-    if (negative) magnitude = U(0) - magnitude;
-    if (options().symbolic && (magnitude == 1000390039ULL || magnitude == 1000000039000000039ULL)) {
+    if (auto name = options().symbolic ? infinity_name(x) : nullptr) {
         w.color(31);
         if (negative) w << '-';
-        w << (magnitude == 1000390039ULL ? "INF" : "LLINF");
+        w << name;
     } else {
         w.color(33);
         if constexpr (wide) {
+            auto magnitude = magnitude_of(x);
             char buf[40];
             char* end = buf + sizeof(buf);
             char* p = end;
@@ -705,11 +723,7 @@ namespace render_range {
             auto p = buf;
             *p++ = '[';
             for (auto x : v) {
-                if (options().symbolic) {
-                    auto m = static_cast<unsigned long long>(x);
-                    if constexpr (std::is_signed_v<I>) if (x < 0) m = 0 - m;
-                    if (m == 1000390039ULL || m == 1000000039000000039ULL) return false;
-                }
+                if (options().symbolic && infinity_name(x)) return false;
                 if (p != buf + 1) { *p++ = ','; *p++ = ' '; }
                 p = std::to_chars(p, p + 20, +x).ptr;
             }
@@ -1001,8 +1015,43 @@ void fields(Writer& w, const Names& names, const Tuple& values, std::size_t dept
     std::apply([&](const auto&... xs) { (field(xs), ...); }, values);
 }
 
+// 整数 1 個なら行番号も含めてスタック上で整形し、出力は 1 回にまとめる。
+template<class I>
+bool log_integer(Location at, const Names& names, const I& value) {
+    if constexpr (std::is_integral_v<I> && !std::is_volatile_v<I> &&
+                  !std::is_same_v<I, char> && !std::is_same_v<I, bool>) {
+        if constexpr (sizeof(I) <= 8) {
+            const auto& opt = options();
+            if (opt.color || opt.show_file || opt.show_function || !opt.max_depth ||
+                indent || names.parts.size() != 1) return false;
+            const auto name = names.parts.front();
+            if (name.size() > 80) return false;
+            const auto x = +value;
+            if (opt.symbolic && infinity_name(x)) return false;
+            char buf[128];
+            auto p = buf;
+            if (opt.show_line) {
+                *p++ = '['; *p++ = 'L';
+                p = std::to_chars(p, p + 11, at.line).ptr;
+                *p++ = ']'; *p++ = ' ';
+            }
+            p += name.copy(p, name.size());
+            *p++ = ' '; *p++ = '='; *p++ = ' ';
+            p = std::to_chars(p, p + 20, x).ptr;
+            if (static_cast<std::size_t>(p - buf) > opt.max_chars) return false;
+            *p++ = '\n';
+            if (debug_out) debug_out->write(buf, p - buf);
+            return true;
+        }
+    }
+    return false;
+}
+
 template<class Tuple>
 void log(Location at, const Names& names, const Tuple& values) {
+    if constexpr (std::tuple_size_v<Tuple> == 1) {
+        if (log_integer(at, names, std::get<0>(values))) return;
+    }
     Writer w;
     prefix(w, at);
     fields(w, names, values);
@@ -1079,12 +1128,16 @@ struct Diff {
     template<std::size_t N> static SV text(const char (&s)[N]) {
         return SV(s, std::find(s, s + N, '\0') - s);
     }
+    template<class T> static constexpr bool integer =
+        std::is_integral_v<T> || std::is_same_v<T, __int128_t> || std::is_same_v<T, __uint128_t>;
     template<class A, class B>
     static bool equal(const A& a, const B& b) {
-        if constexpr (std::is_integral_v<A> && std::is_integral_v<B> &&
-                      std::is_signed_v<A> != std::is_signed_v<B>) {
-            if constexpr (std::is_signed_v<A>) return a >= 0 && std::make_unsigned_t<A>(a) == b;
-            else return b >= 0 && a == std::make_unsigned_t<B>(b);
+        // strict C++17 では __int128_t に標準の整数用 type_traits を使えない処理系がある。
+        constexpr bool sa = std::is_signed_v<A> || std::is_same_v<A, __int128_t>;
+        constexpr bool sb = std::is_signed_v<B> || std::is_same_v<B, __int128_t>;
+        if constexpr (integer<A> && integer<B> && sa != sb) {
+            if constexpr (sa) return a >= 0 && magnitude_of(a) == magnitude_of(b);
+            else return b >= 0 && magnitude_of(a) == magnitude_of(b);
         } else return a == b;
     }
     template<class A, class B>
@@ -1192,7 +1245,7 @@ void message(Writer& w, const Ts&... args) {
 template<class... Ts>
 void debug_print(const Ts&... xs) {
     detail::Writer w;
-    std::size_t n = 0;
+    [[maybe_unused]] std::size_t n = 0;
     ((w << (n++ ? ", " : ""), detail::render(w, xs)), ...);
     w.flush(false);
 }

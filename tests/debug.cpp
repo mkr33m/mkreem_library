@@ -85,6 +85,17 @@ void test_labels() {
     debug(std::pair<int, int>{i, x}, std::array<int, 2>{31, 32}, x);
     expect({"(3, 5)", "31", "32", "5"});
 
+    debug(std::numeric_limits<unsigned long long>::max());
+    expect({"18446744073709551615"});
+    debug(std::numeric_limits<long long>::min());
+    expect({"-9223372036854775808"});
+    debug(-LLINF);
+    expect({"-LLINF = -LLINF"});
+    debug::set_max_chars(6);
+    debug(i);
+    CHECK_TEST(log_stream.str().size() <= 7);
+    expect({"i = 3"});
+    debug::set_max_chars(16384);
     debug::set_color(true);
     debug(i);
     expect({"\x1b["});
@@ -258,6 +269,8 @@ void test_views() {
     std::vector<std::vector<int>> rows{{101, 102, 103}, {104, 105, 106}};
     debug_grid(rows, 1, 2, 1, 3);
     expect({"105", "106"}, {"101", "102", "103", "104"});
+    debug_grid(rows, 0, 2, 3, 6);
+    expect({"[]"}, {"101", "106"});
     rows.emplace_back();
     rows.push_back({107});
     debug_grid(rows);
@@ -313,6 +326,11 @@ void test_library() {
 }
 
 void test_diff() {
+    __int128_t negative = -1;
+    __uint128_t maximum = ~__uint128_t(0);
+    debug_diff_first(negative, maximum);
+    expect({"-1 != 340282366920938463463374607431768211455"});
+    debug_assert_eq(__int128_t(42), __uint128_t(42));
     std::vector<std::vector<int>> got{{100, 123}, {300, 321}};
     auto expected = got;
     expected[0][1] = 987;

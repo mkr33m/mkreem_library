@@ -19,3 +19,4 @@ for header in all_includes.hpp default_includes.hpp; do
 done
 g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror tests/debug.cpp -o "$RUNNER_TEMP/debug-release"
 (cd "$RUNNER_TEMP" && ./debug-release)
+python .github/scripts/check_debug_examples.py
