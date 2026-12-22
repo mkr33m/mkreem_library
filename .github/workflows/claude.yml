@@ -149,6 +149,7 @@ jobs:
         id: patch
         env:
           CONCLUSION: ${{ steps.claude.outputs.conclusion }}
+          DOCS_DIAGNOSTICS: ${{ runner.temp }}/diagnostics.json
           WORKER_PATHS: ${{ matrix.paths }}
           HEAD_SHA: ${{ needs.plan.outputs.head }}
           BASE: ${{ needs.plan.outputs.base }}
@@ -174,12 +175,49 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
+        if: failure() && steps.patch.outcome == 'failure'
+        with:
+          name: review-${{ needs.plan.outputs.prefix }}${{ matrix.slot }}
+          path: ${{ runner.temp }}/diagnostics.json
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - uses: actions/upload-artifact@v4
         if: strategy.job-total > 1 || steps.patch.outputs.changed == 'true'
         with:
           name: ${{ needs.plan.outputs.prefix }}${{ matrix.slot }}
           path: ${{ runner.temp }}/claude-docs.patch
           retention-days: 1
           if-no-files-found: error
+
+  findings:
+    name: Consolidate failed draft checks
+    needs: [plan, draft]
+    if: failure() && needs.plan.result == 'success' && needs.draft.result == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.base }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/scripts/docs_review.py
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: review-${{ needs.plan.outputs.prefix }}*
+          path: ${{ runner.temp }}/reports
+      - name: Collect all page diagnostics for the parent reviewer
+        env:
+          HEAD_SHA: ${{ needs.plan.outputs.head }}
+        run: |
+          shopt -s nullglob globstar
+          reports=("$RUNNER_TEMP"/reports/**/diagnostics.json)
+          if (( ${#reports[@]} )); then
+            python -I .github/scripts/docs_review.py --head "$HEAD_SHA" --summary "$GITHUB_STEP_SUMMARY" "${reports[@]}"
+          fi
 
   publish:
     needs: [plan, draft]

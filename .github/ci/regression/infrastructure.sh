@@ -1,6 +1,7 @@
 python tests/test_docs_diff.py
 python .github/scripts/test_docs_plan.py
 python .github/scripts/test_lint_docs.py
+python .github/scripts/test_docs_review.py
 python .github/scripts/test_verify_shards.py
 python .github/scripts/test_verify_inputs.py
 python .github/scripts/test_regression_shards.py
