@@ -1,0 +1,10 @@
+# Check the live reference, source revision and Verify links.
+url="${SITE_URL%/}/DataStructure/RerootingDP.hpp.html"
+html="$RUNNER_TEMP/RerootingDP-page.html"
+curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+grep -Fq "/blob/$GITHUB_SHA/DataStructure/RerootingDP.hpp" "$html"
+grep -Fq '使用例' "$html"
+grep -Fq 'both_sides' "$html"
+grep -Fq 'tests/verify/rerooting/GRL_5_B.test.cpp' "$html"
+grep -Fq 'tests/verify/rerooting/dp_v.test.cpp' "$html"
+echo "$url"
