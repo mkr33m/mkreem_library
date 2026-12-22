@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -42,7 +42,48 @@ jobs:
             !/String/zzz
             !/ac-library/atcoder/zzz
       - uses: ./.github/actions/setup-verify
-      - run: bash .github/ci/run.sh regression ${{ matrix.shard }} ${{ strategy.job-total }}
+      - name: Set up ccache for C++ regression objects
+        id: cpp
+        if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          # Extract authenticated Ubuntu packages locally. No system install,
+          # dpkg locks or service refresh. The cache is always optional.
+          setup_ccache() {
+            command -v ccache && return 0
+            local dir lib
+            dir=$(mktemp -d "$RUNNER_TEMP/ccache.XXXXXX") || return
+            cd "$dir" || return
+            timeout 12s apt-get -qq -o Acquire::Retries=1 download ccache libhiredis1.1.0 || return
+            dpkg-deb -x ccache_*.deb . || return
+            dpkg-deb -x libhiredis*.deb . || return
+            lib="$dir/usr/lib/$(gcc -print-multiarch)"
+            LD_LIBRARY_PATH="$lib" "$dir/usr/bin/ccache" --version || return
+            echo "$dir/usr/bin" >> "$GITHUB_PATH"
+            echo "LD_LIBRARY_PATH=$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          }
+          if setup_ccache; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::warning::ccache unavailable, compiling all suites normally'
+          fi
+      - uses: actions/cache/restore@v5
+        if: steps.cpp.outputs.enabled == 'true'
+        with:
+          path: ${{ runner.temp }}/regression-objects
+          key: regression-v1-${{ matrix.shard }}-${{ github.event.pull_request.base.sha || github.event.before }}
+      - name: Run every regression in this shard
+        env:
+          MKREEM_CCACHE: ${{ steps.cpp.outputs.enabled == 'true' && '1' || '0' }}
+          CCACHE_DIR: ${{ runner.temp }}/regression-objects
+        run: |
+          if [[ "$MKREEM_CCACHE" == 1 ]]; then ccache -z; fi
+          bash .github/ci/run.sh regression ${{ matrix.shard }} ${{ strategy.job-total }}
+          if [[ "$MKREEM_CCACHE" == 1 ]]; then ccache -s; fi
+      - uses: actions/cache/save@v5
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cpp.outputs.enabled == 'true'
+        with:
+          path: ${{ runner.temp }}/regression-objects
+          key: regression-v1-${{ matrix.shard }}-${{ github.sha }}
 
   # For one worker, keep the checkout, Python environment and reports on
   # this runner. Larger changes use the matrix and a separate collector.
@@ -190,11 +231,21 @@ jobs:
         with:
           name: verified-inputs
           path: ${{ runner.temp }}
+      - name: Require both verified inputs and reference cache from this run
+        if: github.event_name == 'push'
+        run: |
+          test -s "$RUNNER_TEMP/verified.json"
+          test -s "$RUNNER_TEMP/reference-pages.json"
       - uses: actions/cache/save@v5
         if: github.event_name == 'push'
         with:
           path: ${{ runner.temp }}/verified.json
           key: verify-main-v1-${{ github.sha }}
+      - uses: actions/cache/save@v5
+        if: github.event_name == 'push'
+        with:
+          path: ${{ runner.temp }}/reference-pages.json
+          key: reference-pages-v1-${{ github.sha }}
 
   publish:
     needs: required

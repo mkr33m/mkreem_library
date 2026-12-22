@@ -10,13 +10,13 @@ from tempfile import TemporaryDirectory
 import time
 
 
-# Rounded seconds from CI runs 51009069653 and 51012233695.
+# Rounded seconds from CI run 51028812711 (estimated for newly split suites).
 # These are scheduling hints only. Discover suites from the checkout each time.
 SECONDS = {
-    "aho_corasick": 26, "binom": 15, "enumeration": 16, "factorization": 14,
-    "geometry": 16, "graph": 14, "grid": 6, "includes": 9, "infrastructure": 1,
-    "integer_math": 9, "lis": 53, "matrix": 26, "mo": 14, "rolling_hash": 40,
-    "search": 9, "segtree": 7, "transforms": 19,
+    "aho_corasick": 24, "binom": 12, "enumeration": 16, "factorization": 14,
+    "geometry": 14, "graph": 11, "grid": 5, "includes": 10, "infrastructure": 5,
+    "integer_math": 10, "lis": 29, "lis_variants": 14, "matrix": 27, "mo": 12,
+    "rolling_hash": 23, "rolling_hash_portable": 11, "search": 7, "segtree": 7, "transforms": 17,
 }
 
 
@@ -35,9 +35,12 @@ def partition(suites, count):
 def run_suite(suite, log):
     start = time.monotonic()
     with TemporaryDirectory(dir=os.getenv("RUNNER_TEMP")) as tmp, log.open("wb") as output:
+        env = dict(os.environ, RUNNER_TEMP=tmp, TMPDIR=tmp)
+        if env.get("MKREEM_CCACHE") == "1":
+            env["BASH_ENV"] = str(Path(__file__).resolve().parents[1] / "ci/ccache.sh")
         result = subprocess.run(
             ["bash", "-euo", "pipefail", str(suite)],
-            env=dict(os.environ, RUNNER_TEMP=tmp, TMPDIR=tmp),
+            env=env,
             stdout=output, stderr=subprocess.STDOUT,
         )
     return result.returncode, time.monotonic() - start
