@@ -36,17 +36,17 @@ auto [s1, s2] = dp.both_sides(1, 2);  // s1 = 2、s2 = 0（頂点 2 だけの側
 
 | 操作 | 戻り値 |
 | --- | --- |
-| `dp[v]`, `get(v)` | `v` を根とした答え（`V`）。`[]` は `const` 参照、`get` はコピー |
-| `ans`, `answers()`, `all()` | 全頂点の答え `std::vector<V>`。`begin()`, `end()` も `ans` を走査する |
+| `dp[v]`, `get(v)` | `v` を根とした答え（`V`）。`[]` の戻り値は `std::vector<V>::const_reference` で、`V = bool` のときだけ `bool` の値（参照ではない）、それ以外は `const V&`。`get` は `V` のコピー |
+| `ans`, `answers()`, `all()` | 全頂点の答え `std::vector<V>`。`answers()`, `all()` は `ans` への `const` 参照。`begin()`, `end()` も `ans` を走査する |
 | `size()`, `empty()` | 頂点数 $N$、$N=0$ か |
 | `get_root()`, `get_parent(v)` | 根（$N=0$ なら $-1$）、親（各成分の根は $-1$） |
-| `subtree(v)`, `bottom_up_dp[v]` | `get_root()` を根としたときの `v` の部分木の値 |
+| `subtree(v)`, `bottom_up_dp[v]` | `v` の属する連結成分の根（グラフが連結なら `get_root()`）を根としたときの `v` の部分木の値 |
 | `outside(v)` | `v` の親辺を切ったときの親側の値。親を根として評価し、`side(get_parent(v), v)` と同じ。`v` が根のときは使えない |
 | `side(u, v)`, `exclude(u, v)` | 辺 `u`–`v` を切った `u` 側の値。`u` を根として評価し、切った辺の変換は含めない。`u`, `v` は隣接していること |
 | `both_sides(u, v)` | `{side(u, v), side(v, u)}`（`std::pair<V, V>`） |
 | `contribution(u, v)` | `v` から `u` に渡る寄与（`T`）。`side(v, u)` に、`G[u]` にある `u` から `v` への辺で `add_edge` を適用した値 |
-| `subtree(v, r, jump)` | `r` を根としたときの `v` の部分木の値（`v` を根として評価）。`v == r` なら `dp[v]`。`jump(v, r, 1)` が使える [LCA](https://mkr33m.github.io/mkreem_library/Graph/LCA.hpp.html) や [TreeDoubling](https://mkr33m.github.io/mkreem_library/Graph/TreeDoubling.hpp.html) を渡す |
-| `rebuild()` | すべてを同じ根で作り直す。`G` に辺を足したあとや、コールバックが参照する値を変えたあとに呼ぶ |
+| `subtree(v, r, jump)` | `r` を根としたときの `v` の部分木の値（`v` を根として評価）。`v == r` なら `dp[v]`。`v` と `r` は同じ連結成分の頂点とする。`jump(v, r, 1)` が使える [LCA](https://mkr33m.github.io/mkreem_library/Graph/LCA.hpp.html) や [TreeDoubling](https://mkr33m.github.io/mkreem_library/Graph/TreeDoubling.hpp.html) を、`G` と同じ木から作って渡す |
+| `rebuild()` | すべてを同じ根で作り直す。コールバックが参照する値を変えたあとに呼ぶ。通常の構築では、`G` に辺を足したあとにも呼ぶ。`rerooting_built_tree` のときは `Tree` の構造を変えないこと |
 
 ## 仕様
 
@@ -91,7 +91,7 @@ auto make_rerooting_dp(Tree& g, Merge merge, AddEdge edge, AddRoot vertex, T id,
 
 ## 計算量
 
-コールバックと値のコピーが $O(1)$ なら、構築と `rebuild` は時間・追加空間とも $O(N)$、`dp[v]` や `side`、`outside` などの参照は $O(1)$ 時間です。`contribution` は `add_edge` を 1 回、`subtree(v, r, jump)` は `jump` を 1 回呼びます。処理は反復で行い、再帰は使いません。
+コールバックと値のコピーが $O(1)$ なら、構築と `rebuild` は時間・追加空間とも $O(N)$、`dp[v]` や `side`、`outside` などの参照は $O(1)$ 時間です。`contribution` は `add_edge` を 1 回、`subtree(v, r, jump)` は `jump` を高々 1 回（`v == r` では呼びません）呼びます。渡す `jump` が `LCA` や `TreeDoubling` なら、`subtree(v, r, jump)` は $O(\log N)$ 時間です。処理は反復で行い、再帰は使いません。
 
 `merge` に関数やラムダを渡した場合、連結な木で $N\ge2$、葉（次数 1 の頂点）の数を $L$ とすると、`merge` の呼び出しは $N+2L-6$ 回、`add_edge` は $2(N-1)$ 回、`add_vertex` は $3N-2$ 回です。`rerooting_*` を指定した場合の回数は保証しません。
 
@@ -100,7 +100,7 @@ auto make_rerooting_dp(Tree& g, Merge merge, AddEdge edge, AddRoot vertex, T id,
 - [macros](https://mkr33m.github.io/mkreem_library/Others/macros.hpp.html) の `all(x)` マクロがあると、`dp.all()` は展開されて使えません。`answers()` を使ってください。
 - `rebuild()` のあとは、それ以前に得た `dp[v]` や `side` などの参照を使わないでください。
 - `subtree(v, r, jump)` に渡す `LCA` は `const` にできません（`LCA::jump` が非 const のため）。`TreeDoubling` は `const` でも構いません。
-- 頂点番号の範囲、`side` の 2 頂点が隣接していること、`outside` の対象が根でないこと、グラフに閉路がないことは `assert` で検査します。`-DNDEBUG` では検査されません。
+- 頂点番号の範囲、`side` の 2 頂点が隣接していること、`outside` の対象が根でないこと、グラフに閉路がないことは `assert` で検査します。ただし `assert` は誤りに気づくための補助で、入力全体の妥当性の検証は保証しません。前提は呼び出し側で満たしてください。`-DNDEBUG` では検査されません。
 
 ## アルゴリズム
 
