@@ -155,7 +155,8 @@ jobs:
     needs: [required, build]
     if: github.ref == 'refs/heads/main'
     concurrency:
-      group: production-pages
+      # Share the deployment lock with main builds started before this migration.
+      group: reference-refs/heads/main
       queue: max
     permissions:
       contents: read
