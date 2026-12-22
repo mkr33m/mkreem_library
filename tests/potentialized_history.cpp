@@ -1,5 +1,5 @@
-#include "DataStructure/PartiallyPersistentPotentializedUnionFind.hpp"
-#include "DataStructure/RollbackPotentializedUnionFind.hpp"
+#include "../DataStructure/PartiallyPersistentPotentializedUnionFind.hpp"
+#include "../DataStructure/RollbackPotentializedUnionFind.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
