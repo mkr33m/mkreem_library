@@ -1,0 +1,195 @@
+// リポジトリのルートで実行。時間とメモリは別々の実行ファイルで測る。
+// tmp=$(mktemp -d) && mkdir "$tmp/old"
+// git archive ee665f3b9f122faafbd7acacdda04d51e13ee780 DataStructure/RangeSet.hpp Others/macros.hpp | tar -x -C "$tmp/old"
+// g++ -std=c++17 -O3 -DNDEBUG -I"$tmp" -I. -x c++ benchmarks/rangeset.cpp.in -o "$tmp/time"
+// g++ -std=c++17 -O3 -DNDEBUG -I"$tmp" -I. -DALLOCATIONS -x c++ benchmarks/rangeset.cpp.in -o "$tmp/mem"
+// "$tmp/time" > "$tmp/t" && "$tmp/mem" > "$tmp/m" && paste -d, "$tmp/t" "$tmp/m"
+// rangeset.csv は Windows / Core i7-1255U / MinGW-w64 GCC 12.2.0。
+// 初期化・最終破棄を除き、初回を捨てた 5 回の中央値。iterations はループ回数。
+// allocations は計測区間の new 回数。peak_bytes は初期状態を含む同時生存中の
+// 要求バイト数の最大値（入力配列、スタック、アロケータの管理領域は含まない）。
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <new>
+#include <random>
+#include <vector>
+
+#define RangeSet LegacyRangeSet
+#include "old/DataStructure/RangeSet.hpp"
+#undef RangeSet
+#undef RangeSet_HPP
+#include "DataStructure/RangeSet.hpp"
+
+#ifdef ALLOCATIONS
+struct alignas(std::max_align_t) Header { std::size_t bytes; };
+static std::size_t live, peak, allocations;
+void* operator new(std::size_t n) {
+    if (n > SIZE_MAX - sizeof(Header)) throw std::bad_alloc();
+    void* p = std::malloc(sizeof(Header) + n);
+    if (!p) throw std::bad_alloc();
+    ++allocations;
+    live += n;
+    peak = std::max(peak, live);
+    return new (p) Header{n} + 1;
+}
+void operator delete(void* p) noexcept {
+    if (!p) return;
+    auto* h = static_cast<Header*>(p) - 1;
+    live -= h->bytes;
+    std::free(h);
+}
+void operator delete(void* p, std::size_t) noexcept { ::operator delete(p); }
+#endif
+
+namespace {
+using Clock = std::chrono::steady_clock;
+using Result = std::pair<std::uint64_t, long long>;
+constexpr int n = 100000, m = 16384;
+
+template <class S, class Init, class Run>
+Result measure(const char* name, const char* mode, int iterations, Init init, Run run) {
+#ifdef ALLOCATIONS
+    auto baseline = live;
+    S s;
+    init(s);
+    peak = live;
+    allocations = 0;
+    Result result{run(s), s.sum_all()};
+    auto calls = allocations, bytes = peak - baseline;
+    std::cout << calls << ',' << bytes << '\n';
+    return result;
+#else
+    std::array<double, 5> times{};
+    Result result;
+    int intervals = 0;
+    for (int t = -1; t < 5; ++t) {
+        S s;
+        init(s);
+        auto start = Clock::now();
+        auto checksum = run(s);
+        asm volatile("" : : "g"(&s), "g"(checksum) : "memory");
+        auto finish = Clock::now();
+        Result current{checksum, s.sum_all()};
+        if (t >= 0) {
+            if (result != current) std::abort();
+            times[t] = std::chrono::duration<double, std::milli>(finish - start).count();
+        }
+        result = current;
+        intervals = s.size();
+    }
+    std::sort(times.begin(), times.end());
+    std::cout << name << ',' << mode << ',' << iterations << ',' << times[2] << ','
+              << result.first << ',' << result.second << ',' << intervals << '\n';
+    return result;
+#endif
+}
+
+template <bool legacy = true, class Init, class Run>
+void compare(const char* name, int iterations, Init init, Run run) {
+    auto normal = measure<RangeSet<int>>(name, "map", iterations, init, run);
+    if constexpr (legacy) {
+        if (measure<LegacyRangeSet<int>>(name, "legacy", iterations, init, run) != normal) std::abort();
+    }
+    if (measure<RangeSetOrderStatistic<int>>(name, "avl", iterations, init, run) != normal) std::abort();
+}
+} // namespace
+
+int main() {
+#ifdef ALLOCATIONS
+    std::cout << "allocations,peak_bytes\n";
+#else
+    std::cout << std::fixed << std::setprecision(4)
+              << "dataset,mode,iterations,median_ms,checksum,total_width,final_intervals\n";
+#endif
+    std::mt19937 rng(712631);
+    std::vector<int> initial(n), freq(n), xs(n);
+    for (int& x : initial) ++freq[x = rng() % n];
+    auto a = initial;
+    std::vector<std::pair<int, int>> changes(n);
+    for (auto& [remove, add] : changes) {
+        int& x = a[rng() % n];
+        remove = --freq[x] == 0 ? x : -1;
+        x = rng() % n;
+        add = freq[x]++ == 0 ? x : -1;
+    }
+    for (int& x : xs) x = rng() & 0x7fffffff;
+    auto empty = [](auto&) {};
+    auto seed = [](auto& s) { for (int i = 0; i < m; ++i) s.insert(6 * i, 6 * i + 3); };
+
+    // 配列の一点代入後に毎回 mex。頻度が 0 をまたぐ更新だけを事前に抽出。
+    compare("point_mex", n, [&](auto& s) { for (int x : initial) s.insert(x); }, [&](auto& s) {
+        std::uint64_t h = 0;
+        for (auto [x, y] : changes) {
+            if (x >= 0) s.erase(x);
+            if (y >= 0) s.insert(y);
+            h = h * 31 + s.mex();
+        }
+        return h;
+    });
+    compare("right_end", n, seed, [&](auto& s) {
+        std::uint64_t h = 0;
+        for (int x : xs) {
+            int y = 6 * (x % m) + 3;
+            h += s.insert(y);
+            h += s.erase(y);
+        }
+        return h;
+    });
+    compare("split_merge", n, seed, [&](auto& s) {
+        std::uint64_t h = 0;
+        for (int x : xs) {
+            int y = 6 * (x % m) + 1;
+            h += s.erase(y);
+            h += s.insert(y);
+        }
+        return h;
+    });
+    compare("random_ranges", n, empty, [&](auto& s) {
+        std::uint64_t h = 0;
+        for (int x : xs) {
+            int l = x % (1 << 20), r = l + 1 + ((x >> 20) & 127);
+            h = h * 31 + ((x >> 27) & 1 ? s.insert(l, r) : s.erase(l, r));
+        }
+        return h;
+    });
+    // 旧版では集合が空になっても、幅ゼロの区間が残る。
+    compare("back_to_empty", n, empty, [](auto& s) {
+        std::uint64_t h = 0;
+        for (int i = 0; i < n; ++i) {
+            h += s.insert(2 * i);
+            h += s.erase(2 * i);
+        }
+        return h;
+    });
+    auto scan = [](const auto& v) {
+        std::uint64_t h = 0;
+        for (auto [l, r] : v) h = h * 31 + l + r;
+        return h;
+    };
+    compare("get_intervals", 16, seed, [&](auto& s) {
+        std::uint64_t h = 0;
+        for (int i = 0; i < 16; ++i) h += scan(s.get_intervals());
+        return h;
+    });
+    compare<false>("iterate", 16, seed, [&](auto& s) {
+        std::uint64_t h = 0;
+        for (int i = 0; i < 16; ++i) h += scan(s);
+        return h;
+    });
+    compare<false>("rank_kth_mex", 1024, seed, [&](auto& s) {
+        std::uint64_t h = 0;
+        for (int i = 0; i < 1024; ++i) {
+            int k = xs[i] % (3 * m);
+            h = h * 31 + s.rank(2 * k);
+            h = h * 31 + s.kth(k).value();
+            h = h * 31 + s.kth_mex(k).value();
+        }
+        return h;
+    });
+}
