@@ -1,0 +1,212 @@
+#ifndef EulerTourIndex_HPP
+#define EulerTourIndex_HPP
+
+#include <algorithm>
+#include <cassert>
+#include <limits>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
+#include <vector>
+#include "Tree.hpp"
+
+namespace euler_tour_detail {
+template <class S>
+void check_size(const std::vector<S>& values, int n) {
+    if (values.size() != static_cast<std::size_t>(n))
+        throw std::invalid_argument("EulerTour: value count mismatch");
+}
+} // namespace euler_tour_detail
+
+// 隣接リスト順の部分木区間と、経路をたどるための heavy path の順序は分離する。
+class EulerTourIndex {
+    int n_, root_;
+    std::vector<int> tin_, tout_, order_, depth_, parent_, edge_, child_, edge_pos_;
+    std::vector<int> head_, pos_, chain_;
+
+    void check_vertex(int v) const { assert(0 <= v && v < n_); (void)v; }
+
+    void attach(int v, int p, int id) {
+        if (v < 0 || v >= n_ || parent_[v] != -2 ||
+            id < 0 || id >= n_ - 1 || child_[id] != -1)
+            throw std::invalid_argument("EulerTour: invalid tree or edge id");
+        parent_[v] = p;
+        depth_[v] = depth_[p] + 1;
+        edge_[v] = id;
+        child_[id] = v;
+    }
+
+    template <class W>
+    void traverse(const Tree<W>& tree) {
+        parent_[root_] = -1;
+        if (tree.get_depth(root_) == 0) {
+            order_ = tree.get_order();
+            if (int(order_.size()) != n_)
+                throw std::invalid_argument("EulerTour: disconnected tree");
+            for (int v : order_) {
+                auto bounds = tree.get_subtree_range(v);
+                tin_[v] = bounds.first;
+                tout_[v] = bounds.second;
+                if (v != root_) attach(v, tree.get_parent(v), tree.get_parent_edge(v)->id);
+            }
+            return;
+        }
+        // build() が重みの加算を必要とするため、未構築の木は独自に反復 DFS。
+        order_.reserve(n_);
+        std::vector<int> stack;
+        stack.reserve(n_);
+        stack.push_back(root_);
+        while (!stack.empty()) {
+            int v = stack.back();
+            stack.pop_back();
+            tin_[v] = int(order_.size());
+            order_.push_back(v);
+            const auto& adj = tree[v];
+            for (auto it = adj.rbegin(); it != adj.rend(); ++it) {
+                if (it->to == parent_[v] && it->id == edge_[v]) continue;
+                attach(it->to, v, it->id);
+                stack.push_back(it->to);
+            }
+        }
+        if (int(order_.size()) != n_)
+            throw std::invalid_argument("EulerTour: disconnected tree");
+        std::fill(tout_.begin(), tout_.end(), 1);
+        for (int t = n_ - 1; t > 0; --t) {
+            int v = order_[t];
+            tout_[parent_[v]] += tout_[v];
+            tout_[v] += t;
+        }
+    }
+
+    void decompose() {
+        std::vector<int> heavy(n_, -1);
+        for (int t = 1; t < n_; ++t) {
+            int v = order_[t];
+            int& h = heavy[parent_[v]];
+            if (h == -1 || subtree_size(h) < subtree_size(v)) h = v;
+        }
+        int k = 0;
+        for (int h : order_) {
+            if (h != root_ && heavy[parent_[h]] == h) continue;
+            for (int v = h; v != -1; v = heavy[v]) {
+                head_[v] = h;
+                pos_[v] = k;
+                chain_[k++] = v;
+            }
+        }
+    }
+
+public:
+    template <class W>
+    explicit EulerTourIndex(const Tree<W>& tree)
+        : n_(tree.size()), root_(tree.get_root()) {
+        if (n_ < 1 || root_ < 0 || root_ >= n_)
+            throw std::invalid_argument("EulerTour: invalid root");
+        if (n_ > std::numeric_limits<int>::max() / 2)
+            throw std::length_error("EulerTour: too many vertices");
+        tin_.resize(n_);
+        tout_.resize(n_);
+        depth_.resize(n_);
+        parent_.assign(n_, -2);
+        edge_.assign(n_, -1);
+        child_.assign(n_ - 1, -1);
+        traverse(tree);
+        edge_pos_.resize(n_ - 1);
+        for (int i = 0; i < n_ - 1; ++i) edge_pos_[i] = tin_[child_[i]];
+        head_.resize(n_);
+        pos_.resize(n_);
+        chain_.resize(n_);
+        decompose();
+    }
+
+    int size() const { return n_; }
+    int get_root() const { return root_; }
+    int in(int v) const { check_vertex(v); return tin_[v]; }
+    int out(int v) const { check_vertex(v); return tout_[v]; }
+    int depth(int v) const { check_vertex(v); return depth_[v]; }
+    int parent(int v) const { check_vertex(v); return parent_[v]; }
+    int enter(int v) const { return 2 * in(v) - depth(v); }
+    int leave(int v) const { return 2 * out(v) - depth(v) - 1; }
+    int vertex_at(int t) const { assert(0 <= t && t < n_); return order_[t]; }
+    int vertex_to_edge(int v) const { check_vertex(v); return edge_[v]; }
+    int edge_to_vertex(int i) const { assert(0 <= i && i < n_ - 1); return child_[i]; }
+    int edge_pos(int i) const { assert(0 <= i && i < n_ - 1); return edge_pos_[i]; }
+    std::pair<int, int> subtree_range(int v) const { return {in(v), out(v)}; }
+    int subtree_size(int v) const { return out(v) - in(v); }
+    bool is_ancestor(int u, int v) const { return in(u) <= in(v) && in(v) < out(u); }
+    int chain_head(int v) const { check_vertex(v); return head_[v]; }
+    int chain_pos(int v) const { check_vertex(v); return pos_[v]; }
+
+    int lca(int u, int v) const {
+        check_vertex(u);
+        check_vertex(v);
+        while (head_[u] != head_[v]) {
+            if (depth_[head_[u]] < depth_[head_[v]]) std::swap(u, v);
+            u = parent_[head_[u]];
+        }
+        return depth_[u] < depth_[v] ? u : v;
+    }
+
+    int kth_ancestor(int v, int k) const {
+        check_vertex(v);
+        if (k < 0 || k > depth_[v]) return -1;
+        int d = depth_[v] - k;
+        while (depth_[head_[v]] > d) v = parent_[head_[v]];
+        return chain_[pos_[v] - (depth_[v] - d)];
+    }
+
+    int jump(int u, int v, int k) const {
+        int a = lca(u, v);
+        int up = depth_[u] - depth_[a], down = depth_[v] - depth_[a];
+        if (k < 0 || k > up + down) return -1;
+        return k <= up ? kth_ancestor(u, k) : kth_ancestor(v, up + down - k);
+    }
+
+    // 辺は子頂点に対応させる。補集合では境界をまたぐ 1 辺も取り除く。
+    template <class F>
+    void for_outside(int v, bool edges, F&& visit) const {
+        if (int(edges) < in(v)) visit(int(edges), in(v));
+        if (out(v) < n_) visit(out(v), n_);
+    }
+
+    template <class F>
+    void for_subtree(int v, int r, bool edges, F&& visit) const {
+        check_vertex(v);
+        check_vertex(r);
+        if (v == r) {
+            if (int(edges) < n_) visit(int(edges), n_);
+        } else if (!is_ancestor(v, r)) {
+            if (in(v) + int(edges) < out(v)) visit(in(v) + int(edges), out(v));
+        } else {
+            int c = kth_ancestor(r, depth_[r] - depth_[v] - 1);
+            for_outside(c, edges, visit);
+        }
+    }
+};
+
+namespace euler_tour_detail {
+template <class S, auto e, class W>
+std::vector<S> edge_values(const Tree<W>& tree, const EulerTourIndex& index) {
+    std::vector<S> a;
+    if constexpr (!std::is_constructible_v<S, const W&>) {
+        a.assign(tree.size() - 1, e());
+    } else if (tree.get_depth(tree.get_root()) == 0) {
+        a.reserve(tree.size() - 1);
+        for (int i = 0; i < tree.size() - 1; ++i)
+            a.emplace_back(tree.get_parent_edge(index.edge_to_vertex(i))->cost);
+    } else {
+        a.reserve(tree.size() - 1);
+        std::vector<const W*> weights(tree.size() - 1);
+        for (int v = 0; v < tree.size(); ++v)
+            for (const auto& edge : tree[v]) {
+                if (edge.id < 0 || edge.id >= tree.size() - 1)
+                    throw std::invalid_argument("EulerTour: invalid edge id");
+                if (index.edge_to_vertex(edge.id) == edge.to) weights[edge.id] = &edge.cost;
+            }
+        for (auto w : weights) a.emplace_back(*w);
+    }
+    return a;
+}
+} // namespace euler_tour_detail
+
+#endif // EulerTourIndex_HPP
