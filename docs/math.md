@@ -7,7 +7,7 @@ documentation_of: //Math/math.hpp
 
 負数を含む切り捨て・切り上げ除算、整数の平方根、累乗、2 を底とする対数、整数の $k$ 乗根を求めます。除算の丸め方向を明示したいときは `math::floor`、`math::ceil` を使います。整数の $k$ 乗根は、切り捨てを `math::kth_root_integer`、切り上げを `math::kth_root_integer_ceil` で求めます。どちらも `Math/math.hpp` を読み込むだけで使えます。互換のため、グローバル名 `kth_root_integer`、`kth_root_integer_ceil` も同じ関数を指します。素数判定の `IsPrime` は含まれないので、[is_prime](https://mkr33m.github.io/mkreem_library/Math/is_prime.hpp.html) の専用ヘッダーを読み込んでください。
 
-そのほかの整数関数を、用途別の 6 つの節にまとめています。関数名はすべて `math::` 内で、グローバル名があるのは `kth_root_integer`、`kth_root_integer_ceil` だけです。各節の例は、結果を `assert` で示した短いプログラムです。前提を満たさない呼び出しは `assert` に失敗します（`NDEBUG` を定義すると検査されず、結果は保証されません）。
+そのほかの整数関数を、用途別の 6 つの節にまとめています。関数名はすべて `math::` 内で、グローバル名があるのは `kth_root_integer`、`kth_root_integer_ceil` だけです。各節の例は、結果を `assert` で示した短いプログラムです。前提を `assert` で検査するのは一部だけです。たとえば `math::pow` の結果が `ll` に収まるかは検査されません。`uint64_t` を受け取る関数に負の値を渡すと大きな正の値に変換されますが、これも検査されません。呼び出し側で制約を守ってください。検査される前提も、`NDEBUG` を定義すると検査されず、前提を満たさない呼び出しの結果は保証されません。
 
 | 節 | 用途 | 関数 |
 | --- | --- | --- |
@@ -110,8 +110,8 @@ int main() {
 constexpr ll pow(ll n, ll e);
 template <typename T> constexpr T floor(const T& x, const T& m);
 template <typename T> constexpr T ceil(const T& x, const T& m);
-template <class X, class M> constexpr auto floor(X x, M m);  // X と M が異なる型のとき
-template <class X, class M> constexpr auto ceil(X x, M m);   // X と M が異なる型のとき
+template <int = 0, class X, class M> constexpr auto floor(X x, M m);  // X と M が異なる型のとき
+template <int = 0, class X, class M> constexpr auto ceil(X x, M m);   // X と M が異なる型のとき
 template <typename T> T sqrt_floor(T n);
 template <typename T> T sqrt_ceil(T n);
 template <typename T> bool is_square(T n);
@@ -122,7 +122,7 @@ uint64_t kth_root_integer(uint64_t a, int k);
 uint64_t kth_root_integer_ceil(uint64_t a, int k);
 ```
 
-- `floor`、`ceil` は 2 つの引数の型が異なってもかまいません（`math::floor(-7, 3LL)` は `long long` の $-3$）。戻り値の型は「除算・剰余・丸め」の節の規則で決まり、同じ型ならその型です。符号なし型も使えます。$m\le0$ は `assert` に失敗します。
+- `floor`、`ceil` は 2 つの引数の型が異なってもかまいません。その場合は型を指定せず、`math::floor(-7, 3LL)`（`long long` の $-3$）のように推論させます。戻り値の型は「除算・剰余・丸め」の節の規則で決まり、同じ型ならその型です。`math::floor<T>(x, m)`、`math::ceil<T>(x, m)` と型 `T` を明示すると、先頭が非型引数の型違い用の宣言は候補から外れ、`const T&` を受け取る宣言になります。従来どおり $x$ と $m$ をどちらも `T` に変換して計算し、結果も `T` です（`math::ceil<int>(-1, 2U)` は `int` の 0）。`T` で表せない値は変換で変わるので、型違いの引数は推論に任せてください。符号なし型も使えます。$m\le0$ は `assert` に失敗します。
 - `sqrt_floor`、`sqrt_ceil` は 64 bit 以下の整数に加えて、`__int128_t` と `__uint128_t` でも使えます。負数は `assert` に失敗します。64 bit 以下の整数では `uint64_t` 全域を扱えます。
 - `is_square` は内部で `sqrt_floor` を使うので、同じ型が使えます。
 - `log2_floor` は従来の `ll` 版に加えて、`unsigned long` など 64 bit の符号なし型も受け取ります。$2^{63}$ 以上でも値を失いません。`log2_ceil` の引数は `uint64_t` です。負の値を渡すと大きな正の値に変換されるので、必ず非負で呼んでください。
@@ -255,7 +255,8 @@ int main() {
 - 和の引数と戻り値は `ll` で、和が `ll` に収まらないと `assert` に失敗します。途中は 128 bit で計算するので、和が収まれば途中であふれません。空の和（`range_sum(l, l)`、`arith_sum(a, d, 0)`）は 0 です。
 - `triangular` は $n\le4294967295$、`square_sum` は $n\le3024616$ が和が `ll` に収まる最大です。
 - `count_multiples`・`count_congruent` は $l\le r$ と $m>0$ が必要で、個数を `uint64_t` で返します。$l=r$ なら 0 です。`count_congruent` の $a$ は区間の外や負の値でもかまいません。`count_multiples(l, r, m)` は `count_congruent(l, r, m, 0)` と同じ値です。
-- 閉区間 $[L,R]$ には $r=R+1$ を渡します（ABC334 B は `count_congruent(L, R + 1, M, A)`）。
+- 閉区間 $[L,R]$ には、$R+1$ が `ll` に収まるときだけ $r=R+1$ を渡します（ABC334 B は `count_congruent(L, R + 1, M, A)`）。
+- $R$ が `LLONG_MAX` のときは $R+1$ があふれるので、$[L,R)$ の個数に、$R$ 自身が条件を満たすか（$R\equiv A\pmod M$ なら 1、違えば 0）を別に判定して足します。`count_congruent(L, R, M, A) + (math::mod(R, M) == math::mod(A, M))` です。`count_multiples` なら $A=0$ とみなします。足した結果が `uint64_t` に収まる必要があり、$L$ が `LLONG_MIN` で $M=1$ だと $2^{64}$ 個になり収まりません。
 - 時間はどれも $O(1)$ です。
 
 ## ビットと 2 の冪
@@ -349,7 +350,7 @@ int main() {
 - `base < 2` は `assert` に失敗します。`digits` の各要素は、0 以上 `base` 未満の `int` です。
 - `from_digits(v, base)` は、`std::vector<int>`、`std::array<int, N>`、`{1, 2, 3}` など、範囲 `for` で読める列を受け取ります。各要素は 0 以上 `base` 未満の整数で、文字 `'7'` ではなく値 7 を渡します。
 - `from_digits` と `reverse_digits` は、結果が `uint64_t` に収まらないと `assert` に失敗します（`reverse_digits(UINT64_MAX)` など）。10 進数の $n$ が 19 桁以下なら、反転しても収まります。
-- `is_palindrome` は下半分の桁だけを反転するので、`uint64_t` のどんな $n$ でも使えます。
+- `is_palindrome` は、どの基数でも `uint64_t` のどんな $n$ にも使えます。`reverse_digits` と違い、反転した数が `uint64_t` に収まる必要はありません。2 進ではビット反転の専用処理で全体を反転して比べ、反転しても 64 bit に収まります。2 進以外では、下半分の桁だけを反転して比べます。
 - $d$ は $n$ の桁数で、64 bit では 2 進で最大 64、10 進で最大 20 です。$L$ は `from_digits` に渡す列の長さです。
 
 ## その他の整数関数
@@ -399,7 +400,7 @@ int main() {
 - `abs_diff(a, b)` の $a,b$ は 64 bit 以下の整数で、符号付きと符号なしを混ぜてもかまいません。符号付きどうし、または符号なしどうしなら $\lvert a-b\rvert$ は必ず `uint64_t` に収まります（`abs_diff(LLONG_MIN, LLONG_MAX)` は $2^{64}-1$）。混ぜるときは、差が `uint64_t` に収まらないと `assert` に失敗します。
 - `is_kth_power(n, k)` の $n$ は 64 bit 以下の整数で、負でもかまいません。$n<0$ は $k$ が奇数のときだけ $\lvert n\rvert$ を調べ、偶数なら `false` です。判定は厳密で、内部では整数の $k$ 乗根（`kth_root_integer`）と平方根を使います。
 - `gcd_all`・`lcm_all` は、`std::vector` などの範囲 `for` で読める列と、`{a, b, c}` を受け取ります。`{a, b, c}` は全要素が同じ型でなければなりません。要素は 64 bit 以下の整数で、負の数は絶対値として扱い、戻り値は `uint64_t` です。`gcd_all` は空列や 0 だけの列で 0 を返します。`lcm_all` は 0 を含むと、途中の積があふれていても 0 を返します。0 を含まない列では、結果が `uint64_t` に収まらないと `assert` に失敗します。$L$ は列の長さ、$M$ は要素の絶対値の最大です。
-- `xor_prefix(n)` だけは $n$ を含む $[0,n]$ で、`xor_range(l, r)` は半開区間 $[l,r)$ です。閉区間 $[L,R]$ の XOR は `xor_range(L, R + 1)` で求めます（ABC121 D）。`xor_prefix(n)` は $n\bmod4$ が 0, 1, 2, 3 のとき、順に $n$、1、$n+1$、0 です。
+- `xor_prefix(n)` だけは $n$ を含む $[0,n]$ で、`xor_range(l, r)` は半開区間 $[l,r)$ です。閉区間 $[L,R]$ の XOR は、$R+1$ が `uint64_t` に収まるとき `xor_range(L, R + 1)` で求めます（ABC121 D）。$R$ が `UINT64_MAX` でも、`math::xor_prefix(R) ^ (L ? math::xor_prefix(L - 1) : 0)` で求まります。`xor_prefix(n)` は $n\bmod4$ が 0, 1, 2, 3 のとき、順に $n$、1、$n+1$、0 です。
 
 ## 整数 k 乗根
 
