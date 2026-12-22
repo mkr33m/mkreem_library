@@ -4,6 +4,7 @@ import hashlib
 from pathlib import Path
 import re
 import subprocess
+import time
 from tempfile import TemporaryDirectory
 
 
@@ -17,10 +18,10 @@ def complete(directory):
     return bool(inputs) and all(path.with_suffix(".out").is_file() for path in inputs)
 
 
-def main():
+def download(paths):
     urls = {
         url
-        for path in Path("tests/verify").rglob("*.test.cpp")
+        for path in paths
         for url in PROBLEM.findall(path.read_text(encoding="utf-8"))
     }
     for url in sorted(urls):
@@ -30,15 +31,23 @@ def main():
         if complete(target):
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(dir=target.parent) as staging:
-            samples = Path(staging) / "test"
-            subprocess.run(["oj", "download", "--silent", "-d", str(samples), url], check=True)
-            if not complete(samples):
-                raise ValueError(f"No complete sample cases for {url}")
-            if target.exists():
-                target.rmdir()
-            samples.rename(target)
+        for attempt in range(2):
+            with TemporaryDirectory(dir=target.parent) as staging:
+                samples = Path(staging) / "test"
+                try:
+                    subprocess.run(["oj", "download", "--silent", "-d", str(samples), url], check=True)
+                except subprocess.CalledProcessError:
+                    if attempt:
+                        raise
+                    time.sleep(3)
+                    continue
+                if not complete(samples):
+                    raise ValueError(f"No complete sample cases for {url}")
+                if target.exists():
+                    target.rmdir()
+                samples.rename(target)
+                break
 
 
 if __name__ == "__main__":
-    main()
+    download(Path("tests/verify").rglob("*.test.cpp"))

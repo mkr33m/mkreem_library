@@ -27,6 +27,7 @@ jobs:
       head: ${{ steps.target.outputs.head }}
       branch: ${{ steps.target.outputs.branch }}
       changed: ${{ steps.patch.outputs.changed }}
+      artifact: claude-docs-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Resolve trusted PR
         id: target
@@ -121,7 +122,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      actions: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -137,7 +137,7 @@ jobs:
 
       - uses: actions/download-artifact@v5
         with:
-          name: claude-docs-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ needs.draft.outputs.artifact }}
           path: ${{ runner.temp }}/candidate
 
       - name: Check and apply Markdown-only patch
@@ -156,7 +156,7 @@ jobs:
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m 'docs: update reference with Claude'
 
-      - name: Publish to the unchanged PR head and run Verify
+      - name: Publish to the unchanged PR head
         working-directory: target
         env:
           GH_TOKEN: ${{ github.token }}
@@ -173,5 +173,4 @@ jobs:
             ' >/dev/null
           gh auth setup-git
           git -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/$BRANCH"
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/dispatches" -f ref="$BRANCH"
-          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Claude docs: $(git rev-parse HEAD) — Markdown-only patch validated and Verify dispatched. Review the latest diff and CI before merging. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Claude docs: $(git rev-parse HEAD) — Review this Markdown-only patch. Record the reviewed SHA in the PR description to start pull_request CI. Wait for Library CI before merging. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

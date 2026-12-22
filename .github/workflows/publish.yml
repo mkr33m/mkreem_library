@@ -1,0 +1,76 @@
+name: Publish verified reference
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      published: ${{ steps.check.outputs.publish }}
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Reject superseded deployments including retries of older runs
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
+          if [[ "$latest" == "$GITHUB_SHA" ]]; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping obsolete revision $GITHUB_SHA. Current main is $latest." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Publish the artifact
+        if: steps.check.outputs.publish == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ inputs.artifact }}
+      - name: Confirm the public source revision
+        if: steps.check.outputs.publish == 'true'
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for attempt in {1..12}; do
+            if revision="$(curl --fail --silent --max-time 10 "${SITE_URL%/}/source-revision.txt?revision=$GITHUB_SHA")" &&
+               [ "$revision" = "$GITHUB_SHA" ]; then
+              echo "Published $revision at $SITE_URL"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The live site did not serve source revision $GITHUB_SHA"
+          exit 1
+
+  public:
+    name: Check live reference
+    needs: deploy
+    if: needs.deploy.outputs.published == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: bash .github/ci/run.sh public
+        env:
+          SITE_URL: ${{ needs.deploy.outputs.url }}
