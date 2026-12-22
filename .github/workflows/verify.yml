@@ -132,6 +132,15 @@ jobs:
           g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror tests/subset.cpp -o "$RUNNER_TEMP/subset-release"
           "$RUNNER_TEMP/subset-release"
 
+      - name: Check prime tables, integer roots, powers and rounding
+        run: |
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/integer_math.cpp -o "$RUNNER_TEMP/integer-math"
+          "$RUNNER_TEMP/integer-math"
+          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror \
+            tests/integer_math.cpp -o "$RUNNER_TEMP/integer-math-release"
+          "$RUNNER_TEMP/integer-math-release"
+
       - name: Check 64-bit factorization and divisor order
         run: |
           g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
@@ -296,6 +305,12 @@ jobs:
         run: |
           for test in submask grouping; do
             grep -Fq "tests/verify/macros/$test.test.cpp" _site/Others/macros.hpp.html
+          done
+
+      - name: Check integer math Verify links
+        run: |
+          for header in is_prime kth_root_integer math; do
+            grep -Fq 'tests/verify/integer_math/' "_site/Math/$header.hpp.html"
           done
 
       - name: Check factorization and divisor Verify links
@@ -504,6 +519,21 @@ jobs:
             grep -Fq '使用例' "$html"
             grep -Fq 'Verified with' "$html"
             grep -Fq 'tests/verify/search/' "$html"
+            echo "$url"
+          done
+
+      - name: Check public integer math examples and Verify links
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for header in is_prime kth_root_integer math; do
+            url="${SITE_URL%/}/Math/$header.hpp.html"
+            html="$RUNNER_TEMP/$header-page.html"
+            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+            grep -Fq "/blob/$GITHUB_SHA/Math/$header.hpp" "$html"
+            grep -Fq '使用例' "$html"
+            grep -Fq 'Verified with' "$html"
+            grep -Fq 'tests/verify/integer_math/' "$html"
             echo "$url"
           done
 
