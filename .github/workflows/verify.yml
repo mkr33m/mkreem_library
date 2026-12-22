@@ -21,42 +21,87 @@ env:
 
 jobs:
   regression:
-    name: Regression tests
+    name: Regression tests (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # Keep source and tests, omit five large historical binaries.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: &sources |
+            /*
+            !/Geometry/zzz
+            !/Graph/zzz
+            !/Math/zzz
+            !/String/zzz
+            !/ac-library/atcoder/zzz
       - uses: ./.github/actions/setup-verify
-      - run: bash .github/ci/run.sh regression
+      - run: bash .github/ci/run.sh regression ${{ matrix.shard }} ${{ strategy.job-total }}
+
+  plan:
+    name: Compare verification inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - &checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: *sources
+      - uses: ./.github/actions/setup-verify
+      - name: Restore main results for comparison
+        if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/verified.json
+          key: verify-main-v1-${{ github.event.pull_request.base.sha || github.event.before }}
+          restore-keys: verify-main-v1-
+      - id: plan
+        env:
+          MAIN_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CACHE_KEY: ${{ steps.cache.outputs.cache-matched-key }}
+        run: python .github/scripts/verify_shards.py plan
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verification-plan
+          path: ${{ runner.temp }}/plan/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
 
   verify:
     name: Verify (${{ matrix.shard }})
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
-    outputs:
-      count: ${{ steps.check.outputs.count }}
+        shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - name: Check out the source
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/setup-verify
-      - name: Restore proven AOJ results if the unchanged inputs cannot be tested
-        run: python .github/scripts/restore_aoj_verification.py
+      - &download-plan
+        uses: actions/download-artifact@v5
+        with:
+          name: verification-plan
+          path: ${{ runner.temp }}/plan
       - name: Verify assigned tests
-        id: check
         env:
           YUKICODER_TOKEN: ${{ secrets.YUKICODER_TOKEN }}
         run: |
-          echo "count=${{ strategy.job-total }}" >> "$GITHUB_OUTPUT"
-          python .github/scripts/verify_shards.py run ${{ matrix.shard }} ${{ strategy.job-total }} "$RUNNER_TEMP/results"
+          python .github/scripts/verify_shards.py run ${{ matrix.shard }}
           if test -f "$RUNNER_TEMP/aoj-verification-provenance.txt"; then
             cp "$RUNNER_TEMP/aoj-verification-provenance.txt" "$RUNNER_TEMP/results/aoj-${{ matrix.shard }}.txt"
           fi
@@ -76,22 +121,17 @@ jobs:
     outputs:
       pages_artifact: github-pages-${{ github.run_attempt }}
     steps:
-      - name: Check out the source
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/setup-verify
+      - *download-plan
       - uses: actions/download-artifact@v5
         with:
           pattern: verify-*
           path: ${{ runner.temp }}/results
           merge-multiple: true
       - name: Require a complete set of reports for this SHA
-        env:
-          COUNT: ${{ needs.verify.outputs.count }}
         run: |
-          python .github/scripts/verify_shards.py collect "$COUNT" "$RUNNER_TEMP/results"
+          python .github/scripts/verify_shards.py collect
           for note in "$RUNNER_TEMP"/results/aoj-*.txt; do
             if test -f "$note"; then
               cp "$note" "$RUNNER_TEMP/aoj-verification-provenance.txt"
@@ -101,7 +141,7 @@ jobs:
       - name: Generate the reference
         # Without GITHUB_TOKEN, this command generates files locally for the artifact.
         run: |
-          env -u GITHUB_TOKEN oj-verify docs
+          env -u GITHUB_TOKEN oj-verify docs -j 4
           # Link to this commit and wrap long include paths without changing the copied text.
           sed -i \
             -e "s@{{ site[.]github[.]repository_url }}/blob/master/@$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/@" \
@@ -118,6 +158,14 @@ jobs:
           destination: _site
           verbose: false
       - run: bash .github/ci/run.sh rendered
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: verified-inputs
+          path: ${{ runner.temp }}/verified.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
       - name: Upload the Pages artifact
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
@@ -127,7 +175,7 @@ jobs:
 
   required:
     name: Library CI
-    needs: [regression, verify, build]
+    needs: [regression, plan, verify, build]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -137,6 +185,7 @@ jobs:
       - name: Require every check to have succeeded
         run: |
           test "${{ needs.regression.result }}" = success
+          test "${{ needs.plan.result }}" = success
           test "${{ needs.verify.result }}" = success
           test "${{ needs.build.result }}" = success
       - name: Require the verified PR branch to include the current main
@@ -150,6 +199,17 @@ jobs:
             echo "::error::Update this branch with main and rerun the PR checks."
             exit 1
           fi
+      # Never save PR results or save until the complete main gate has passed.
+      - uses: actions/download-artifact@v5
+        if: github.event_name == 'push'
+        with:
+          name: verified-inputs
+          path: ${{ runner.temp }}
+      - uses: actions/cache/save@v5
+        if: github.event_name == 'push'
+        with:
+          path: ${{ runner.temp }}/verified.json
+          key: verify-main-v1-${{ github.sha }}
 
   publish:
     needs: [required, build]
