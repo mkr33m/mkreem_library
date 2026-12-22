@@ -146,4 +146,4 @@ auto moved = std::move(imos).build_flat();  // {7, 0, 0, 0, 0, 0}。imos の領�
 
 ## 仕組み
 
-$(H+1)\times(W+1)$ の差分配列を持ちます。`add(top, bottom, left, right, v)` は、差分の `(top, left)` と `(bottom, right)` に $+v$、`(top, right)` と `(bottom, left)` に $-v$ を加えるだけです。マス $(i,j)$ の値は、差分の $0\le i'\le i$、$0\le j'\le j$ の範囲の和です。復元では各行の差分を左から累積し、前の行のマスの値に足して、全マスを行優先に 1 回ずつ求めます。
+$(H+1)\times(W+1)$ の差分配列を持ちます。`add(top, bottom, left, right, v)` は、差分の `(top, left)` と `(bottom, right)` に $+v$、`(top, right)` と `(bottom, left)` に $-v$ を加えるだけです。マス $(i,j)$ の値は、差分の $0\le r\le i$、$0\le c\le j$ の範囲の和です。復元では各行の差分を左から累積し、前の行のマスの値に足して、全マスを行優先に 1 回ずつ求めます。
