@@ -94,19 +94,19 @@ $n$ は配列の長さ、$U$ は登録数 `size()`、$A$ は構築時に渡し�
 | `ZobristPrefix<T>(ctx, a)`、`ZobristPrefix<T>::from_ids(ctx, ids)` | 区間の多重集合。`get(l, r)` は $[l,r)$ のハッシュ。`equal(l, r, other, L, R)` は別の配列 `other` の $[L,R)$ と長さ・ハッシュが一致するか、`equal(l, r, L, R)` は同じ配列内の比較。`size()` は長さ | 構築 $O(nL)$、他は $O(1)$ |
 | `ZobristDistinct<T>(ctx, a)`、`ZobristDistinct<T>::from_ids(ctx, ids)` | 区間の集合。`get(l, r)` は $[l,r)$ の異なる値のハッシュの XOR。`size()` は長さ | 構築 $O(nL+n\log(n+2))$、`get` $O(\log(n+2))$ |
 | `zobrist_distinct_queries(ctx, a, ranges)`、`zobrist_distinct_queries_from_ids(ctx, ids, ranges)` | `ZobristDistinct::get` と同じ値をオフラインで求める。`ranges` は `std::vector<std::pair<int, int>>` の半開区間 $[l,r)$ で、結果は同じ順の `std::vector` | 全体で $O(nL+(n+q)\log(n+2))$ |
-| `PrefixSetEquality<T>(a, b)`、`PrefixSetEquality<T>::from_ids(ia, ib, universe)` | `equal(x, y)` は `a` の先頭 $x$ 個と `b` の先頭 $y$ 個の集合が一致するか。ハッシュを使わず衝突しない。`universe` は ID の個数（`ctx.size()`） | 構築 $O((n+m)L)$（$m$ は `b` の長さ）、`equal` $O(1)$ |
+| `PrefixSetEquality<T>(a, b)`、`PrefixSetEquality<T>::from_ids(ia, ib, universe)` | `equal(x, y)` は `a` の先頭 $x$ 個と `b` の先頭 $y$ 個の集合が一致するか。ハッシュを使わず衝突しない。`universe` は ID の個数（`ctx.size()`） | $n$、$m$ を `a`、`b` の長さとして、構築は整数型で期待 $O(n+m+1)$、`<` だけの型は `a` の整列を含めて $O(1+n\log(n+2)+(n+m)L)$。`from_ids` は作業配列の初期化を含めて $O(n+m+\mathrm{universe}+1)$ 時間、追加の一時領域は $O(\mathrm{universe}+1)$。`equal` は $O(1)$ |
 
 全出現の XOR に、区間内で直前にも同じ値がある出現のハッシュをもう一度 XOR すると、異なる値を 1 回ずつ XOR した結果になります。`ZobristDistinct` は直前の位置を鍵にしたウェーブレット行列、オフライン版は右端の昇順に Fenwick 木でこれを数えます。`PrefixSetEquality` は、`a` の接頭辞の集合が初出順に伸びる列になることを使い、`b` の接頭辞の値がすべて `a` にあり、初出順の番号の最大値が種類数に一致するときだけ `a` の接頭辞と一致とみなします。
 
 ### 集合・多重集合
 
-`ZobristSet<T> s(ctx)` は空、`ZobristSet<T> s(ctx, a)` は `a` の値で初期化します（構築 $O(U)$、$O(U+nL)$）。`ZobristMultiSet<T>` も同じです。値 `x` を渡す関数には、ID `k` を渡す `insert_id` などの `_id` 版があり、時間は $O(1)$ です。
+`ZobristSet<T> s(ctx)` は空、`ZobristSet<T> s(ctx, a)` は `a` の値で初期化します（構築 $O(U)$、$O(U+nL)$）。`ZobristMultiSet<T>` も同じです。値 `x` を渡す関数には、ID `k` を渡す `insert_id` などの `_id` 版があり、時間は $O(1)$ です。ただし、構築後に登録された値の ID を `insert`・`replace`（`_id` 版を含む）で初めて格納するとき、内部の個数配列を延ばす必要があれば、通常の時間に最悪 $O(U)$ が加わります。
 
 | 操作 | 内容 | 時間 |
 | --- | --- | --- |
 | `insert(x, n=1)` | `n` 個追加する。集合では $n>0$ を 1 個とみなす。変化したら `true`、`n=0` は何もしない | $O(L)$ |
 | `erase(x, n=1)` | `n` 個削除する。足りなければ何もせず `false`。集合では $n>0$ を 1 個とみなす | $O(L)$ |
-| `replace(x, y, n=1)` | `x` の `n` 個を `y` に移す。`x == y`、`n=0`、`x` が足りないときは何もせず `false` | $O(L)$ |
+| `replace(x, y, n=1)` | `x` の `n` 個を `y` に移す。集合では $n>0$ を 1 個とみなし、`y` が既にあれば異なる値の数が 1 減る。`x == y`、`n=0`、`x` が足りないときは何もせず `false` | $O(L)$ |
 | `count(x)`、`contains(x)` | 個数（`std::uint64_t`）、1 個以上あるか。未登録の値は 0 個として扱う | $O(L)$ |
 | `size()`、`distinct_size()`、`empty()` | 総個数（集合では異なる値の数と同じ）、異なる値の数、空か | $O(1)$ |
 | `hash()` | 集合は異なる値のハッシュの XOR、多重集合は個数 × ハッシュの和 | $O(1)$ |
@@ -135,13 +135,13 @@ $n$ は配列の長さ、$U$ は登録数 `size()`、$A$ は構築時に渡し�
 
 ### 集合の走査と世代配列
 
-`hash_set` と `hash_pref_xor`（`_ids` 版を含む）は、初出の判定に表が持つ世代配列（値ごとに最後に見た走査の番号を持つ配列）を使います。そのため呼び出しごとに配列を消す必要がなく、初期化の時間は掛かりません。ただし `const` 関数なのにこの配列を書き換え、配列はコンテキストのコピー間で共有されます。同じ表を使うコンテキストをスレッド間で同時に呼ぶとデータ競合になるので、並行して使うならスレッドごとに別のコンテキストを作るか、排他制御してください。`register_value` も表を変更するため、他のどの関数とも並行できません。配列の大きさは `unsigned` を $U$ 個で、最初の集合走査で確保され、登録が増えると次の走査で延びます。`hash_multiset`、`hash_pref_sum`、`hash_pref_parity`、`ZobristSet` などは使いません。
+`hash_set` と `hash_pref_xor`（`_ids` 版を含む）は、初出の判定に表が持つ世代配列（値ごとに最後に見た走査の番号を持つ配列）を使います。そのため呼び出しごとに配列を消す必要はありません。ただし `const` 関数なのにこの配列を書き換え、配列はコンテキストのコピー間で共有されます。同じ表を使うコンテキストをスレッド間で同時に呼ぶとデータ競合になるので、並行して使うならスレッドごとに別のコンテキストを作るか、排他制御してください。`register_value` も表を変更するため、他のどの関数とも並行できません。配列の大きさは `unsigned` を $U$ 個で、最初の集合走査で確保され、登録が増えると次の走査で延びます。この確保・延長（`resize`）と、世代番号が `unsigned` を一周したときの全消去（`fill`）では、通常の時間に追加で最悪 $O(U)$ かかります。`hash_multiset`、`hash_pref_sum`、`hash_pref_parity`、`ZobristSet` などは使いません。
 
 ### 衝突
 
 ハッシュは、値ごとの乱数を独立な一様乱数とみなした確率的な判定で、一致しても衝突の可能性があります。異なる二つの集合が衝突する確率は、31 bit で約 $2^{-31}$、64 bit で約 $2^{-64}$ です（128 bit はさらに小さくなります）。31 bit のまま大量の比較をする提出では、偽陽性に注意してください。
 
-和は mod $2^{64}$ で計算します（128 bit は上下を別々に mod $2^{64}$）。二つの多重集合の個数の差がすべて $2^s$ の倍数だと、衝突確率は少なくとも $2^{s-64}$ になります。長さ $n$ の配列から作る限り $2^s\le n$ なので高々 $n/2^{64}$ ですが、`ZobristMultiSet::insert(x, c)` に $2^{32}$ を超えるような個数 `c` を直接入れる極端な使い方では、無視できなくなります。XOR を使う集合（`ZobristSet`、`hash_pref_xor`）は影響を受けません。
+31 bit の和は `long long` の通常の加算です。64 bit の和は mod $2^{64}$、128 bit は上下を別々に mod $2^{64}$ で計算します。64 / 128 bit では、異なる二つの多重集合について、値ごとの個数の差のすべてを割り切る最大の 2 冪を $2^s$ とします（異なるので $s<64$）。乱数を独立な一様乱数とみなしたモデルでは、1 成分（64 bit は全体、128 bit は上下の一方）が衝突する確率は $2^{s-64}$、128 bit で上下が同時に衝突する確率は $2^{2(s-64)}$ です。ただし実装が独立性を保証するわけではなく、これは目安です。個数の差に奇数がある通常の入力は $s=0$ で、1 成分の確率は上で述べた $2^{-64}$ です。$s>0$ になるのは差がすべて偶数という例外的な入力に限られます。長さ $n$ の配列から作る限り $2^s\le n$ なので確率は高々 $n/2^{64}$ ですが、`ZobristMultiSet::insert(x, c)` に $2^{32}$ を超えるような個数 `c` を直接入れる極端な使い方では、無視できなくなります。XOR を使う集合（`ZobristSet`、`hash_pref_xor`）は影響を受けません。
 
 ### 空間
 
@@ -155,5 +155,5 @@ $n$ は配列の長さ、$U$ は登録数 `size()`、$A$ は構築時に渡し�
 | --- | --- |
 | `std::out_of_range` | 未登録の値（`id`、`val`、`encode`、値を渡す走査・構築、`insert`、`replace`）、範囲外の ID（`val_id`、`_ids` 版、`_id` 版、`from_ids`、`position_key`）、範囲外の添字・区間（`ZobristPrefix`、`ZobristDistinct`、`zobrist_distinct_queries`、`PrefixSetEquality::equal`）、`dense` の値域外 |
 | `std::invalid_argument` | 表を共有しない `ZobristPrefix::equal`、`universe` が負の `PrefixSetEquality::from_ids` |
-| `std::length_error` | ID が `int` に収まらない、`dense` の `m` が負または `T` の範囲を超える、配列長が `int` を超える（`ZobristDistinct`、オフライン版、`PrefixSetEquality`、31 bit の和） |
+| `std::length_error` | ID が `int` に収まらない、`dense(m)` の `m` が負、または $m>0$ で $m-1$ が `T` の最大値を超える（8 bit の `unsigned char` でも $m=256$ は可）、配列長が `int` を超える（`ZobristDistinct`、オフライン版、`PrefixSetEquality`、31 bit の和） |
 | `std::overflow_error` | `ZobristMultiSet` の総個数が $2^{64}-1$ を超える |
