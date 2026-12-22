@@ -100,31 +100,45 @@ namespace math::detail {
         return r;
     }
 
+    // x^k - 1 を UINT64_MAX で飽和させると、a = UINT64_MAX も含め比較 1 回で判定できる。
     template<int First, int Last, int Bits>
-    inline std::uint64_t small_root(std::uint64_t a, int k) {
-        static_assert(First * Bits >= 64); // 答えは 2^Bits 未満
-        // x^k - 1 を UINT64_MAX で飽和させると、a = UINT64_MAX も含め比較 1 回で判定できる。
-        static constexpr auto power = [] {
-            std::array<std::array<std::uint64_t, 1 << Bits>, Last - First> p{};
-            for (int x = 1; x < (1 << Bits); ++x) {
-                std::uint64_t v = 1;
-                for (int e = 1; e < Last; ++e) {
-                    v = v <= UINT64_MAX / x ? v * x : 0;
-                    if (e >= First) p[e - First][x] = v - 1;
-                }
+    inline constexpr auto root_powers = [] {
+        std::array<std::array<std::uint64_t, 1 << Bits>, Last - First> p{};
+        for (int x = 1; x < (1 << Bits); ++x) {
+            std::uint64_t v = 1;
+            for (int e = 1; e < Last; ++e) {
+                v = v <= UINT64_MAX / x ? v * x : 0;
+                if (e >= First) p[e - First][x] = v - 1;
             }
-            return p;
-        }();
-        // 呼び出し時点で答えは 2 以上。
-        if constexpr (Bits == 2) return 2 + (power[k - First][3] < a);
-        int r = 0;
+        }
+        return p;
+    }();
+
+    template<bool Exact, int First, int Last, int Bits>
+    inline auto small_root(std::uint64_t a, int k) {
+        static_assert(First * Bits >= 64); // 答えは 2^Bits 未満
+        // 答えは 2 以上。2 bit の場合は 3 に届くかの比較 1 回で済む。
+        const auto& row = root_powers<First, Last, Bits>[k - First];
+        int r = Bits == 2 ? 2 : 0;
 #if defined(__GNUC__) && __GNUC__ >= 8
 #pragma GCC unroll 8
 #endif
-        for (int i = Bits - 1; i >= 0; --i) {
-            r += (power[k - First][r + (1 << i)] < a) << i;
+        for (int i = Bits == 2 ? 0 : Bits - 1; i >= 0; --i) {
+            r += (row[r + (1 << i)] < a) << i;
         }
-        return r;
+        // x^k - 1 の表から完全冪かも判定できる。
+        if constexpr (Exact) return row[r] == a - 1;
+        else return std::uint64_t(r);
+    }
+
+    template<bool Exact>
+    inline auto small_root(std::uint64_t a, int k) {
+        if (k >= 32) return small_root<Exact, 32, 64, 2>(a, k);
+        if (k >= 22) return small_root<Exact, 22, 32, 3>(a, k);
+        if (k >= 16) return small_root<Exact, 16, 22, 4>(a, k);
+        if (k >= 13) return small_root<Exact, 13, 16, 5>(a, k);
+        if (k >= 11) return small_root<Exact, 11, 13, 6>(a, k);
+        return small_root<Exact, 9, 11, 8>(a, k);
     }
 
 } // namespace math::detail
@@ -171,14 +185,15 @@ namespace math {
             std::conditional_t<(sizeof(M) < sizeof(ll)), ll, __int128_t>, std::common_type_t<X, M>>;
     }
 
-    template<class X, class M, std::enable_if_t<!std::is_same_v<X, M>, int> = 0>
+    // 先頭を非型引数にし、floor<T> / ceil<T> と型を明示した呼び出しは従来の関数に限定する。
+    template<int = 0, class X, class M, std::enable_if_t<!std::is_same_v<X, M>, int> = 0>
     constexpr auto floor(X x, M m) {
         using T = detail::DivType<X, M>;
         assert(m > 0);
         return math::floor(T(x), T(m));
     }
 
-    template<class X, class M, std::enable_if_t<!std::is_same_v<X, M>, int> = 0>
+    template<int = 0, class X, class M, std::enable_if_t<!std::is_same_v<X, M>, int> = 0>
     constexpr auto ceil(X x, M m) {
         using T = detail::DivType<X, M>;
         assert(m > 0);
@@ -318,8 +333,9 @@ namespace math {
         assert(l <= r && m > 0);
         using U = std::uint64_t;
         const U len = U(r) - U(l), delta = U(a) - U(l);
-        const U d = (a < l ? ~delta : delta) % U(m);
-        const U offset = a < l ? U(m) - 1 - d : d;
+        const U mask = U(0) - U(a < l);
+        const U d = (delta ^ mask) % U(m);
+        const U offset = (d ^ mask) + (U(m) & mask); // a < l なら m-1-d、他は d
         return len / U(m) + (offset < len % U(m));
     }
 
@@ -372,12 +388,7 @@ namespace math {
         if (k == 1) return a;
         if (k == 2) return detail::sqrt_floor_u64(a);
         if (k >= 64 || (a >> k) == 0) return a != 0;
-        if (k >= 32) return detail::small_root<32, 64, 2>(a, k);
-        if (k >= 22) return detail::small_root<22, 32, 3>(a, k);
-        if (k >= 16) return detail::small_root<16, 22, 4>(a, k);
-        if (k >= 13) return detail::small_root<13, 16, 5>(a, k);
-        if (k >= 11) return detail::small_root<11, 13, 6>(a, k);
-        if (k >= 9) return detail::small_root<9, 11, 8>(a, k);
+        if (k >= 9) return detail::small_root<false>(a, k);
         if (k == 8) return detail::fixed_root<8, 255>(a);
         if (k == 7) return detail::fixed_root<7, 565>(a);
         if (k == 6) return detail::fixed_root<6, 1625>(a);
@@ -409,7 +420,7 @@ namespace math {
 
     // 0 のとき msb と lsb は -1、bit_width と lowbit は 0。
     constexpr int bit_width(std::uint64_t n) {
-        return detail::log2_floor_u64(n) + 1;
+        return n ? detail::log2_floor_u64(n) + 1 : 0;
     }
 
     constexpr int msb(std::uint64_t n) {
@@ -480,15 +491,14 @@ namespace math {
             const auto x = kth_root_integer(a, 3);
             return x * x * x == a;
         }
-        // 切り捨て根なので、使う冪はすべて a 以下。
-        auto x = kth_root_integer(a, k);
-        std::uint64_t p = 1;
-        while (true) {
-            if (k & 1) p *= x;
-            k >>= 1;
-            if (!k) return p == a;
-            x *= x;
-        }
+        if (k >= 9) return detail::small_root<true>(a, k);
+        const auto x = kth_root_integer(a, k);
+        // 切り捨て根なので x^k は a 以下。
+        if (k == 4) return detail::root_power<4>(x) == a;
+        if (k == 5) return detail::root_power<5>(x) == a;
+        if (k == 6) return detail::root_power<6>(x) == a;
+        if (k == 7) return detail::root_power<7>(x) == a;
+        return detail::root_power<8>(x) == a;
     }
 
     template<class T>
@@ -596,12 +606,14 @@ namespace math {
 
     constexpr int digit_count(std::uint64_t n, int base = 10) {
         assert(base >= 2);
-        if (n < unsigned(base)) return 1;
         if (base == 10) {
+            // 最下位ビットを立てても 10 の正の冪をまたがない。0 も 1 桁として扱える。
+            n |= 1;
             // 1 <= w <= 64 で floor(w log10(2)) と一致。10^e を境に 1 桁補正する。
             int e = ((detail::log2_floor_u64(n) + 1) * 1233) >> 12;
             return e + (n >= detail::decimal_powers[e]);
         }
+        if (n < unsigned(base)) return 1;
         if ((base & (base - 1)) == 0)
             return 1 + detail::log2_floor_u64(n) / detail::log2_floor_u64(base);
         const std::uint64_t pair_base = std::uint64_t(base) * base;

@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <numeric>
 #include <random>
+#include <type_traits>
 #include <vector>
 #include "../Math/math.hpp"
 
@@ -22,6 +23,9 @@ static_assert(math::mod(-7, 3) == 2 && math::round_div(-3, 2) == -2);
 static_assert(math::mul_cap(UINT64_MAX, 2, 13) == 13);
 static_assert(math::bit_width(UINT64_MAX) == 64 && math::digit_count(UINT64_MAX) == 20);
 
+static_assert(std::is_same_v<decltype(math::floor<ll>(7LL, 3ULL)), ll>);
+static_assert(std::is_same_v<decltype(math::ceil<int>(-1, 2U)), int>);
+static_assert(std::min(1, math::ceil<int>(-1, 2U)) == 0);
 static_assert(math::floor(-7LL, 3U) == -3 && math::ceil(-7, 3U) == -2);
 static_assert(math::mod(-1LL, UINT64_MAX) == __int128_t(UINT64_MAX) - 1);
 static_assert(math::ceil(UINT64_MAX, 2) == (U64(1) << 63));
@@ -138,6 +142,17 @@ void check_misc() {
     CHECK(math::is_kth_power((U64(1) << 63), 63));
     CHECK(math::is_cube(2642245ULL * 2642245 * 2642245));
     CHECK(math::is_kth_power(4294967295ULL * 4294967295, 2));
+    // x^k の前後を調べ、特に表の比較が飽和する境界を確かめる。
+    for (U64 x = 2; x <= 256; ++x) {
+        U128 p = x;
+        for (int k = 2; k < 64; ++k) {
+            p *= x;
+            if (p > UINT64_MAX) break;
+            CHECK(math::is_kth_power(U64(p), k));
+            CHECK(!math::is_kth_power(U64(p - 1), k));
+            if (p < UINT64_MAX) CHECK(!math::is_kth_power(U64(p + 1), k));
+        }
+    }
     CHECK(math::xor_prefix(UINT64_MAX) == 0);
     CHECK(math::xor_range(UINT64_MAX - 1, UINT64_MAX) == UINT64_MAX - 1);
     for (U64 l = 0; l < 100; ++l) {

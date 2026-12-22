@@ -105,6 +105,18 @@ int main() {
             return rev;
         },
         [](const Query& q) { return math::reverse_digits(q.n); });
+    compare(data, "is_kth_power", "root_then_power",
+        [](const Query& q) {
+            int k = 1 + q.a % 64;
+            U64 x = math::kth_root_integer(q.n, k), p = 1;
+            while (true) {
+                if (k & 1) p *= x;
+                k >>= 1;
+                if (!k) return p == q.n;
+                x *= x;
+            }
+        },
+        [](const Query& q) { return math::is_kth_power(q.n, 1 + q.a % 64); });
     compare(data, "xor_range", "switch",
         [](const Query& q) {
             auto prefix = [](U64 end) -> U64 {
