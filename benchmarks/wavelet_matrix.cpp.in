@@ -1,0 +1,231 @@
+// g++ -std=c++17 -O3 -DNDEBUG -march=native -x c++ benchmarks/wavelet_matrix.cpp.in -o bench
+// ./bench [n=200000] [queries=200000] [rounds=5]
+#include "../DataStructure/WaveletMatrix.hpp"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <iomanip>
+#include <iostream>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <vector>
+
+using Key = std::uint32_t;
+using Clock = std::chrono::steady_clock;
+
+// 比較用。値域に合わせた段数で固定し、32 bit ごとに累積 popcount を持つ。
+template<int Bits>
+class PlainMatrix {
+    struct Level {
+        int zeros;
+        std::vector<Key> words;
+        std::vector<int> rank;
+
+        int ones(int r) const {
+            const Key mask = (Key(1) << (r & 31)) - 1;
+            return rank[r >> 5] + __builtin_popcount(words[r >> 5] & mask);
+        }
+    };
+    Level levels[Bits];
+
+public:
+    explicit PlainMatrix(std::vector<Key> a) {
+        const int n = int(a.size());
+        std::vector<Key> next(n);
+        for (int h = Bits - 1; h >= 0; --h) {
+            Level& lv = levels[h];
+            lv.words.assign(n / 32 + 1, 0);
+            lv.rank.resize(n / 32 + 1);
+            int zeros = 0;
+            for (int i = 0; i < n; ++i) {
+                const Key bit = (a[i] >> h) & 1;
+                lv.words[i >> 5] |= bit << (i & 31);
+                zeros += !bit;
+            }
+            for (int i = 1; i <= n / 32; ++i) {
+                lv.rank[i] = lv.rank[i - 1] + __builtin_popcount(lv.words[i - 1]);
+            }
+            lv.zeros = zeros;
+            if (h == 0) break;
+            int left = 0, right = zeros;
+            for (Key v : a) next[((v >> h) & 1) ? right++ : left++] = v;
+            a.swap(next);
+        }
+    }
+
+    std::size_t memory_usage() const {
+        std::size_t bytes = 0;
+        for (const auto& lv : levels) {
+            bytes += lv.words.capacity() * sizeof(Key) + lv.rank.capacity() * sizeof(int);
+        }
+        return bytes;
+    }
+
+    Key kth_smallest(int l, int r, int k) const {
+        Key answer = 0;
+        for (int h = Bits - 1; h >= 0; --h) {
+            const Level& lv = levels[h];
+            const int x = lv.ones(l), y = lv.ones(r), cnt = r - l - (y - x);
+            if (k < cnt) {
+                l -= x;
+                r -= y;
+            } else {
+                k -= cnt;
+                l = lv.zeros + x;
+                r = lv.zeros + y;
+                answer |= Key(1) << h;
+            }
+        }
+        return answer;
+    }
+
+    int count_lt(int l, int r, Key value) const {
+        int answer = 0;
+        for (int h = Bits - 1; h >= 0 && l < r; --h) {
+            const Level& lv = levels[h];
+            const int x = lv.ones(l), y = lv.ones(r);
+            if ((value >> h) & 1) {
+                answer += r - l - (y - x);
+                l = lv.zeros + x;
+                r = lv.zeros + y;
+            } else {
+                l -= x;
+                r -= y;
+            }
+        }
+        return answer;
+    }
+
+    int range_freq(int l, int r, Key lo, Key hi) const {
+        return count_lt(l, r, hi) - count_lt(l, r, lo);
+    }
+
+    int count(int l, int r, Key value) const {
+        for (int h = Bits - 1; h >= 0 && l < r; --h) {
+            const Level& lv = levels[h];
+            const int x = lv.ones(l), y = lv.ones(r);
+            if ((value >> h) & 1) {
+                l = lv.zeros + x;
+                r = lv.zeros + y;
+            } else {
+                l -= x;
+                r -= y;
+            }
+        }
+        return r - l;
+    }
+};
+
+struct Queries {
+    std::vector<std::tuple<int, int, int>> quantiles;
+    std::vector<std::tuple<int, int, Key>> counts;
+    std::vector<std::tuple<int, int, Key, Key>> ranges;
+};
+
+struct Sample {
+    std::size_t bytes;
+    std::array<double, 8> ms{};
+    std::array<std::uint64_t, 4> sums{};
+};
+
+template<class Matrix>
+Sample run(const std::vector<Key>& a, const Queries& queries) {
+    Sample result;
+    auto start = Clock::now();
+    auto split = [&](int i) {
+        const auto end = Clock::now();
+        result.ms[i] = std::chrono::duration<double, std::milli>(end - start).count();
+        start = end;
+    };
+    const Matrix wm(a);
+    split(0);
+    for (auto [l, r, k] : queries.quantiles) result.sums[0] += wm.kth_smallest(l, r, k);
+    split(1);
+    for (auto [l, r, x] : queries.counts) result.sums[1] += wm.count_lt(l, r, x);
+    split(2);
+    for (auto [l, r, x] : queries.counts) result.sums[2] += wm.count(l, r, x);
+    split(3);
+    for (auto [l, r, lo, hi] : queries.ranges) result.sums[3] += wm.range_freq(l, r, lo, hi);
+    split(4);
+    if constexpr (std::is_same_v<Matrix, WaveletMatrix<Key>>) {
+        std::array<std::uint64_t, 3> sums{};
+        for (Key v : wm.kth_smallest_batch(queries.quantiles)) sums[0] += v;
+        split(5);
+        for (int v : wm.count_lt_batch(queries.counts)) sums[1] += v;
+        split(6);
+        for (int v : wm.count_batch(queries.counts)) sums[2] += v;
+        split(7);
+        if (!std::equal(sums.begin(), sums.end(), result.sums.begin())) {
+            throw std::runtime_error("batch checksum mismatch");
+        }
+    }
+    result.bytes = wm.memory_usage();
+    return result;
+}
+
+template<int Bits>
+void compare(int n, int q, int rounds) {
+    std::mt19937 rng(4187391);
+    auto key = [&]() -> Key { return rng() >> (32 - Bits); };
+    std::vector<Key> a(n);
+    for (auto& x : a) x = key();
+    Queries queries;
+    for (int i = 0; i < q; ++i) {
+        int l = int(rng() % n), r = int(rng() % n);
+        if (l > r) std::swap(l, r);
+        ++r;
+        int k = int(rng() % (r - l));
+        Key lo = key(), hi = key();
+        queries.quantiles.emplace_back(l, r, k);
+        queries.counts.emplace_back(l, r, i % 2 ? a[l + k] : lo);
+        if (lo > hi) std::swap(lo, hi);
+        queries.ranges.emplace_back(l, r, lo, hi);
+    }
+
+    std::vector<double> samples[2][8];
+    std::size_t bytes[2]{};
+    std::array<std::uint64_t, 4> expected{};
+    // 0 周目をウォームアップに使い、以後は実行順を交互に切り替える。
+    for (int round = 0; round <= rounds; ++round) {
+        for (int j = 0; j < 2; ++j) {
+            const int i = (round + j) % 2;
+            auto result = i ? run<WaveletMatrix<Key>>(a, queries) : run<PlainMatrix<Bits>>(a, queries);
+            if (round == 0 && j == 0) expected = result.sums;
+            if (result.sums != expected) throw std::runtime_error("checksum mismatch");
+            bytes[i] = result.bytes;
+            if (round) {
+                for (int t = 0; t < (i ? 8 : 5); ++t) samples[i][t].push_back(result.ms[t]);
+            }
+        }
+    }
+    for (int i = 0; i < 2; ++i) {
+        std::cout << Bits << ',' << n << ',' << q << ',' << (i ? "library" : "plain") << ',' << bytes[i];
+        for (auto& series : samples[i]) {
+            std::cout << ',';
+            if (series.empty()) continue;
+            std::sort(series.begin(), series.end());
+            std::cout << series[rounds / 2];
+        }
+        for (auto checksum : expected) std::cout << ',' << checksum;
+        std::cout << '\n';
+    }
+}
+
+int main(int argc, char** argv) {
+    const int n = argc > 1 ? std::stoi(argv[1]) : 200000;
+    const int q = argc > 2 ? std::stoi(argv[2]) : 200000;
+    const int rounds = argc > 3 ? std::stoi(argv[3]) : 5;
+    if (n <= 0 || q <= 0 || rounds <= 0 || rounds % 2 == 0) {
+        throw std::invalid_argument("use positive n, q and positive odd rounds");
+    }
+    std::cout << "bits,n,q,implementation,heap_bytes,build_ms,kth_ms,count_lt_ms,count_ms,range_freq_ms,"
+                 "batch_kth_ms,batch_count_lt_ms,batch_count_ms,kth_sum,count_lt_sum,count_sum,range_freq_sum\n"
+              << std::fixed << std::setprecision(3);
+    compare<10>(n, q, rounds);
+    compare<32>(n, q, rounds);
+}

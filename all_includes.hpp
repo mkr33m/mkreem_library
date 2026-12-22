@@ -25,16 +25,19 @@
 #include "Algorithm/unimodal_search.hpp"
 
 // DataStructure/
+#include "DataStructure/BinaryTrie.hpp"
 #include "DataStructure/BipartiteUnionFind.hpp"
 #include "DataStructure/CompressedSegtree2D.hpp"
 #include "DataStructure/DualSegtree2D.hpp"
 #include "DataStructure/DynamicSegtree2D.hpp"
+#include "DataStructure/DynamicWaveletMatrix.hpp"
 #include "DataStructure/GraphUnionFind.hpp"
 #include "DataStructure/Imos2D.hpp"
 #include "DataStructure/LazySegtree_arith.hpp"
 #include "DataStructure/LazySegtree_arith_add.hpp"
 #include "DataStructure/PartiallyPersistentPotentializedUnionFind.hpp"
 #include "DataStructure/PartiallyPersistentUnionFind.hpp"
+#include "DataStructure/PersistentBinaryTrie.hpp"
 #include "DataStructure/PersistentUnionFind.hpp"
 #include "DataStructure/PotentializedUnionFindWithData.hpp"
 #include "DataStructure/Potentialized_UnionFind.hpp"
@@ -50,6 +53,8 @@
 #include "DataStructure/UF_ComponentSum.hpp"
 #include "DataStructure/UnionFind.hpp"
 #include "DataStructure/UnionFindWithData.hpp"
+#include "DataStructure/WaveletMatrix.hpp"
+#include "DataStructure/WaveletMatrixSum.hpp"
 
 // Geometry/
 #include "Geometry/ArgSort.hpp"
@@ -108,6 +113,7 @@
 
 // String/
 #include "String/AhoCorasick.hpp"
+#include "String/BorderTree.hpp"
 #include "String/DequeRollingHash.hpp"
 #include "String/DynamicAhoCorasick.hpp"
 #include "String/DynamicRollingHash.hpp"
@@ -115,8 +121,11 @@
 #include "String/EditableRollingHash.hpp"
 #include "String/GeneralizedSuffixArray.hpp"
 #include "String/Grid.hpp"
+#include "String/KMPAutomaton.hpp"
 #include "String/LazyGrid.hpp"
 #include "String/MP.hpp"
+#include "String/OnlineMP.hpp"
+#include "String/RollbackMP.hpp"
 #include "String/RollingHash.hpp"
 #include "String/RollingHash2D.hpp"
 #include "String/SparseAhoCorasick.hpp"
