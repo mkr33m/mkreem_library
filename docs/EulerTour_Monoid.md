@@ -52,11 +52,11 @@ int main() {
 | `max_right_vertex(v, pred)`, `max_right_edge(v, pred)`, `min_left_vertex(v, pred)`, `min_left_edge(v, pred)` | `max_right` は部分木の先頭から伸ばして、積が `pred` を満たす最大の右端、`min_left` は末尾から伸ばして、満たす最小の左端（DFS 順の位置） | $O(\log N)$ |
 | `find_first_vertex(v, pred)`, `find_first_edge(v, pred)`, `find_last_vertex(v, pred)`, `find_last_edge(v, pred)` | `first` は先頭、`last` は末尾から伸ばして初めて `pred` が偽になる頂点（辺は辺 ID）。最後まで真なら $-1$ | $O(\log N)$ |
 
-`v`, `u`, `r` は頂点番号 $0\le v<N$、`i` は辺 ID $0\le i<N-1$、`x` と戻り値は `S` です。範囲外の添字は未定義動作です（`NDEBUG` なしでは `assert` で止まります）。時間は `op` とコピーを $O(1)$ として数えます。
+`v`, `u`, `r` は頂点番号 $0\le v<N$、`i` は辺 ID $0\le i<N-1$、`x` は `S` です。戻り値は、`get_vertex`, `get_edge`, `all_prod_*`, `prod_*`, `path_prod_*` が `S`、`set_*`, `add_*`, `prepare_path_*` が `void`、`max_right_*`, `min_left_*`, `find_*` が `int` です。範囲外の添字は未定義動作です（`NDEBUG` なしでは `assert` で止まります）。時間は `op` とコピーを $O(1)$ として数えます。
 
 - 辺の積は、両端がともに対象の頂点集合に入る辺だけを掛けます。`prod_edge(v)` は `v` の親辺を、`prod_outside_edge(v)` は境界の辺を含みません。
 - `prod_vertex(v, r)`, `prod_edge(v, r)` は DFS をやり直さず、元の DFS 順のまま対象の集合だけを入れ替えます。`v == r` なら全体、`v` が（元の根から見て）`r` の祖先なら `v` から `r` に向かう子の部分木を除いた残り、それ以外は元の部分木です。
-- 探索の範囲は、頂点が `[in(v), out(v))`、辺が `[in(v) + 1, out(v))` の DFS 順です。`max_right_*`, `min_left_*` はこの範囲内の位置を返し、`vertex_at` で頂点に戻せます。`pred` は `S` を受け取り `bool` を返し、`pred(e())` が真で、部分木の外側を含む DFS 順の配列全体で単調（一度偽になれば、伸ばしても真に戻らない）である必要があります。
+- 探索の範囲は、頂点が `[in(v), out(v))`、辺が `[in(v) + 1, out(v))` の DFS 順の半開区間（以下 $[l,r)$）です。`max_right_*`, `min_left_*` が返すのはこの区間の境界 $p$（$l\le p\le r$）なので、無条件に `vertex_at(p)` はできません。初めて `pred` が偽になる要素の位置は、`max_right_*` が $p<r$ のとき $p$、`min_left_*` が $p>l$ のとき $p-1$ で、そうでなければ区間全体で `pred` が真です。頂点番号や辺 ID が直接必要なら `find_*` を使ってください。`pred` は `S` を受け取り `bool` を返し、`pred(e())` が真で、部分木の外側を含む DFS 順の配列全体で単調（一度偽になれば、伸ばしても真に戻らない）である必要があります。
 - 経路用の補助木は頂点用と辺用が別で、最初の `path_prod_*`（または `prepare_path_*`）で構築します。構築後は `set_*`, `add_*` が補助木も更新します（追加で $O(\log N)$）。
 
 ## アルゴリズム

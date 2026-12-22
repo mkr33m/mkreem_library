@@ -46,7 +46,7 @@ int main() {
 
 ## 注意
 
-- 入力は `add_edge` で $N-1$ 本の辺を張った連結な木（$N\ge1$）です。辺 ID は追加順の $0,\ldots,N-2$ で、$N=1$ は辺なしで構築できます。非連結、辺の過不足、$N=0$、根が範囲外のときは `std::invalid_argument`、$N$ が `INT_MAX / 2` を超えると `std::length_error` を投げます。DFS 順は隣接リストの順で、`tree.build()` の有無によりません。構築後は `tree` を参照しません。
+- 入力は $N-1$ 本の辺からなる木（$N\ge1$）で、`add_edge` で張った連結な無向木か、`add_directed_edge(u, v)` で親 `u` から子 `v` へ張った外向き有向木のどちらかです。有向木は、根 `tree.get_root()` から有向辺だけで全頂点に到達できることが条件です。辺 ID は追加順の $0,\ldots,N-2$ で、$N=1$ は辺なしで構築できます。非連結（有向木では、根から到達できない頂点がある場合）、辺の過不足、$N=0$、根が範囲外のときは `std::invalid_argument`、$N$ が `INT_MAX / 2` を超えると `std::length_error` を投げます。DFS 順は隣接リストの順で、`tree.build()` の有無によりません。`tree.build()` 済みの木は、`build()` の結果をそのまま使うので、`build()` の後に辺を変更しない前提です。構築後は `tree` を参照しません。
 - 頂点は $0\le v<N$、辺 ID は $0\le i<N-1$、DFS 順の位置は $0\le t<N$ とします。範囲外は `assert` で検査します（`NDEBUG` を定義すると検査しません）。`kth_ancestor` と `jump` の範囲外の `k` だけは $-1$ を返します。
 - `for_subtree`, `for_outside` は、対象が DFS 順で占める半開区間 `[lo, hi)` を左から順に `visit(lo, hi)` へ渡します（0〜2 回で、空区間は渡しません）。`edges` が偽なら頂点（位置は `in(v)`）、真なら辺（位置は `edge_pos(i)`）です。辺は両端が対象に入るものだけで、境界をまたぐ辺は含みません。`for_subtree` は根を `r` に変えても DFS 順は元のままで、対象の集合だけが変わります。時間は `visit` の処理を除きます。
 - `chain_head`, `chain_pos` は、`lca`, `kth_ancestor`, `jump` が heavy path をたどるための順序で、`in`, `out` の DFS 順とは別です。部分木の区間には `in`, `out` を使います。

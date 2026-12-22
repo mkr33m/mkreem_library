@@ -62,5 +62,5 @@ int main() {
 - `find_first_vertex(v, pred)`、`find_first_edge(v, pred)` は、先頭から伸ばして初めて `pred` が偽になる頂点（辺は辺 ID）を返し、偽にならなければ `-1` です。`find_last_vertex`、`find_last_edge` は末尾から伸ばした場合です。
 - 探索は ACL の `max_right`、`min_left` の結果を部分木の範囲に切り詰めます。`pred` は `bool(S)` で、`pred(e())` が真、かつ部分木の外も含む列全体で単調（区間を伸ばすと真から偽にしか変わらない）にしてください。
 - 積は元の根での行きがけ順に `op` で合成します。根を `r` に替えても順序は変わらず、対象の集合だけが変わります。`op` が非可換のときは注意してください。
-- `op`、`mapping`、`composition`、`pred` を $O(1)$ として、`get_*` と `add_*` を含む各操作は $O(\log N)$ です。
+- 全体取得の `all_prod_*` は $O(1)$ です。`op`、`mapping`、`composition`、`pred` を $O(1)$ として、上の表のそれ以外の更新・取得（`get_*` と `add_*` を含む）と探索は $O(\log N)$ です。
 - $N<1$、連結でない木、辺 ID の不整合、配列長の不一致は `std::invalid_argument`、$N>2^{29}$ は `std::length_error` です。範囲外の頂点・辺の番号は `assert` で検査します（`NDEBUG` では未定義動作）。
