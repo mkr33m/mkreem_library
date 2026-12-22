@@ -60,7 +60,7 @@ int main() {
     std::cout << rs.kth(5).value_or(-1) << '\n';       // 21  0 始まりで 5 番目
     std::cout << rs.kth(8).value_or(-1) << '\n';       // -1  8 個しかない
     std::cout << rs.count(12, 21) << '\n';             // 3   12 13 20
-    std::cout << rs.kth_mex(10).value_or(-1) << '\n';  // 14  未登録は 0 から 9、14 以降なので 10 番目は 14
+    std::cout << rs.kth_mex(10).value_or(-1) << '\n';  // 14  未登録は 0〜9 の次が 14 なので 10 番目は 14
     std::cout << rs.max_length() << '\n';              // 4   [10, 14)
     std::cout << rs.next_ge(15).value_or(-1) << '\n';  // 20
     std::cout << rs.prev_le(19).value_or(-1) << '\n';  // 13
@@ -199,7 +199,8 @@ $m$ は区間の数、$k$ は操作の範囲に接触する（重なるか隣り
 
 - 空区間 $[l,l)$ を渡すと、`insert`、`erase`、`flip` は何もせず、`insert`、`erase` は 0 を返します。`count` は 0、`intersects` は `false`、`contains`、`covered` は `true` です。`intersection`、`gaps`、`complement` の結果は空で、`build_intervals` は空区間を捨てます。
 - 保持する区間は必ず $l<r$ です。`erase` で集合が空になっても幅 0 の区間は残らず、`size()` は 0 で、`get_intervals()` や `output()` にも現れません。
-- 該当する値がないとき、`std::optional` を返す関数（`find_interval`、`min`、`max`、`next_ge`、`next_gt`、`prev_le`、`prev_lt`、`prev_mex`、`kth`、`kth_mex`）は `std::nullopt` を返します。`.value_or(-1)` で既定値にできます。`mex` は常に値を返します。
+- 該当する値がないとき、`std::optional` を返す関数（`find_interval`、`min`、`max`、`next_ge`、`next_gt`、`prev_le`、`prev_lt`、`prev_mex`、`kth`、`kth_mex`）は `std::nullopt` を返します。`mex` は常に値を返します。
+- `.value_or(-1)` で既定値にできるのは、`std::optional<T>` を返す関数（`find_interval` 以外）に限ります。`find_interval` は `std::optional<std::pair<T, T>>` を返すので `value_or(-1)` は使えません。使用例の「区間の追加・削除と mex」のように `if (auto p = rs.find_interval(x))` で調べ、見つかったときだけ `p->first`、`p->second` を読みます。
 
 `find_interval` と `covered_by` は、見つかったときは同じ区間を返します。違いは、見つからないとき（空区間を含む）の表し方です。
 
@@ -213,7 +214,7 @@ $M$ を `T` の最大値として $B=\lfloor M/2\rfloor$ です。`int` なら $
 
 ### 添字と順序
 
-- `kth(i)` と `kth_mex(i)` の `i` は 0 始まりで、`int` や `std::size_t` などの整数型を渡せます。`kth_mex` が数えるのは 0 以上の未登録値だけで、`kth_mex(0)` は `mex()` と同じです。
+- `kth(i)` と `kth_mex(i)` の `i` は 0 始まりで、64 bit 以下の整数型（`int`、`long long`、`std::size_t` など）を渡せます。`T` と違って符号なしでもかまいません。浮動小数点数や 64 bit を超える整数は `static_assert` でコンパイルエラーです。`kth_mex` が数えるのは 0 以上の未登録値だけで、`kth_mex(0)` は `mex()` と同じです。
 - `rank(x)` は `x` 未満の個数です。`x` 以下の個数は `rank(x + 1)` で求められます。`x` が `T` の最大値のときは `x + 1` が溢れるので、代わりに `sum_all()` を使います。
 - `mex`、`kth_mex` は `T` の最大値を返すことがあります。最大値は決して登録されないからです。
 
@@ -238,7 +239,7 @@ $M$ を `T` の最大値として $B=\lfloor M/2\rfloor$ です。`int` なら $
 保持空間はどちらも $O(m)$ で、順序統計版は節点が大きい分だけ多く使います。
 
 - 通常版の区間更新が償却なのは、`std::map` の位置を指定した挿入と削除が償却 $O(1)$ だからです。順序統計版は、挿入や削除のたびに根まで部分木の情報を更新するので、1 回あたり $O(\log(m+2))$ かかります。多くの区間にまたがる更新が多いなら通常版が有利です。
-- 順序統計版の `rank`、`kth`、`count` は、部分木の整数の個数を見ながら根から一本の経路を下ります。`kth_mex` も同様で、左端が $l>0$ の区間の手前にある未登録の非負整数が「$l$ から $[0,l)$ の登録済みの個数を引いた数」になることを使います。`max_length` は根が持つ最長の幅です。
+- 順序統計版の `rank` と `kth` は、部分木の整数の個数を見ながら、根から一本の経路を下ります。空でない区間の `count(l, r)` は `rank(r) - rank(l)` で求めます。`kth_mex` は、`rank(0)` で負の登録済みの整数の個数を数えてから、もう一度木をたどります。このとき、左端が $l>0$ の区間の手前にある未登録の非負整数が「$l$ から $[0,l)$ の登録済みの個数を引いた数」になることを使います。`max_length` は根が持つ最長の幅です。各々の計算量は「順序統計」の表の通りです。
 - `mex()` は更新のたびに保持している値を直すので $O(1)$ です。
 - `flip` は未登録の部分を先に `gaps` で取り出すので、補助領域を $O(k+1)$ 使います。
 - 集合演算は両方の区間を端から一度ずつたどり、結果を $O(m+n)$ で作ります。
