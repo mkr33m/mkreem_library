@@ -22,7 +22,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertTrue(checks["strict_required_status_checks_policy"])
         self.assertEqual([c["context"] for c in checks["required_status_checks"]], [required["name"]])
         self.assertEqual(required["if"], "always()")
-        self.assertEqual(set(required["needs"]), {"regression", "verify", "build"})
+        self.assertEqual(set(required["needs"]), {"regression", "plan", "verify", "build"})
 
         def check(failed=None, result="success"):
             script = required["steps"][0]["run"]
@@ -36,6 +36,18 @@ class WorkflowTest(unittest.TestCase):
             for result in ("failure", "skipped", "cancelled"):
                 with self.subTest(job=job, result=result):
                     self.assertNotEqual(check(job, result), 0)
+
+    def test_parallel_matrix_and_main_only_cache(self):
+        workflow = jobs("verify")
+        regression = workflow["regression"]
+        indices = list(map(int, regression["strategy"]["matrix"]["shard"]))
+        self.assertEqual(indices, list(range(len(indices))))
+        self.assertIn("${{ matrix.shard }} ${{ strategy.job-total }}", regression["steps"][-1]["run"])
+        self.assertEqual(workflow["verify"]["needs"], "plan")
+        self.assertEqual(workflow["build"]["needs"], "verify")
+        saves = [(name, step.get("if")) for name, job in workflow.items() for step in job.get("steps", [])
+                 if step.get("uses", "").startswith("actions/cache/save@")]
+        self.assertEqual(saves, [("required", "github.event_name == 'push'")])
 
     def test_old_deployment_and_api_failure(self):
         steps = jobs("publish")["deploy"]["steps"]
