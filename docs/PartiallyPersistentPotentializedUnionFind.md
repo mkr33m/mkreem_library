@@ -7,7 +7,7 @@ documentation_of: //DataStructure/PartiallyPersistentPotentializedUnionFind.hpp
 
 制約 $p(u)-p(v)=d$ を 1 つずつ加えながら、過去の任意の時点について、連結かどうか、二頂点の差 $p(u)-p(v)$、成分のサイズ、成分数を求められるポテンシャル付き Union-Find です（部分永続）。過去の状態は読み取り専用で、更新できるのは最新の状態だけです。
 
-更新の通し番号が時刻になります。時刻 $t$ は「$t$ 回目の更新の直後」で、時刻 $0$ は全頂点が互いにつながっていない初期状態です。照会の関数は、最後の引数に時刻 `t` を渡すとその時点を、省略すると最新の状態を調べます。`first_connected(u, v)` は、二頂点が何回目の更新で初めてつながったかを返します。
+更新の通し番号が時刻になります。時刻 $t$ は「$t$ 回目の更新の直後」で、時刻 $0$ は全頂点が互いにつながっていない初期状態です。時刻を指定できる照会は、末尾に時刻 `t` を付けるとその時点を、付けないと最新の状態を調べます。`first_connected(u, v)` は時刻を取らず、二頂点が何回目の更新で初めてつながったかを返します。
 
 | 求めたいこと | 使うもの |
 | --- | --- |
@@ -65,7 +65,7 @@ t=4 size(0)=3 components=2 diff(2,0)=7
 ## 規約
 
 - 頂点は 0-indexed で、$0\le v<n$ です。
-- テンプレート引数 `Group` は、要素型 `S`、単位元 `e()`、結合的な演算 `op(a, b)`（群の積 $ab$）、逆元 `inv(a)` を static メンバに持ちます。可換でなくても使えます。加法群 `PotentialAdditiveGroup<T>`（`T` の既定は `long long`）と XOR 群 `PotentialXorGroup<T>`（既定は `int`）は、このヘッダーが読み込む [Potentialized_UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/Potentialized_UnionFind.hpp.html) にあります。`atcoder::modint998244353` なども `PotentialAdditiveGroup` に渡せます。
+- テンプレート引数 `Group` は、要素の型 `Group::S` と、静的関数 `e()`（単位元）、`op(a, b)`（結合的な演算。群の積 $ab$）、`inv(a)`（逆元）を持ちます。可換でなくても使えます。加法群 `PotentialAdditiveGroup<T>`（`T` の既定は `long long`）と XOR 群 `PotentialXorGroup<T>`（既定は `int`）は、このヘッダーが読み込む [Potentialized_UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/Potentialized_UnionFind.hpp.html) にあります。`atcoder::modint998244353` なども `PotentialAdditiveGroup` に渡せます。
 - 頂点 $v$ のポテンシャルを $p(v)$ とします。`merge(u, v, d)` などが加える制約は $p(v)^{-1}p(u)=d$、つまり $p(u)=p(v)\,d$ です（`d` は右から掛けます）。加法群では $p(u)-p(v)=d$ です。
 - `diff(u, v)` は $p(v)^{-1}p(u)$ を返します。加法群では $p(u)-p(v)$ です。
 - 根からの重み（`find(v).second`、`weight(v)`、`potential(v)`）は $p(\operatorname{root}(v))^{-1}p(v)$ です。加法群では $p(v)-p(\operatorname{root}(v))$ です。根は結合で変わるため、時刻をまたいで比べる値には `diff` を使います。
@@ -137,20 +137,23 @@ t=4 size(0)=3 components=2 diff(2,0)=7
 - 照会する時刻 `t` は、$0$ 以上 `time()` 以下です。範囲外は `assert` で検出し、`NDEBUG` では検査しません。
 - `diff(u, v[, t])` は、その時刻に二頂点が連結であることが前提です。連結でないと `assert` が失敗し、`NDEBUG` では意味のない値を返します。連結かどうか分からないときは `try_diff` か `same` を使います。
 
-$n$ を頂点数、群の演算を $O(1)$ とします。
+$n$ を頂点数、$m$ を `reset` 前の頂点数、群の演算を $O(1)$ とします。
 
 | 操作 | 時間 |
 | --- | --- |
-| 構築、`reset(n)` | $O(n)$ |
+| 構築 | $O(n+1)$ |
+| `reset(n)` | $O(m+n+1)$（旧要素の破棄を含む上界） |
 | `merge`、`try_merge`、`add_constraint` | 償却 $O(\log(n+1))$ |
 | `root`、`find`、`same`、`size`、`weight_at`、`diff`、`try_diff`、`consistent`、`first_connected`、`component_count(t)` | $O(\log(n+1))$ |
 | `time()`、`component_count()` | $O(1)$ |
 
-空間は $O(n)$ で、更新回数には依存しません。記録されるのは結合に成功した更新だけで、高々 $n-1$ 個だからです。経路圧縮をしないため、照会も 1 回ごとに $O(\log(n+1))$ かかります。履歴が要らないなら、償却 $O(\alpha(n))$ の [Potentialized_UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/Potentialized_UnionFind.hpp.html) を使います。
+空間は $O(n)$ で、更新回数には依存しません。記録されるのは結合に成功した更新だけで、高々 $n-1$ 個だからです。ただし `std::vector` の容量は縮小で解放されるとは限らないため、`reset` で頂点数を減らしても、保持される領域は過去に作った最大の頂点数に依存することがあります。
+
+経路圧縮をしないため、照会は 1 回ごとに $O(\log(n+1))$ かかります。履歴が要らないなら、償却 $O(\alpha(n))$ の [Potentialized_UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/Potentialized_UnionFind.hpp.html) を使います。
 
 ## 注意点
 
-- `weight(v, t)` は「時刻 $t$ の根からの重み」ではありません。`weight(a, b)` は二頂点の差（`diff(a, b)` と同じ。最新の状態のみ）なので、`t` が頂点番号として扱われ、エラーにもなりません。時刻つきの重みは `weight_at(v, t)` か `potential(v, t)` です。
+- 時刻 $t$ の根からの重みは、`weight_at(v, t)` か `potential(v, t)` で求めます。`weight(v, t)` もコンパイルできますが、`weight(a, b)`（`diff(a, b)` と同じ。最新の状態のみ）の呼び出しになり、`t` は頂点番号として扱われます。`t` が頂点の範囲外であるか、二頂点が最新の状態で連結でなければ前提違反です。そうでなければ、エラーにならず、時刻と関係のない差が返ります。
 - 時刻 $t$ の成分の一覧（通常版の `groups`、`roots`、`potentials`）に当たる関数はありません。各頂点に `find(v, t)` を呼び、根ごとにまとめます。
 - 照会はすべて `const` で、通常版のように経路圧縮で構造を書き換えることはありません。
 - 整数型の `PotentialAdditiveGroup<T>` は通常版と共通で、符号付き整数も内部では符号なしの演算をします。途中の値が範囲を超えても、最終的な差が `T` に収まれば正しい値です。

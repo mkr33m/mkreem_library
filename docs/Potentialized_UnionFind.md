@@ -161,14 +161,14 @@ int main() {
 | `static S inv(a)` | 逆元 |
 
 - `diff(u, v)` は $p(v)^{-1}p(u)$ で、`merge(u, v, d)` は `diff(u, v)` を `d` にする関係を追加します。加法なら $p(u)-p(v)=d$ です。非可換な群では、$v$ を経由するとき $\mathrm{diff}(u,w)=\mathrm{diff}(v,w)\,\mathrm{diff}(u,v)$ の順に掛けます。
-- 各頂点は、代表元を基準にした重み $p(\operatorname{root}(u))^{-1}p(u)$ を持ちます。`weight(u)` と `find(u)` が返す値で、代表元自身は `e()` です。代表元は結合で変わるので、結合をまたいで比べる値には `diff` を使います。
+- 各頂点は、代表元を基準にした重み $p(\operatorname{root}(u))^{-1}p(u)$ を持ちます。`weight(u)` の戻り値と、`find(u)` の第 2 要素がこの重みで、代表元自身は `e()` です。代表元は結合で変わることがあるので、結合をまたいで比べる値には `diff` を使います。
 - 結合では、要素数の少ない成分の代表元を、多い成分の代表元の子にします。同数なら `u` 側が子になり、`v` 側の代表元が残ります。
-- `S` の `==` が必要なのは `consistent`、`try_merge`、`add_constraint` だけで、既存の差と `d` を比べます。`merge`、`diff`、`weight`、`try_diff` などは `==` もデフォルト構築も使いません。
+- `S` の `==` が必要なのは `consistent`、`try_merge`、`add_constraint` と、`TrackingPotentializedUnionFind` の `record_constraint` だけで、既存の差と `d` を比べます。`merge`、`diff`、`weight`、`try_diff` などは `==` もデフォルト構築も使いません。
 - `u == v` の関係も同じ成分として扱います。`merge(u, u, d)` は常に `false` で、`try_merge(u, u, d)` は `d` が `e()` なら `already_satisfied`、そうでなければ `contradiction` です。
 
 ### 整数の表現範囲
 
-`PotentialAdditiveGroup<T>` は、`T` が符号付き整数でも内部で符号なしの演算を使うので、途中の値が `T` の範囲を超えても未定義動作になりません。`diff` の真の値が `T` に収まれば正しく求まります。収まらないときは $2^w$（$w$ は `T` のビット数）を法とした値になり、`diff` が真の値と食い違うほか、差が $2^w$ の倍数だけ食い違う矛盾は `try_merge`、`add_constraint`、`consistent` に見逃されます。
+`PotentialAdditiveGroup<T>` は、`T` が `int` や `long long` などの標準の符号付き整数型でも内部で符号なしの演算を使うので、途中の値が `T` の範囲を超えても未定義動作になりません。`diff` の真の値が `T` に収まれば正しく求まります。収まらないときは、`T` のビット数を $w$ として、演算結果が $2^w$ を法とした値になります。これは GCC/Clang の通常の環境での動作で、C++17 では、範囲外の値を符号付き型へ変換した結果は処理系定義です。このとき `diff` は真の値と食い違い、差が $2^w$ の倍数だけ食い違う矛盾は `try_merge`、`add_constraint`、`consistent` に見逃されます。
 
 `XorUnionFind<T>` は `T` の全ビットを使えます。`atcoder::modint` などの型も `WeightedUnionFind<atcoder::modint998244353>` のように使えます。`double` などの浮動小数点数は、`==` が厳密な比較なので、丸め誤差で成立する関係が矛盾と判定されることがあります。
 
@@ -180,7 +180,9 @@ int main() {
 
 ### 計算量・注意点
 
-- 群演算を $O(1)$ とすると、`root`、`same`、`size`、`weight`、`diff`、`try_diff`、`find`、`merge`、`try_merge`、`add_constraint`、`consistent` は償却 $O(\alpha(N))$ 時間です。構築と `reset` は $O(N+1)$ 時間・空間で、経路圧縮の再帰に最大 $O(\log(N+1))$ の追加空間を使います。
+- 群演算を $O(1)$ とすると、`root`、`same`、`size`、`weight`、`diff`、`try_diff`、`find`、`merge`、`try_merge`、`add_constraint`、`consistent` は償却 $O(\alpha(N))$ 時間で、経路圧縮の再帰に最大 $O(\log(N+1))$ の追加空間を使います。
+- 新しい頂点数を $n$、`reset` 前の頂点数を $m$ とし、`S` のコピーと破棄を $O(1)$ とすると、構築は $O(n+1)$ 時間・空間です。`reset(n)` は旧要素の破棄を含めて、時間の上界が $O(m+n+1)$ です。
+- `reset` で頂点数を減らしても `std::vector` の容量は解放されるとは限らないので、保持する領域は過去最大の頂点数に依存することがあります。
 - `diff` と `weight(u, v)` に別の成分の頂点を渡すと `assert` で停止します。`NDEBUG` を定義すると検査されず、意味のない値を返すので、連結が分からないときは `try_diff` を使います。
 - 照会も経路圧縮で内部を書き換えるため、`const` なオブジェクトからは呼べません。`const` で呼べるのは `component_count` や `roots` など、内部を変えない操作だけです。
 

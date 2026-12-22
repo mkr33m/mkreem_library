@@ -7,7 +7,7 @@ documentation_of: //DataStructure/PotentializedUnionFindWithData.hpp
 
 [Potentialized_UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/Potentialized_UnionFind.hpp.html) に、連結成分ごとの値を持たせた版です。二頂点の差を管理する操作（`merge`、`diff` など）はそのまま使え、成分を結合するたびに両方の成分の値を `Monoid::op` で合成します。成分の大きさ、合計、最大値などを、結合の途中でいつでも `component_data(v)` で取り出せます。
 
-- 値は可換モノイド `Monoid` の要素です。代表元は結合のたびに変わりますが、`component_data(v)` はどの頂点で尋ねても、成分の全頂点の値を合成した結果（`apply` や `set_component_data` を使った分を含む）を返します。
+- 値は可換モノイド `Monoid` の要素です。代表元は結合で変わることがありますが、`component_data(v)` はどの頂点で尋ねても、成分の全頂点の値を合成した結果（`apply` や `set_component_data` を使った分を含む）を返します。
 - ポテンシャルが不要で、成分ごとの値だけがほしいなら [UF_ComponentSum](https://mkr33m.github.io/mkreem_library/DataStructure/UF_ComponentSum.hpp.html) も使えます。
 - 頂点は 0-indexed です。C++17 以上が必要です。
 
@@ -84,10 +84,10 @@ int main() {
 
 ### 計算量
 
-- 構築と `reset` は $O(N+1)$ 時間・空間です。
+- 新しい頂点数を $n$、`reset` 前の頂点数を $m$ とし、`S` と `T` のコピーと破棄を $O(1)$ とすると、構築は $O(n+1)$ 時間・空間です。`reset(n)`、`reset(values)` は旧要素の破棄を含めて、時間の上界が $O(m+n+1)$ です。
 - `component_data`、`apply`、`set_component_data` は、`root` の償却 $O(\alpha(N))$ に、`T` のコピーまたは `Monoid::op` 1 回が加わります。
 - 結合が成功する `merge`、`try_merge`、`add_constraint` は、償却 $O(\alpha(N))$ に `Monoid::op` 1 回が加わります。ほかの操作は Potentialized_UnionFind と同じです。
-- 領域は $O(N)$ で、`T` を $N$ 個持ちます。
+- 領域は $O(N)$ で、`T` を $N$ 個持ちます。ただし `reset` で頂点数を減らしても `std::vector` の容量は解放されるとは限らないので、保持する領域は過去最大の頂点数に依存することがあります。
 
 ## Verify
 
