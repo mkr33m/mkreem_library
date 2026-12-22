@@ -73,6 +73,38 @@ class IncludeGeneratorTest(unittest.TestCase):
         self.assertIn("Math/Matrix.hpp", self.includes("all_includes.hpp"))
         self.assertNotIn("Math/Matrix.hpp", self.includes("default_includes.hpp"))
 
+    @unittest.skipUnless(shutil.which("git"), "requires git merge-file")
+    def test_parallel_additions(self):
+        def generate_as(name):
+            self.cli()
+            shutil.copyfile(self.root / "all_includes.hpp", self.cwd / name)
+
+        generate_as("base")
+        first = "Algorithm/Sort.hpp"
+        self.write(first, "")
+        generate_as("left")
+        (self.root / first).unlink()
+
+        for second, conflict in (("DataStructure/Heap.hpp", False), ("Algorithm/Tree.hpp", True)):
+            with self.subTest(second=second):
+                self.write(second, "")
+                generate_as("right")
+                result = subprocess.run(
+                    ["git", "merge-file", "-p", "left", "base", "right"],
+                    cwd=self.cwd, capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, int(conflict), result.stderr)
+                self.write(first, "")
+                self.write("all_includes.hpp", result.stdout)
+                if conflict:
+                    self.cli("check", success=False)
+                    self.cli()
+                self.cli("check")
+                self.assertIn(first, self.includes("all_includes.hpp"))
+                self.assertIn(second, self.includes("all_includes.hpp"))
+                (self.root / first).unlink()
+                (self.root / second).unlink()
+
     def test_add_remove_list_search(self):
         self.cli("add", "RollingHash", "Algorithm/Doubling.hpp")
         self.assertEqual(self.cli("list").stdout.splitlines(), [

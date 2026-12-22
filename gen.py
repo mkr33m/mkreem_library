@@ -56,7 +56,18 @@ def resolve_header(name, headers):
 
 def render_header(filename, headers):
     guard = filename.removesuffix(".hpp") + "_HPP"
-    includes = "".join(f'#include "{header}"\n' for header in sorted(headers))
+    lines = []
+    previous = None
+    for header in sorted(headers):
+        # Keep insertions at the end of one directory and start of the next apart.
+        directory = header.split("/", 1)[0] if "/" in header else "."
+        if filename == "all_includes.hpp" and directory != previous:
+            if lines:
+                lines.append("\n")
+            lines.append(f"// {directory}/\n")
+            previous = directory
+        lines.append(f'#include "{header}"\n')
+    includes = "".join(lines)
     return f"#ifndef {guard}\n#define {guard}\n\n{includes}\n#endif // {guard}\n"
 
 
