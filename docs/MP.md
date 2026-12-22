@@ -5,7 +5,7 @@ documentation_of: //String/MP.hpp
 
 ## 概要
 
-文字列や整数列の各接頭辞について、自分自身より短い接頭辞と接尾辞の最長一致（最長の真の border）を求める失敗表 `MP(s)` と、パターンを固定した検索・集計用のクラス `KMP`、周期・回文・巡回・重ね連結の自由関数を提供します。時間はどれも入力長に対して線形です。`#include "String/MP.hpp"` で使え、C++17 以降が必要です。
+文字列や整数列の各接頭辞について、自分自身より短い接頭辞と接尾辞の最長一致（最長の真の border）を求める失敗表 `MP(s)` と、パターンを固定した検索・集計用のクラス `KMP`、周期・回文・巡回・重ね連結の自由関数を提供します。時間は入力長に対して線形です。結果の列を作る `replace_all` などは、出力の長さも加わります。`#include "String/MP.hpp"` で使え、C++17 以降が必要です。
 
 | やりたいこと | 使うもの |
 | --- | --- |
@@ -412,7 +412,7 @@ kmp.build("abab");                // m1 の状態は古いパターンのもの�
 | 関数 | 内容 |
 | --- | --- |
 | `overlap(a, b)` | 重なりの最大値（$\min(\lvert a\rvert,\lvert b\rvert)$ 以下）。なければ $0$ |
-| `overlaps(a, b)` | 重なりの長さすべて。昇順 |
+| `overlaps(a, b)` | 重なりの長さすべて。昇順。長さ $1$ 以上だけで、$0$ は含まない |
 | `append_overlap(a, b)` | `a` に、重なりを除いた `b` の残りを足す。`a` は `std::string` や `std::vector` など `insert` を持つ列で、書き換わる |
 | `merge_overlap(a, b)` | `a` の複製に同じ操作をした列 |
 | `merge_overlaps(words)` | `words`（`std::vector<std::string>` など）を先頭から順に、それまでの結果の末尾との最大の重なりで連結した列 |
@@ -422,7 +422,7 @@ kmp.build("abab");                // m1 の状態は古いパターンのもの�
 | 関数 | 内容 |
 | --- | --- |
 | `longest_palindromic_prefix(s)`、`longest_palindromic_suffix(s)` | 回文である最長の接頭辞・接尾辞の長さ。空なら $0$ |
-| `palindromic_prefixes(s)`、`palindromic_suffixes(s)` | 回文である接頭辞・接尾辞の長さすべて。昇順 |
+| `palindromic_prefixes(s)`、`palindromic_suffixes(s)` | 回文である接頭辞・接尾辞の長さすべて。昇順。長さ $1$ 以上だけで、空は含まない |
 | `min_prepend_palindrome(s)`、`min_append_palindrome(s)` | 先頭・末尾に足して全体を回文にする最小の文字数 |
 | `shortest_palindrome_prepend(s)` | `s` で終わる最短の回文（先頭に足す） |
 | `shortest_palindrome_append(s)` | `s` で始まる最短の回文（末尾に足す） |
@@ -454,15 +454,17 @@ kmp.build("abab");                // m1 の状態は古いパターンのもの�
 | 処理 | 時間 |
 | --- | --- |
 | `MP`、`prefix_function`、`KMP` の構築と `build`、`mp_to_z`、`z_to_mp` | $O(m)$ |
-| `for_each_match`、`find_all`、`find_first`、`find_last`、`find_non_overlapping`、`contains`、`count`、`count_non_overlapping`、`split`、`replace_all` | $O(n)$（出力の大きさが加わるものもある）。構築の $O(m)$ は別 |
+| `for_each_match`、`find_all`、`find_first`、`find_last`、`find_non_overlapping`、`contains`、`count`、`count_non_overlapping`、`split` | $O(n)$（出力も $O(n)$ 以内）。構築の $O(m)$ は別 |
+| `replace_all` | 入力（本文と `replacement`）と出力の長さの和。`replacement` が長いと、出力は本文より長くなる。構築の $O(m)$ は別 |
 | `match_lengths`、`prefix_*(text)`、`erase_all`、`find_in_cyclic` | $O(n+m)$ |
 | `step`、`Matcher::push_back` | 連続して呼んだとき 1 回あたり償却 $O(1)$。単発の最悪は $O(m)$ |
 | `longest_border`、`min_period`、`primitive_root_length`、`repeat_count`、`is_primitive`、`min_append_for_repetition` | $O(1)$ |
 | `borders`、`periods`、`primitive_root` | 戻り値の大きさ |
-| `shortest_border`、`border_count`、`prefix_counts()`、`border_counts`、`longest_border_at_least`、`longest_repeated_prefix` | 初回に遅延構築の表で $O(m)$。以後は表引き。`border_counts` と `longest_border_at_least` は border の個数に、`longest_repeated_prefix` は $O(\log m)$ に比例 |
+| `shortest_border`、`border_count`、`border_counts`、`longest_border_at_least`、`longest_repeated_prefix` | 初回に遅延構築の表で $O(m)$。以後は表引き。`border_counts` と `longest_border_at_least` は border の個数に、`longest_repeated_prefix` は $O(\log m)$ に比例 |
+| `prefix_counts()` | 毎回 $O(m)$。表の構築は初回だけだが、値で返すので呼ぶたびに全体をコピーする |
 | `non_overlapping_border_lengths`、`non_overlapping_border_counts` | $O(m)$ |
 | 回文、巡回、`count_distinct_rotations` | 入力長に線形 |
-| `overlap`、`overlaps` | $O(\lvert b\rvert)$ |
+| `overlap`、`overlaps` | $O(\lvert b\rvert+1)$。`a` の長さを定数時間で取れるときの値。`a` が `const char*` や `char` の配列なら、最初の `'\0'` を探す $O(\lvert a\rvert)$ が別に加わる |
 | `merge_overlaps` | 全単語の長さの和 |
 
 検索の関数は本文を複製せずに読みます。`KMP` が持つのはパターン、失敗表、遅延構築の表で、空間は $O(m)$ です。
@@ -487,9 +489,9 @@ kmp.build("abab");                // m1 の状態は古いパターンのもの�
 
 集計では、本文の各位置で一致している最長の接頭辞だけを数え、長い順に失敗木の親へ足し込みます。これで各長さの接頭辞の出現回数が得られます。最初・最後の位置は足し込みを最小・最大にします。
 
-`non_overlapping_border_lengths` は、長さ $i$ の答え $k$ から末尾を除くと長さ $i-1$ でも $k-1$ が条件を満たす、という性質を使います。長さ $i-1$ の答えを 1 文字延ばした値から始め、$2k>i$ の間は失敗リンクで縮めます。
+`non_overlapping_border_lengths` は、長さ $i$ の答え $k$ から末尾を除くと長さ $i-1$ でも $k-1$ が条件を満たす、という性質を使います。長さ $i-1$ の答えから始め、通常の MP と同様に、$i$ 文字目が続く border まで失敗リンクで縮めてから 1 文字延ばします（続くものがなければ $0$）。その値を $k$ として、$2k>i$ の間はさらに失敗リンクで縮め、半分以下に制限します。
 
-`min_append_for_repetition` は、最小周期 $d$ の倍数の長さまで延ばす $(d-i\bmod d)\bmod d$ 文字が基本です。$i-d$ 以下の周期は $d$ の倍数であり、それ以外の周期 $q$ は $q>i-d$ なので、$2$ 回の繰り返しに $2q-i$ 文字以上かかります。これが基本の文字数より短くなり得るのは $2d<i<3d$ のときだけで、そのとき第 $2$ 周期 $q=i-\mathrm{fail}[\mathrm{fail}[i]]$ を試します。
+`min_append_for_repetition` は、空（$i=0$）なら $0$、最小周期 $d$ が $i$ に等しい（border がない）なら $i$ を先に返します。それ以外は $0<d<i$ で、$d$ の倍数の長さまで延ばす $(d-i\bmod d)\bmod d$ 文字が基本です。$i-d$ 以下の周期は $d$ の倍数であり、それ以外の周期 $q$ は $q>i-d$ なので、$2$ 回の繰り返しに $2q-i$ 文字以上かかります。これが基本の文字数より短くなり得るのは $2d<i<3d$ のときだけで、そのとき第 $2$ 周期 $q=i-\mathrm{fail}[\mathrm{fail}[i]]$ を試します。
 
 ## Verify
 

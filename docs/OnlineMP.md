@@ -101,10 +101,10 @@ int main() {
 
 - 追加は償却 $O(1)$ です。1 回の `push_back` の最悪は $O(n)$ で（`a` を $n$ 個並べた後に `b` を追加するなど）、追加だけを繰り返す限り全体は $O(n)$ に収まります。削除を挟むとこの償却は成り立たないので、その用途には [RollbackMP](https://mkr33m.github.io/mkreem_library/String/RollbackMP.hpp.html) を使います。
 - 長さは `INT_MAX - 1` までです。超える `push_back` や、`INT_MAX` 以上の長さの列を渡す構築は `std::length_error` です。
-- `fail()` が返す参照は、`push_back`、`append`、`clear` の後に無効になることがあります。
+- `fail()` が返すベクター自体への参照は、`push_back`、`append`、`reserve`、`clear` の後も有効で、更新後の失敗表を指します。無効になりうるのは、その要素への参照、ポインタ、イテレータです。
 - 空の列では `size() == 0`、`fail() == {-1}` で、`longest_border()`、`border_count()`、`min_period()`、`repeat_count()` は $0$、`is_primitive()` は偽です。
 - 列として渡す `char` の配列（文字列リテラルを含む）は、最初の `'\0'` までを読みます。`'\0'` を含むバイト列は `std::string` か `std::string_view` で渡します。`char` 以外の組み込み配列は全要素を読みます。
-- パターン検索にも使えます。パターン $P$、本文に現れない区切り、本文の順に追加し、`push_back` が $\lvert P\rvert$ を返した位置が一致の末尾です。本文だけを流すなら `KMP::matcher()` のほうが簡単です。
+- パターン検索にも使えます。空でないパターン $P$、区切り、本文の順に追加し、`push_back` が $\lvert P\rvert$ を返した位置が一致の末尾です。区切りは、本文だけでなく $P$ にも現れない値にします。たとえば $P$ が `@a`、区切りが `@`、本文が `a` だと、`@a@a` の最後の `push_back` が $2=\lvert P\rvert$ を返し、`a` に `@a` がないのに一致と誤判定します。本文だけを流すなら `KMP::matcher()` のほうが簡単です。
 
 ## 計算量
 
