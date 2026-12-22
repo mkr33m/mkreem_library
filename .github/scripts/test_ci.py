@@ -1,6 +1,7 @@
 """Exercise the actual merge and deployment checks without GitHub credentials."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -77,6 +78,58 @@ class WorkflowTest(unittest.TestCase):
         saves = [(name, step.get("if")) for name, job in workflow.items() for step in job.get("steps", [])
                  if step.get("uses", "").startswith("actions/cache/save@")]
         self.assertEqual(saves, [("required", "github.event_name == 'push'")])
+
+    def test_claude_sparse_checkout_and_prompt(self):
+        workflow = jobs("claude")
+        draft = workflow["draft"]["steps"]
+        publish = workflow["publish"]["steps"]
+        review = draft[1]["with"]
+        self.assertEqual(review["sparse-checkout"], publish[1]["with"]["sparse-checkout"])
+        self.assertEqual(publish[0]["with"]["sparse-checkout"], "/.github/scripts/check_docs_diff.py")
+        for step in [draft[1], *publish[:2]]:
+            self.assertEqual(step["with"]["sparse-checkout-cone-mode"], "false")
+            self.assertEqual(step["with"]["persist-credentials"], "false")
+        script = next(step["run"] for step in draft if step.get("name") == "Prepare prompt")
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def git(*args, stdin=None):
+                return subprocess.check_output(["git", *args], text=True, cwd=root, input=stdin).strip()
+
+            git("init", "-q")
+            git("config", "user.email", "test@example.invalid")
+            git("config", "user.name", "Documentation test")
+            for path in ["CLAUDE.md", "docs/sample.md", ".github/scripts/check_docs_diff.py",
+                         "Graph/test.hpp", "Graph/zzz", "ac-library/atcoder/zzz"]:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text("sample\n")
+            (root / ".github/scripts/docs_context.py").write_bytes(Path(".github/scripts/docs_context.py").read_bytes())
+            (root / "docs/sample.md").write_text("---\ndocumentation_of: //Graph/test.hpp\n---\n")
+            (root / "tests/verify").mkdir(parents=True)
+            (root / "tests/verify/sample.test.cpp").write_text('#include "../../Graph/test.hpp"\n')
+            git("add", "-A")
+            git("commit", "-qm", "base")
+            base = git("rev-parse", "HEAD")
+            (root / "Graph/test.hpp").write_text("changed\n")
+            git("commit", "-qam", "change")
+            git("sparse-checkout", "set", "--no-cone", "--stdin", stdin=review["sparse-checkout"])
+            self.assertTrue((root / "Graph/test.hpp").exists())
+            self.assertTrue((root / "docs/sample.md").exists())
+            self.assertFalse((root / "Graph/zzz").exists())
+            self.assertFalse((root / "ac-library/atcoder/zzz").exists())
+            subprocess.run(["bash", "-euc", script], check=True, cwd=root, env=dict(
+                PATH=os.environ["PATH"], BASE=base, REQUEST="@claude docs\nReview sample", RUNNER_TEMP=tmp,
+            ))
+            prompt = (root / "claude-docs-prompt.txt").read_text()
+            self.assertIn("Graph/test.hpp", prompt)
+            self.assertIn("Review sample", prompt)
+            self.assertIn("tests/verify/sample.test.cpp", prompt)
+            self.assertIn("docs/sample.md", prompt)
+            (root / "docs_context.py").unlink()
+            (root / "claude-docs-prompt.txt").unlink()
+            (root / "docs/sample.md").write_text("edited\n")
+            git("add", "-A")
+            self.assertEqual(git("diff", "--cached", "--name-only"), "docs/sample.md")
 
     def test_old_deployment_and_api_failure(self):
         steps = jobs("publish")["deploy"]["steps"]
