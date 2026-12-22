@@ -3,6 +3,8 @@
 // git show 3fb69ea:Others/ZobristHash.hpp > "$tmp/Others/LegacyZobrist.hpp"
 // g++ -std=c++17 -O3 -DNDEBUG -I. -I"$tmp" -IOthers -x c++ benchmarks/zobrist.cpp.in -o "$tmp/bench"
 // "$tmp/bench"
+// zobrist.csv は Windows / MinGW-w64 GCC 12.2.0 で上記の出力を 3 回分記録したもの。
+// 行ごとの total_ms は 5 回の中央値。環境や入力に依存し、各列の中央値の和とは限らない。
 #include <algorithm>
 #include <array>
 #include <chrono>

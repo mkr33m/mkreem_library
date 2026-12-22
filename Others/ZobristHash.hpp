@@ -232,8 +232,9 @@ private:
                         const int before = n;
                         for (int i = 0; i < 512 && it != end; ++i, ++it)
                             if (index.insert(*it, n) == n) ++n;
-                        if (!before && n >= 384 && end - it < INT_MAX - n)
-                            index.reserve(std::size_t(n) + (end - it));
+                        // 先頭だけが全て異なる入力でも、先読みで確保するのは最大 2^19 スロット。
+                        if (!before && n >= 384)
+                            index.reserve(std::min<std::size_t>(1u << 18, std::size_t(n) + (end - it)));
                         for (; it != end; ++it) if (index.insert(*it, n) == n) ++n;
                     } else {
                         for (const auto& x : range) if (index.insert(x, n) == n) ++n;
@@ -275,11 +276,14 @@ private:
         if constexpr (M == Mode::Set) epoch = table->next_epoch();
         const auto* values = table->values.data();
         auto* seen = table->seen.data();
-        auto run = [&](auto get_id) {
+        auto loop = [&](auto get_id, auto mask) {
             for (const auto& x : a) {
                 const int k = get_id(x);
                 if constexpr (M == Mode::Set) {
-                    if (seen[k] != epoch) {
+                    if constexpr (decltype(mask)::value) {
+                        h ^= values[k] & -hash_type(seen[k] != epoch);
+                        seen[k] = epoch;
+                    } else if (seen[k] != epoch) {
                         seen[k] = epoch;
                         h ^= values[k];
                     }
@@ -287,6 +291,15 @@ private:
                 else h ^= values[k];
                 if constexpr (Prefix) pref.push_back(h);
             }
+        };
+        auto run = [&](auto get_id) {
+            if constexpr (M == Mode::Set && Bits != 128 && (Ids || integral)) {
+                // 初出と再出現が混ざりやすいときだけ、分岐をマスクに置き換える。
+                const std::size_t u = table->values.size();
+                if (u > a.size() / 8 && (table->dense || u < a.size() - a.size() / 16))
+                    return loop(get_id, std::true_type{});
+            }
+            loop(get_id, std::false_type{});
         };
         if constexpr (Ids) run([&](int k) { return check_id(k); });
         else if constexpr (integral) {
@@ -341,7 +354,12 @@ public:
         if (table->dense) return id(x);
         const int n = size();
         auto& v = table->values;
-        if (v.size() == v.capacity()) v.reserve(v.empty() ? 8 : v.size() * 2);
+        if (v.size() == v.capacity()) {
+            int k = find_id(x);
+            if (k >= 0) return k;
+            if (n == INT_MAX) throw std::length_error("Zobrist ID");
+            v.reserve(v.empty() ? 8 : v.size() * 2);
+        }
         int k = table->index.insert(x, n);
         if (k == n) v.push_back(table->key(zobrist_detail::step * (Word(k) + 1)));
         return k;
