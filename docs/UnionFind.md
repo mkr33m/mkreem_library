@@ -5,7 +5,7 @@ documentation_of: //DataStructure/UnionFind.hpp
 
 ## 概要
 
-辺を追加しながら、二頂点が同じ連結成分にあるか、成分のサイズや個数を調べます。頂点は $0$ 始まりで、成分ごとに代表元（根）が 1 つあります。目的に合う操作を選びます。
+辺を追加しながら、二頂点が同じ連結成分にあるか、成分のサイズや個数を調べます。頂点は $0$ 始まりで、成分ごとに代表元（根）が 1 つあります。目的に合う操作を選びます。履歴や成分ごとの値が要るときは、下の「他の型との使い分け」を見てください。
 
 | 目的 | 使うもの |
 | --- | --- |
@@ -15,8 +15,25 @@ documentation_of: //DataStructure/UnionFind.hpp
 | 併合のたびに、自前の配列で成分ごとの値を更新する | `merge_info(u, v)`。`{残る根, 吸収された根}` |
 | 成分ごとの頂点一覧、頂点ごとの成分番号 | `groups()`、`component_ids()`（代表元の一覧は `roots()`） |
 | 頂点の追加、辺をすべて消して作り直す | `add_vertex()`、`reset()`、`reset(n)` |
-| 成分の和・最小値などを、併合や点更新に合わせて自動で保つ | [UF_ComponentSum](https://mkr33m.github.io/mkreem_library/DataStructure/UF_ComponentSum.hpp.html) |
+
+## 他の型との使い分け
+
+`UnionFind` は最新の状態だけを持ちます。辺は消せず、過去の状態も調べられません。履歴、成分ごとの値、グラフとしての性質が要るときは、次の型を使います。
+
+| 目的 | 使うもの |
+| --- | --- |
+| 併合を新しい順に取り消す（DFS しながら辺を足しては戻す）。取り消した状態へは戻れない | [RollbackUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/RollbackUnionFind.hpp.html)。`snapshot()`、`rollback(t)`、`undo()` |
+| 更新は最新の状態だけでよく、過去の時刻 `t` の状態や、二頂点が初めてつながった時刻を調べる | [PartiallyPersistentUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/PartiallyPersistentUnionFind.hpp.html)。`same(u, v, t)`、`first_connected(u, v)` |
+| 過去の任意の版から枝分かれして更新し、どの版も調べる | [PersistentUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/PersistentUnionFind.hpp.html)。`merge(u, v, t)`、`fork(t)` |
+| 成分ごとの値を可換モノイド（`S`、`op`、`e`）で集約し、成分全体に値を足す・上書きする。頂点ごとの値は持たない | [UnionFindWithData](https://mkr33m.github.io/mkreem_library/DataStructure/UnionFindWithData.hpp.html)。`component_data(v)`、`apply(v, x)`、`set_component_data(v, x)` |
+| 頂点ごとの値を持ち、点更新に合わせて成分の和・最小値などを自動で保つ | [UF_ComponentSum](https://mkr33m.github.io/mkreem_library/DataStructure/UF_ComponentSum.hpp.html) |
+| 辺の本数、閉路階数（成分では辺数 - 頂点数 + 1）、木・森かどうか。自己ループと多重辺も 1 本ずつ数える | [GraphUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/GraphUnionFind.hpp.html)。`add_edge(u, v)` |
+| 辺を足しながら二部グラフかを判定し、2 彩色を求める | [BipartiteUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/BipartiteUnionFind.hpp.html) |
 | 頂点間の差（ポテンシャル）を持つ | [Potentialized_UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/Potentialized_UnionFind.hpp.html) |
+
+履歴を持つ 3 型は、何ができれば足りるかで選びます。併合を取り消すだけなら RollbackUnionFind、過去の状態を照会するだけなら PartiallyPersistentUnionFind、過去の版から更新を続けるなら PersistentUnionFind です。いずれも経路圧縮をしないので、照会は $O(\log(N+1))$（PersistentUnionFind は $O(\log^2(N+1))$）かかり、`groups()` や `add_vertex()` もありません。履歴が要らなければ、償却 $O(\alpha(N))$ の `UnionFind` を使います。
+
+UnionFindWithData と GraphUnionFind は `UnionFind` を非公開継承しています。`root`・`same`・`size`・`groups` などの照会は同じ意味で使えますが、`UnionFind&` としては渡せません。併合は、UnionFindWithData では `merge`・`unite`・`merge_info`、GraphUnionFind では `add_edge` で行います。
 
 ## 使用例
 
@@ -95,11 +112,11 @@ $N$ を頂点数、$\alpha$ を逆アッカーマン関数とします。内部�
 
 - 頂点番号は $0\le v<N$ です。範囲外は `assert` で検査するだけで、`NDEBUG` を定義すると未定義動作です。頂点数が負の構築や `reset(n)`、頂点数が `INT_MAX` のときの `add_vertex()` は `std::length_error` を投げます。`reset(n)` が投げたときは状態を変えません。
 - 併合では、サイズの大きい成分の根が残ります。同サイズなら `u` 側の根が残ります。代表元は併合で変わるので、`root(v)` の結果は併合をはさんで使い回さないでください。
-- `merge` が返すのは代表元で、併合の成否ではありません。代表元が $0$ のとき `if (uf.merge(u, v))` は併合しても偽になるので、成否には `unite` を使います。[UF_ComponentSum](https://mkr33m.github.io/mkreem_library/DataStructure/UF_ComponentSum.hpp.html) の `merge` は成否の `bool` を返し、`UnionFind` の `merge` とは戻り値が違います。
+- `merge` が返すのは代表元で、併合の成否ではありません。代表元が $0$ のとき `if (uf.merge(u, v))` は併合しても偽になるので、成否には `unite` を使います。[UF_ComponentSum](https://mkr33m.github.io/mkreem_library/DataStructure/UF_ComponentSum.hpp.html) の `merge` は成否の `bool` を、[PersistentUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/PersistentUnionFind.hpp.html) の `merge` は新しい版の番号を返し、`UnionFind` の `merge` とは戻り値が違います。RollbackUnionFind、PartiallyPersistentUnionFind、UnionFindWithData の `merge`・`unite`・`merge_info` は `UnionFind` と同じ意味です。
 - 代表元は成分の最小の頂点とは限りません。`roots()`、`groups()`、`component_ids()` は、どれも代表元の昇順で成分を扱います。`roots()[k]` が `groups()[k]` の代表元で、`component_ids()[v] == k` なら $v$ は `groups()[k]` に含まれます。最小の頂点の順にしたいときは、`groups()` の各成分の先頭で並べ替えます。
 - 頂点が $0$ 個のとき、`roots()`、`groups()`、`component_ids()` は空で、`component_count()` は $0$、`connected()` は `true` です。
 - `root`、`leader`、`same`、`size`、`merge`、`unite`、`merge_info`、`groups`、`component_ids` は経路圧縮で内部を書き換えるので、`const` 参照からは呼べません。
-- 辺の削除や併合の取り消しはできません。最初からやり直すには `reset` を使います。
+- 辺の削除や併合の取り消しはできません。最初からやり直すには `reset` を使います。取り消しや過去の状態の照会が要るときは、「他の型との使い分け」の履歴を持つ型を使います。
 
 ## Verify
 
