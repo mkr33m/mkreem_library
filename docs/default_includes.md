@@ -57,7 +57,7 @@ oj-bundle -I /path/to/mkreem_library -I /path/to/mkreem_library/ac-library main.
 
 | 用途 | 登録済みライブラリ |
 | --- | --- |
-| 基本機能 | macros, Input, Ops, INT128 |
+| 基本機能 | macros, Input, Ops, INT128, Debug |
 | 数学・探索 | math, bisect |
 | データ構造 | UnionFind, Segtree |
 | グラフ・グリッド | Graph, Tree, Grid |

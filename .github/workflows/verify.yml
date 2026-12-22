@@ -5,24 +5,75 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Supersede outdated PR builds. Never cancel an ongoing deployment.
 concurrency:
-  group: reference-${{ github.ref }}
-  cancel-in-progress: false
+  group: reference-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CPLUS_INCLUDE_PATH: ${{ github.workspace }}/ac-library
 
 jobs:
-  build:
-    name: Build reference
+  regression:
+    name: Regression tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-verify
+      - run: bash .github/ci/run.sh regression
+
+  verify:
+    name: Verify (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    env:
-      CPLUS_INCLUDE_PATH: ${{ github.workspace }}/ac-library
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     outputs:
-      verification: ${{ steps.verify.outcome }}
+      count: ${{ steps.check.outputs.count }}
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-verify
+      - name: Restore proven AOJ results if the unchanged inputs cannot be tested
+        run: python .github/scripts/restore_aoj_verification.py
+      - name: Verify assigned tests
+        id: check
+        env:
+          YUKICODER_TOKEN: ${{ secrets.YUKICODER_TOKEN }}
+        run: |
+          echo "count=${{ strategy.job-total }}" >> "$GITHUB_OUTPUT"
+          python .github/scripts/verify_shards.py run ${{ matrix.shard }} ${{ strategy.job-total }} "$RUNNER_TEMP/results"
+          if test -f "$RUNNER_TEMP/aoj-verification-provenance.txt"; then
+            cp "$RUNNER_TEMP/aoj-verification-provenance.txt" "$RUNNER_TEMP/results/aoj-${{ matrix.shard }}.txt"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verify-${{ matrix.shard }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  build:
+    name: Build reference
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
       pages_artifact: github-pages-${{ github.run_attempt }}
     steps:
       - name: Check out the source
@@ -30,210 +81,23 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Check LCA queries against naive results
-        run: |
-          g++ -std=c++17 -O2 -Wall -Wextra tests/lca.cpp -o "$RUNNER_TEMP/lca-test"
-          "$RUNNER_TEMP/lca-test"
-
-      - name: Check Tree queries against naive results
-        run: |
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
-            tests/tree.cpp -o "$RUNNER_TEMP/tree-test"
-          "$RUNNER_TEMP/tree-test"
-
-      - name: Check combinatorial enumeration, ranks and early termination
-        run: |
-          sources=(tests/combinatorial_enumeration.cpp tests/combinatorial_enumeration_other_tu.cpp)
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            "${sources[@]}" -o "$RUNNER_TEMP/enumeration-test"
-          "$RUNNER_TEMP/enumeration-test"
-          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror "${sources[@]}" -o "$RUNNER_TEMP/enumeration-release"
-          "$RUNNER_TEMP/enumeration-release"
-
-      - name: Check LIS reconstruction, counts, rollback and optimized searches
-        run: |
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            tests/lis.cpp -o "$RUNNER_TEMP/lis-test"
-          "$RUNNER_TEMP/lis-test"
-          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror tests/lis.cpp -o "$RUNNER_TEMP/lis-release"
-          "$RUNNER_TEMP/lis-release"
-          g++ -std=c++17 -O2 -DMKREEM_LIS_PORTABLE -Wall -Wextra -Werror tests/lis.cpp -o "$RUNNER_TEMP/lis-portable"
-          "$RUNNER_TEMP/lis-portable"
-
-      - name: Check Mo orders, rollback, point updates and tree paths
-        run: |
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            tests/mo.cpp -o "$RUNNER_TEMP/mo-test"
-          "$RUNNER_TEMP/mo-test"
-          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror tests/mo.cpp -o "$RUNNER_TEMP/mo-release"
-          "$RUNNER_TEMP/mo-release"
-
-      - name: Check Grid operations against naive results
-        run: |
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
-            tests/grid.cpp -o "$RUNNER_TEMP/grid-test"
-          "$RUNNER_TEMP/grid-test"
-
-      - name: Check matrix operations and packed GF(2) against naive results
-        run: |
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            tests/matrix.cpp -o "$RUNNER_TEMP/matrix-test"
-          "$RUNNER_TEMP/matrix-test"
-          g++ -std=c++20 -x c++ -fsyntax-only all_includes.hpp
-
-      - name: Check transforms, convolutions and set power series
-        run: |
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            tests/zeta_mobius.cpp -o "$RUNNER_TEMP/zeta-test"
-          "$RUNNER_TEMP/zeta-test"
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -DMKREEM_ZETA_PORTABLE \
-            tests/zeta_mobius.cpp -o "$RUNNER_TEMP/zeta-portable"
-          "$RUNNER_TEMP/zeta-portable"
-
-      - name: Check Aho-Corasick matches, automaton DP and dictionary updates
-        run: |
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            tests/aho_corasick.cpp -o "$RUNNER_TEMP/aho-corasick"
-          "$RUNNER_TEMP/aho-corasick"
-          g++ -std=c++20 -O2 -DNDEBUG -funsigned-char -DMKREEM_AHO_PORTABLE -Wall -Wextra -Werror \
-            tests/aho_corasick.cpp -o "$RUNNER_TEMP/aho-corasick-release"
-          "$RUNNER_TEMP/aho-corasick-release"
-
-      - name: Check rolling hashes against naive sequences and grids
-        run: |
-          sources=(tests/rolling_hash.cpp tests/rolling_hash_other_tu.cpp tests/rolling_hash_2d.cpp)
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            "${sources[@]}" -o "$RUNNER_TEMP/rolling-hash-test"
-          "$RUNNER_TEMP/rolling-hash-test"
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -DMKREEM_ROLLING_HASH_PORTABLE \
-            "${sources[@]}" -o "$RUNNER_TEMP/rolling-hash-portable"
-          "$RUNNER_TEMP/rolling-hash-portable"
-
-      - name: Check Doubling and functional graph operations against naive results
-        run: |
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            tests/doubling.cpp -o "$RUNNER_TEMP/doubling-test"
-          "$RUNNER_TEMP/doubling-test"
-
-      - name: Check binary and unimodal searches against naive results
-        run: |
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            tests/search.cpp -o "$RUNNER_TEMP/search-test"
-          "$RUNNER_TEMP/search-test"
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror tests/search.cpp -o "$RUNNER_TEMP/search-test-20"
-          "$RUNNER_TEMP/search-test-20"
-
-      - name: Check subset enumeration order, endpoints and unroll factors
-        run: |
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            tests/subset.cpp -o "$RUNNER_TEMP/subset-test"
-          "$RUNNER_TEMP/subset-test"
-          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror tests/subset.cpp -o "$RUNNER_TEMP/subset-release"
-          "$RUNNER_TEMP/subset-release"
-
-      - name: Check prime tables, integer roots, powers and rounding
-        run: |
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            tests/integer_math.cpp -o "$RUNNER_TEMP/integer-math"
-          "$RUNNER_TEMP/integer-math"
-          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror \
-            tests/integer_math.cpp -o "$RUNNER_TEMP/integer-math-release"
-          "$RUNNER_TEMP/integer-math-release"
-          clang++ -std=c++17 -O2 -Wall -Wextra -Werror tests/integer_math.cpp -o "$RUNNER_TEMP/integer-math-clang"
-          "$RUNNER_TEMP/integer-math-clang"
-
-      - name: Check 64-bit factorization and divisor order
-        run: |
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            tests/factorization.cpp -o "$RUNNER_TEMP/factorization-test"
-          "$RUNNER_TEMP/factorization-test"
-          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -DMKREEM_FACTORIZATION_PORTABLE \
-            tests/factorization.cpp -o "$RUNNER_TEMP/factorization-portable"
-          "$RUNNER_TEMP/factorization-portable"
-
-      - name: Check binomial coefficients, including release builds
-        run: |
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            tests/binom.cpp -o "$RUNNER_TEMP/binom-test"
-          "$RUNNER_TEMP/binom-test"
-          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror tests/binom.cpp -o "$RUNNER_TEMP/binom-release"
-          "$RUNNER_TEMP/binom-release"
-
-      - name: Check segment tree operations, noncommutative monoids and boundary searches
-        run: |
-          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-            tests/segtree.cpp -o "$RUNNER_TEMP/segtree-test"
-          "$RUNNER_TEMP/segtree-test"
-          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -DMKREEM_SEGTREE_PORTABLE \
-            tests/segtree.cpp -o "$RUNNER_TEMP/segtree-portable"
-          "$RUNNER_TEMP/segtree-portable"
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - uses: ./.github/actions/setup-verify
+      - uses: actions/download-artifact@v5
         with:
-          python-version: '3.12'
-
-      - name: Test Claude documentation change guard
-        run: python tests/test_docs_diff.py
-
-      - name: Test library include generation
-        run: |
-          python tests/test_gen.py
-          python gen.py check
-          g++ -std=c++20 tests/default_includes.cpp -o "$RUNNER_TEMP/default-includes"
-          "$RUNNER_TEMP/default-includes"
-          g++ -std=c++20 tests/default_includes_optional.cpp -o "$RUNNER_TEMP/default-includes-optional"
-          "$RUNNER_TEMP/default-includes-optional"
-
-      - name: Compile and run the LIS examples
-        run: python .github/scripts/check_lis_examples.py
-
-      - name: Compile and run the rolling hash examples
-        run: python .github/scripts/check_rolling_hash_examples.py
-
-      - name: Compile and run the binomial coefficient examples
-        run: python .github/scripts/check_binom_examples.py
-
-      - name: Install verification-helper
-        # verification-helper 5.6 imports pkg_resources, removed in setuptools 81.
-        run: python -m pip install 'online-judge-verify-helper==5.6.0' 'setuptools>=80,<81'
-
-      - name: Check bundled contest sources
-        run: |
-          for source in default_includes default_includes_optional; do
-            oj-bundle -I . -I ac-library "tests/$source.cpp" > "$RUNNER_TEMP/$source-bundled.cpp"
-            env -u CPLUS_INCLUDE_PATH g++ -std=c++20 "$RUNNER_TEMP/$source-bundled.cpp" -o "$RUNNER_TEMP/$source-bundled"
-            "$RUNNER_TEMP/$source-bundled"
-          done
-
-      - name: Run geometry regressions
-        run: |
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
-            tests/geometry.cpp tests/geometry_other_tu.cpp -o "$RUNNER_TEMP/geometry"
-          "$RUNNER_TEMP/geometry"
-
-      - name: Check polar angle sorting and queries against an independent ordering
-        run: |
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
-            tests/arg_sort.cpp -o "$RUNNER_TEMP/arg-sort"
-          "$RUNNER_TEMP/arg-sort"
-
-      - name: Download public AtCoder samples
-        run: python .github/scripts/download_atcoder_samples.py
-
-      - name: Restore proven AOJ results if the unchanged inputs cannot be tested
-        run: python .github/scripts/restore_aoj_verification.py
-
-      - name: Verify the library
-        id: verify
-        continue-on-error: true
-        timeout-minutes: 32
+          pattern: verify-*
+          path: ${{ runner.temp }}/results
+          merge-multiple: true
+      - name: Require a complete set of reports for this SHA
         env:
-          YUKICODER_TOKEN: ${{ secrets.YUKICODER_TOKEN }}
-        # The default 600-second timeout stops before the last tests without failing.
-        run: env -u GITHUB_TOKEN oj-verify run --timeout 2100 -j 2
-
+          COUNT: ${{ needs.verify.outputs.count }}
+        run: |
+          python .github/scripts/verify_shards.py collect "$COUNT" "$RUNNER_TEMP/results"
+          for note in "$RUNNER_TEMP"/results/aoj-*.txt; do
+            if test -f "$note"; then
+              cp "$note" "$RUNNER_TEMP/aoj-verification-provenance.txt"
+              break
+            fi
+          done
       - name: Generate the reference
         # Without GITHUB_TOKEN, this command generates files locally for the artifact.
         run: |
@@ -247,363 +111,57 @@ jobs:
           if test -f "$RUNNER_TEMP/aoj-verification-provenance.txt"; then
             cp "$RUNNER_TEMP/aoj-verification-provenance.txt" .verify-helper/markdown/aoj-verification-provenance.txt
           fi
-
       - name: Render HTML with Jekyll
         uses: actions/jekyll-build-pages@v1
         with:
           source: .verify-helper/markdown
           destination: _site
           verbose: false
-
-      - name: Check the rendered reference
-        run: |
-          python .github/scripts/check_reference.py
-          grep -Fq 'default_libraries.txt' _site/default_includes.hpp.html
-          grep -Fq 'tests/verify/geometry/sort_points_by_argument.test.cpp' _site/Geometry/ArgSort.hpp.html
-          for header in RollingHash DynamicRollingHash DequeRollingHash EditableRollingHash RollingHash2D DynamicRollingHash2D detail/rolling_hash_core; do
-            grep -Fq 'tests/verify/rolling_hash/' "_site/String/$header.hpp.html"
-          done
-          for header in zeta_mobius bitwise_convolution subset_convolution set_power_series divisor_transform osa_k; do
-            grep -Fq 'tests/verify/zeta/' "_site/Math/$header.hpp.html"
-          done
-
-      - name: Check Aho-Corasick Verify links
-        run: |
-          for page in AhoCorasick:abc305_g SparseAhoCorasick:abc362_g DynamicAhoCorasick:abc091_b WeightedAhoCorasick:abc268_g; do
-            grep -Fq "tests/verify/aho_corasick/${page#*:}.test.cpp" "_site/String/${page%:*}.hpp.html"
-          done
-
-      - name: Check combinatorial enumeration Verify links
-        run: |
-          for header in Algorithm/combinatorial_enumeration Math/detail/binom_exact; do
-            grep -Fq 'tests/verify/enumeration/' "_site/$header.hpp.html"
-          done
-
-      - name: Check LIS Verify links
-        run: |
-          for page in LIS:longest_increasing_subsequence OnlineLIS:abc006_4 RollbackLIS:abc165_f; do
-            grep -Fq "tests/verify/lis/${page#*:}.test.cpp" "_site/Algorithm/${page%:*}.hpp.html"
-          done
-
-      - name: Check Mo Verify links
-        run: |
-          for page in Mo:abc293_g RollbackMo:staticrmq MoWithUpdates:practice2_b TreeMo:abc014_4; do
-            grep -Fq "tests/verify/mo/${page#*:}.test.cpp" "_site/Algorithm/${page%:*}.hpp.html"
-          done
-
-      - name: Check Doubling Verify links
-        run: |
-          for header in Algorithm/{Doubling,SparseDoubling,LazyDoubling,BidirectionalDoubling} Graph/{FunctionalGraph,FunctionalGraphMonoid,FunctionalGraphGroup,TreeDoubling}; do
-            grep -Fq 'tests/verify/doubling/' "_site/$header.hpp.html"
-          done
-
-      - name: Check search Verify links
-        run: |
-          for header in Algorithm/{bisect,exponential_search,ternary_search,fibonacci_search,golden_section_search,unimodal_search,convex_search,detail/unimodal} Math/root_finding; do
-            grep -Fq 'tests/verify/search/' "_site/$header.hpp.html"
-          done
-
-      - name: Check subset enumeration Verify links
-        run: |
-          for test in submask grouping; do
-            grep -Fq "tests/verify/macros/$test.test.cpp" _site/Others/macros.hpp.html
-          done
-
-      - name: Check integer math Verify links
-        run: |
-          for header in is_prime kth_root_integer math; do
-            grep -Fq 'tests/verify/integer_math/' "_site/Math/$header.hpp.html"
-          done
-
-      - name: Check factorization and divisor Verify links
-        run: |
-          for header in detail/factorization prime_factorize_vector prime_factorize_map enum_divisors; do
-            grep -Fq 'tests/verify/factorization/' "_site/Math/$header.hpp.html"
-          done
-
-      - name: Check binomial coefficient Verify links
-        run: |
-          for header in Binom BinomAnyMod; do
-            grep -Fq 'tests/verify/binom/' "_site/Math/$header.hpp.html"
-          done
-
-      - name: Check Segtree Verify links
-        run: |
-          for test in point_add_range_sum point_set_range_composite predecessor_problem; do
-            grep -Fq "tests/verify/segtree/$test.test.cpp" _site/DataStructure/Segtree.hpp.html
-          done
-
+      - run: bash .github/ci/run.sh rendered
       - name: Upload the Pages artifact
-        # Never replace a verified public reference with a failed verification run.
-        if: github.ref == 'refs/heads/main' && steps.verify.outcome == 'success'
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
           name: github-pages-${{ github.run_attempt }}
           path: _site
 
-  verify:
-    name: Report library verification failure
-    needs: build
-    if: ${{ !cancelled() && needs.build.outputs.verification == 'failure' }}
+  required:
+    name: Library CI
+    needs: [regression, verify, build]
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
-    steps:
-      - run: exit 1
-
-  deploy:
-    name: Deploy to GitHub Pages
-    needs: build
-    if: github.ref == 'refs/heads/main' && needs.build.outputs.verification == 'success'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
     permissions:
+      contents: read
+    steps:
+      - name: Require every check to have succeeded
+        run: |
+          test "${{ needs.regression.result }}" = success
+          test "${{ needs.verify.result }}" = success
+          test "${{ needs.build.result }}" = success
+      - name: Require the verified PR branch to include the current main
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          behind=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$HEAD_SHA" --jq .behind_by)
+          if [[ "$behind" != 0 ]]; then
+            echo "::error::Update this branch with main and rerun the PR checks."
+            exit 1
+          fi
+
+  publish:
+    needs: [required, build]
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      # Share the deployment lock with main builds started before this migration.
+      group: reference-refs/heads/main
+      queue: max
+    permissions:
+      contents: read
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Publish the artifact
-        id: deployment
-        uses: actions/deploy-pages@v5
-        with:
-          artifact_name: ${{ needs.build.outputs.pages_artifact }}
-
-      - name: Confirm the public source revision
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for attempt in {1..12}; do
-            if revision="$(curl --fail --silent --max-time 10 "${SITE_URL%/}/source-revision.txt?revision=$GITHUB_SHA")" &&
-               [ "$revision" = "$GITHUB_SHA" ]; then
-              echo "Published $revision at $SITE_URL"
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::The live site did not serve source revision $GITHUB_SHA"
-          exit 1
-
-      - name: Check the public ArgSort example and Verify link
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          url="${SITE_URL%/}/Geometry/ArgSort.hpp.html"
-          html="$RUNNER_TEMP/arg-sort-page.html"
-          curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-          grep -Fq "/blob/$GITHUB_SHA/Geometry/ArgSort.hpp" "$html"
-          grep -Fq '使用例' "$html"
-          grep -Fq 'arg_sort_index' "$html"
-          grep -Fq 'Verified with' "$html"
-          grep -Fq 'tests/verify/geometry/sort_points_by_argument.test.cpp' "$html"
-          echo "$url"
-
-      - name: Check public matrix pages and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for header in Math/{Matrix,LinearAlgebra,MatrixProduct,MatrixPower,BinaryMatrix,StaticMatrix,SparseMatrix} Others/Ops; do
-            url="${SITE_URL%/}/$header.hpp.html"
-            html="$RUNNER_TEMP/matrix-page.html"
-            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
-            grep -Fq '使用例' "$html"
-            grep -Fq 'Verified with' "$html"
-            grep -Fq 'tests/verify/matrix/' "$html"
-            echo "$url"
-            grep -m 1 '<h1' "$html"
-          done
-
-      - name: Check public transform pages and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for header in zeta_mobius bitwise_convolution subset_convolution set_power_series divisor_transform osa_k; do
-            url="${SITE_URL%/}/Math/$header.hpp.html"
-            html="$RUNNER_TEMP/transform-page.html"
-            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-            grep -Fq "/blob/$GITHUB_SHA/Math/$header.hpp" "$html"
-            grep -Fq '使用例' "$html"
-            grep -Fq 'Verified with' "$html"
-            grep -Fq 'tests/verify/zeta/' "$html"
-            echo "$url"
-            grep -m 1 '<h1' "$html"
-          done
-
-      - name: Check public rolling hash pages and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for header in RollingHash DynamicRollingHash DequeRollingHash EditableRollingHash RollingHash2D DynamicRollingHash2D detail/rolling_hash_core; do
-            url="${SITE_URL%/}/String/$header.hpp.html"
-            html="$RUNNER_TEMP/rolling-hash-page.html"
-            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-            grep -Fq "/blob/$GITHUB_SHA/String/$header.hpp" "$html"
-            grep -Fq '使用例' "$html"
-            grep -Fq 'Verified with' "$html"
-            grep -Fq 'tests/verify/rolling_hash/' "$html"
-            echo "$url"
-            grep -m 1 '<h1' "$html"
-          done
-
-      - name: Check public enumeration examples and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for header in Algorithm/combinatorial_enumeration Math/detail/binom_exact; do
-            url="${SITE_URL%/}/$header.hpp.html"
-            html="$RUNNER_TEMP/enumeration-page.html"
-            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
-            grep -Fq '使用例' "$html"
-            grep -Fq 'Verified with' "$html"
-            grep -Fq 'tests/verify/enumeration/' "$html"
-            echo "$url"
-          done
-
-      - name: Check public LIS examples and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for page in LIS:longest_increasing_subsequence OnlineLIS:abc006_4 RollbackLIS:abc165_f; do
-            header="Algorithm/${page%:*}.hpp"
-            url="${SITE_URL%/}/$header.html"
-            html="$RUNNER_TEMP/lis-page.html"
-            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-            grep -Fq "/blob/$GITHUB_SHA/$header" "$html"
-            grep -Fq '使用例' "$html"
-            grep -Fq 'Verified with' "$html"
-            grep -Fq "tests/verify/lis/${page#*:}.test.cpp" "$html"
-            echo "$url"
-            grep -m 1 '<h1' "$html"
-          done
-
-      - name: Check public Mo examples and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for page in Mo:abc293_g RollbackMo:staticrmq MoWithUpdates:practice2_b TreeMo:abc014_4; do
-            header="Algorithm/${page%:*}.hpp"
-            url="${SITE_URL%/}/$header.html"
-            html="$RUNNER_TEMP/mo-page.html"
-            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-            grep -Fq "/blob/$GITHUB_SHA/$header" "$html"
-            grep -Fq '使用例' "$html"
-            grep -Fq 'Verified with' "$html"
-            grep -Fq "tests/verify/mo/${page#*:}.test.cpp" "$html"
-            echo "$url"
-          done
-
-      - name: Check public Doubling pages and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for header in Algorithm/{Doubling,SparseDoubling,LazyDoubling,BidirectionalDoubling} Graph/{FunctionalGraph,FunctionalGraphMonoid,FunctionalGraphGroup,TreeDoubling}; do
-            url="${SITE_URL%/}/$header.hpp.html"
-            html="$RUNNER_TEMP/doubling-page.html"
-            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
-            grep -Fq '使用例' "$html"
-            grep -Fq 'Verified with' "$html"
-            grep -Fq 'tests/verify/doubling/' "$html"
-            echo "$url"
-          done
-
-      - name: Check public search pages and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for header in Algorithm/{bisect,exponential_search,ternary_search,fibonacci_search,golden_section_search,unimodal_search,convex_search,detail/unimodal} Math/root_finding; do
-            url="${SITE_URL%/}/$header.hpp.html"
-            html="$RUNNER_TEMP/search-page.html"
-            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
-            grep -Fq '使用例' "$html"
-            grep -Fq 'Verified with' "$html"
-            grep -Fq 'tests/verify/search/' "$html"
-            echo "$url"
-          done
-
-      - name: Check public integer math examples and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for header in is_prime kth_root_integer math; do
-            url="${SITE_URL%/}/Math/$header.hpp.html"
-            html="$RUNNER_TEMP/$header-page.html"
-            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-            grep -Fq "/blob/$GITHUB_SHA/Math/$header.hpp" "$html"
-            grep -Fq '使用例' "$html"
-            grep -Fq 'Verified with' "$html"
-            grep -Fq 'tests/verify/integer_math/' "$html"
-            echo "$url"
-          done
-
-      - name: Check public factorization examples and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for header in Math/{prime_factorize_vector,prime_factorize_map,enum_divisors,detail/factorization}; do
-            url="${SITE_URL%/}/$header.hpp.html"
-            html="$RUNNER_TEMP/factorization-page.html"
-            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
-            grep -Fq '使用例' "$html"
-            grep -Fq 'Verified with' "$html"
-            grep -Fq 'tests/verify/factorization/' "$html"
-            if [ "$header" = Math/detail/factorization ]; then
-              grep -Fq '18446744073709551557' "$html"
-              grep -Fq 'prime_factorize_vector.hpp.html' "$html"
-            else
-              grep -Fq '1000000009' "$html"
-              grep -Fq 'detail/factorization.hpp.html' "$html"
-            fi
-            echo "$url"
-          done
-
-      - name: Check public binomial coefficient pages and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for header in Math/{Binom,BinomAnyMod}; do
-            url="${SITE_URL%/}/$header.hpp.html"
-            html="$RUNNER_TEMP/binom-page.html"
-            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-            grep -Fq "/blob/$GITHUB_SHA/$header.hpp" "$html"
-            grep -Fq '使用例' "$html"
-            grep -Fq 'Verified with' "$html"
-            grep -Fq 'tests/verify/binom/' "$html"
-            echo "$url"
-          done
-
-      - name: Check public Segtree reference and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          url="${SITE_URL%/}/DataStructure/Segtree.hpp.html"
-          html="$RUNNER_TEMP/segtree-page.html"
-          curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-          grep -Fq "/blob/$GITHUB_SHA/DataStructure/Segtree.hpp" "$html"
-          grep -Fq '使用例' "$html"
-          grep -Fq 'Verified with' "$html"
-          for test in point_add_range_sum point_set_range_composite predecessor_problem; do
-            grep -Fq "tests/verify/segtree/$test.test.cpp" "$html"
-          done
-          echo "$url"
-
-      - name: Check public Aho-Corasick examples and Verify links
-        env:
-          SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          for page in AhoCorasick:abc305_g SparseAhoCorasick:abc362_g DynamicAhoCorasick:abc091_b WeightedAhoCorasick:abc268_g; do
-            header="String/${page%:*}.hpp"
-            url="${SITE_URL%/}/$header.html"
-            html="$RUNNER_TEMP/aho-corasick-page.html"
-            curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-            grep -Fq "/blob/$GITHUB_SHA/$header" "$html"
-            grep -Fq '使用例' "$html"
-            grep -Fq 'Verified with' "$html"
-            grep -Fq "tests/verify/aho_corasick/${page#*:}.test.cpp" "$html"
-            echo "$url"
-            grep -m 1 '<h1' "$html"
-          done
+    uses: ./.github/workflows/publish.yml
+    with:
+      artifact: ${{ needs.build.outputs.pages_artifact }}

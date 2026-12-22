@@ -1,6 +1,7 @@
 #ifndef all_includes_HPP
 #define all_includes_HPP
 
+// Algorithm/
 #include "Algorithm/BidirectionalDoubling.hpp"
 #include "Algorithm/Doubling.hpp"
 #include "Algorithm/LIS.hpp"
@@ -22,6 +23,8 @@
 #include "Algorithm/golden_section_search.hpp"
 #include "Algorithm/ternary_search.hpp"
 #include "Algorithm/unimodal_search.hpp"
+
+// DataStructure/
 #include "DataStructure/Imos2D.hpp"
 #include "DataStructure/LazySegtree_arith.hpp"
 #include "DataStructure/LazySegtree_arith_add.hpp"
@@ -33,9 +36,13 @@
 #include "DataStructure/TopkSumStructure.hpp"
 #include "DataStructure/UF_ComponentSum.hpp"
 #include "DataStructure/UnionFind.hpp"
+
+// Geometry/
 #include "Geometry/ArgSort.hpp"
 #include "Geometry/geometry.hpp"
 #include "Geometry/geometry_integer.hpp"
+
+// Graph/
 #include "Graph/EulerTour_Group.hpp"
 #include "Graph/EulerTour_Monoid.hpp"
 #include "Graph/FunctionalGraph.hpp"
@@ -45,6 +52,8 @@
 #include "Graph/LCA.hpp"
 #include "Graph/Tree.hpp"
 #include "Graph/TreeDoubling.hpp"
+
+// Math/
 #include "Math/BinaryMatrix.hpp"
 #include "Math/Binom.hpp"
 #include "Math/BinomAnyMod.hpp"
@@ -69,6 +78,8 @@
 #include "Math/set_power_series.hpp"
 #include "Math/subset_convolution.hpp"
 #include "Math/zeta_mobius.hpp"
+
+// Others/
 #include "Others/Debug.hpp"
 #include "Others/GridRect.hpp"
 #include "Others/INT128.hpp"
@@ -76,6 +87,8 @@
 #include "Others/Ops.hpp"
 #include "Others/ZobristHash.hpp"
 #include "Others/macros.hpp"
+
+// String/
 #include "String/AhoCorasick.hpp"
 #include "String/DequeRollingHash.hpp"
 #include "String/DynamicAhoCorasick.hpp"
