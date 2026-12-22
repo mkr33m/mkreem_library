@@ -158,17 +158,17 @@ p.count(3);         // 2
 - **値と `mask`**: `insert`、`erase`、`erase_all`、`xor_all` の値と、照会の `mask`、`min_xor` などの `x` は、$0 \le x < 2^B$ の非負です。版番号の範囲も含め、違反は `assert` で検査するだけです。`NDEBUG` を定義すると検査されず、結果は保証されません。
 - **閾値**: `count`、`contains`、順位（`count_less` など）、`count_range`、前後検索の `x`、`l`、`r` は、`std::numeric_limits<X>::is_integer` が真になる整数型 `X` なら何でもよく（`T` より広くてもよい）、負数や $2^B$ 以上の値も渡せます。数として比較するので、`count_less` は負数で 0、$2^B$ 以上で `size()` です。`count` は範囲外なら 0 個、`contains` は `false` です。`count_range(l, r)` は $l \ge r$ なら 0 です。`mask` を付けた閾値は、XOR 後の値と数として比較します。
 - **空と $k$**: `kth_smallest`、`kth_largest`、`min`、`max`、`min_xor`、`max_xor`、`argmin_xor`、`argmax_xor` は、`View` が空でないことと、$k$ が 0 以上 `size()` 未満であることが前提です（`assert`）。前後検索は、空でも、条件を満たす要素がなくても `std::nullopt` を返します。
-- **差分の前提**: `range` と `path` は、合成した多重度が全ての値で非負であることが前提で、守らないと結果は保証されません。`range(l, r)` は、版 `r` が版 `l` から `insert` と `fork` だけで作られていれば満たします。接頭辞の版では $l \le r$ のときです。`xor_all` した版との差は、通常は満たしません。`path` は、`lca` が `u` と `v` の LCA で、`parent` が `lca` の親の版なら満たします。
+- **差分の前提**: `range` と `path` は、合成した多重度が全ての値で非負であることが前提で、守らないと結果は保証されません。`range(l, r)` は、版 `r` が版 `l` から `insert` と `fork` だけで作られていれば満たします。接頭辞の版では $l \le r$ のときです。`xor_all` した版との差は、通常は満たしません。`path` は、「木のパス」の例のように各頂点の版を親の頂点の版への `insert` だけで根から累積して作り、`lca` が `u` と `v` の LCA、`parent` が `lca` の親の版なら満たします。親の版から子の版を作る更新に `erase` や `xor_all` が混ざると、`lca` と `parent` が正しくても満たすとは限りません。
 - **個数の型**: `path` の `View<4>` は、個数・順位・`k` が `long long` です。2 つの版を足すので、1 つの版の要素数の上限 `INT_MAX` を超えうるためです。`t[i]` と `range` は `int` で、型は `decltype(v)::count_type` で参照できます。
 - **XOR タグ**: `xor_all` は節点を作らず、版ごとに持つ XOR タグを更新するだけです。`insert`、`erase`、照会が扱う値は、いつもタグを適用した後の値です。タグの違う版を `range` や `path` で組み合わせてもよく、多重度の条件もその値についてです。照会の `mask` は、タグとは別に、その 1 回の照会だけに掛かります。
 - **例外**: `insert` は、結果の要素数が `INT_MAX` を超えるなら `std::overflow_error` を投げます。版の個数が `INT_MAX` に達したあとの更新、節点の総数が `INT_MAX` を超える更新、`a.size()` や `reserve` の引数が `(INT_MAX - 1) / Bits` を超える指定は `std::length_error` です。通常は先にメモリが尽きます。照会は例外を投げません。
-- **`View` の寿命**: `View` は、所有者の `PersistentBinaryTrie` を指すポインタと、版の情報（根、要素数、XOR タグ）の写しを持つ小さな値で、自由にコピーできます。版を追加しても使い続けられます。所有者の破棄と、`clear`、`build`、代入、move による所有者の中身の変更（move 元は空になる）のあとは使えません。
+- **`View` の寿命**: `View` は、所有者の `PersistentBinaryTrie` を指すポインタと、版の情報（根、要素数、XOR タグ）の写しを持つ小さな値で、自由にコピーできます。版を追加しても使い続けられます。所有者の破棄と、`clear`、`build`、代入、move による所有者の中身の変更のあとは使えません。
 
 ## 使い分け
 
 | やりたいこと | 使うもの |
 | --- | --- |
-| 最新の集合だけを更新して照会する。要素の `pop`、欠番、列挙、XOR が最小・最大の組、XOR 最小全域木も使いたい | [BinaryTrie](https://mkr33m.github.io/mkreem_library/DataStructure/BinaryTrie.hpp.html)。領域は異なる値の個数に比例し、このクラスより軽い |
+| 最新の集合だけを更新して照会する。要素の `pop`、欠番、列挙、XOR が最小・最大の組、XOR 最小全域木も使いたい | [BinaryTrie](https://mkr33m.github.io/mkreem_library/DataStructure/BinaryTrie.hpp.html)。確保される容量は、同時に存在した異なる値の個数の最大値と `reserve` で決まり、このクラスより軽い。`erase` や `clear` では縮まない |
 | 過去の版を残して照会する。任意の版から枝分かれして更新する | `PersistentBinaryTrie` |
 | 配列の区間や木のパスの $k$ 番目、順位、前後の要素、XOR 最小をオンラインで答える | `PersistentBinaryTrie` の `range`、`path` |
 
