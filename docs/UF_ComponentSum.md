@@ -39,6 +39,8 @@ auto all = uf.sums();       // {19, 1}。代表元 0, 2 の順
 併合のたびに両成分の和の積を足す例です（更新を挟まなければ、同じ成分になった頂点対の値の積の総和になります）。`f` には併合前の両成分の値が渡り、`f` の後に成分の値が自動で更新されます。
 
 ```cpp
+#include "DataStructure/UF_ComponentSum.hpp"
+
 UF_ComponentSum uf{3, 4, 5, 6};  // 4 頂点、値は 3, 4, 5, 6
 long long ans = 0;
 auto f = [&](long long left, long long right) { ans += left * right; };
@@ -52,6 +54,9 @@ long long s = uf.sum(3);  // 18
 和以外は、結合的かつ可換な `combine` を渡します。`set` を使うには、古い値の寄与を取り除く `remove(成分の値, 頂点の古い値)` も渡します。XOR は `combine` と同じ演算でよく、min は取り除けないので `set` は使えません。
 
 ```cpp
+#include <algorithm>  // std::min
+#include "DataStructure/UF_ComponentSum.hpp"
+
 auto mn = [](int x, int y) { return std::min(x, y); };
 UF_ComponentSum low(std::vector<int>{8, 3, 5}, mn);
 low.merge(2, 0);            // 成分 {0, 2} の最小値は 5
@@ -68,6 +73,8 @@ bits.apply(1, 4);           // 頂点 1 の値は 6、成分 {1, 2} の値は 10
 旧形式 `(n, op)` では、成分ごとの外部の配列などを `op(残る根, 吸収される根)` で自分で併合します。
 
 ```cpp
+#include "DataStructure/UF_ComponentSum.hpp"
+
 std::vector<long long> total{5, 8, 1};
 UF_ComponentSum uf(3, [&](int keep, int absorbed) {
     total[keep] += total[absorbed];  // 併合が成立するたび 1 回呼ばれる
@@ -91,7 +98,11 @@ $N$ は頂点数で、頂点番号は $[0,N)$ です。時間は `combine`・`re
 
 ※ 通常の和で `int` など 64 bit 未満の整数型を推論したときは、`long long` に拡張します。`UF_ComponentSum<int>` と明示するか、独自の `combine` を渡すと拡張しません。
 
-旧形式以外は、末尾に `combine`、`remove` を渡せます。`combine` の既定は `std::plus<T>`、`remove` の既定は `std::minus<T>` で、`combine` だけを渡すと `remove` はありません（`set` は使えません）。
+旧形式以外は、末尾に `combine`、`remove` を渡せます。どちらも省くと、`combine` は `std::plus<T>`、`remove` は `std::minus<T>` です。
+
+- 独自の集約は `uf(a, combine)` または `uf(n, x, combine)` で、さらに末尾へ `remove` を渡せます（`uf(a, combine, remove)`、`uf(n, x, combine, remove)`）。`a`、`n`、`x` は上の表と同じです。
+- `uf(n, combine)` のように頂点数と関数だけを渡すと、`combine` ではなく旧形式の `op`（併合のたびに根を受け取るコールバック）になります。頂点数、値、`combine` をすべて指定するには `uf(n, x, combine)` と書きます。
+- `combine` の型が `std::plus<T>` なら、明示しても `remove` に `std::minus<T>` が自動で選ばれます。それ以外の `combine`（ラムダや `std::plus<>` を含む）で `set` を使うには、`remove` の指定が必要です。
 
 ### 操作
 
@@ -123,7 +134,7 @@ $N$ は頂点数で、頂点番号は $[0,N)$ です。時間は `combine`・`re
 
 ## 計算量
 
-`UnionFind` 部分はサイズ併合と反復的な完全経路圧縮（経路上の全頂点を根に直接つなぐ）で、併合と照会の償却時間は $O(\alpha(N))$ です。`groups()` と `component_ids()` は、併合を挟まず全頂点を一度ずつ圧縮するので $O(N+1)$ です。空間は $O(N+1)$ で、値を持つ形式は `UnionFind` の `int` 配列に加えて、`T` の配列を 2 本（頂点の値と成分の値）持ちます。
+`UnionFind` 部分はサイズ併合と反復的な完全経路圧縮（経路上の全頂点を根に直接つなぐ）で、併合と照会の償却時間は $O(\alpha(N))$ です。`groups()` と `component_ids()` は、併合を挟まず全頂点を一度ずつ圧縮するので $O(N+1)$ です。構築は、`T` の演算・コピーなど（旧形式では `op` のコピー）を $O(1)$ とすると、値を持つ形式も旧形式も $O(N+1)$ です。空間は $O(N+1)$ で、値を持つ形式は `UnionFind` の `int` 配列に加えて、`T` の配列を 2 本（頂点の値と成分の値）持ちます。
 
 ## 注意点
 
