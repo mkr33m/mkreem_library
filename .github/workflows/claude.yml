@@ -75,7 +75,7 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt_file: ${{ runner.temp }}/claude-docs-prompt.txt
           claude_args: >-
-            --effort xhigh
+            --effort max
             --permission-mode dontAsk
             --setting-sources user
             --tools "Read,Glob,Grep,Edit,Write"
