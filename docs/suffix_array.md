@@ -13,7 +13,7 @@ documentation_of: //String/SuffixArray.hpp
 | LCP・比較・検索を何度も行う、部分文字列の統計、LCP 区間、接尾辞木 | 構造体 `SuffixArray<Sequence>` |
 | 巡回シフトの最小・最大、並べ替え | 関数 `min_rotation`、`max_rotation`、`cyclic_shift_order` |
 | 複数の文字列をまたぐ LCP、最長共通部分文字列 | [GeneralizedSuffixArray](https://mkr33m.github.io/mkreem_library/String/GeneralizedSuffixArray.hpp.html) |
-| 列を書き換えたい、確率的な比較で足りる | [RollingHash](https://mkr33m.github.io/mkreem_library/String/RollingHash.hpp.html) |
+| 列を書き換えたい、確率的な比較で足りる | 末尾の追加・削除は [RollingHash](https://mkr33m.github.io/mkreem_library/String/RollingHash.hpp.html)。途中の更新は派生版の [DynamicRollingHash](https://mkr33m.github.io/mkreem_library/String/DynamicRollingHash.hpp.html)（長さ一定で 1 点の書き換え）、[EditableRollingHash](https://mkr33m.github.io/mkreem_library/String/EditableRollingHash.hpp.html)（挿入・削除・区間反転・区間代入） |
 
 ## 使用例
 
@@ -104,7 +104,7 @@ int main() {
 | 関数 | 戻り値 |
 | --- | --- |
 | `suffix_array(s)` | `sa`。長さ $n$ で、`sa[k]` は辞書順で $k$ 番目の接尾辞の開始位置 |
-| `suffix_array(v, upper)` | `v` の各値が $0$ 以上 `upper` 以下と分かっているときの `sa` |
+| `suffix_array(v, upper)` | `v` の各値が $0$ 以上 `upper` 以下と分かっているときの `sa`。`upper` は `v` が空でも $0$ 以上 |
 | `lcp_array(s)`、`lcp_array(s, sa)` | 長さ $\max(n-1,0)$ の配列。`lcp[k]` は `sa[k]` と `sa[k+1]` から始まる接尾辞の LCP。`sa` を渡すと再計算しない |
 | `suffix_array_with_lcp(s)`、`suffix_array_with_lcp(v, upper)` | `std::tuple` の `(sa, rank, lcp)`。`rank[sa[k]] = k` |
 
@@ -115,7 +115,7 @@ int main() {
 | 操作 | 内容 |
 | --- | --- |
 | `SuffixArray(s)` | `s` を保持し、`sa`、`rank`、`lcp_array` を作る。`s` は値渡しなので、コピーを避けるなら `std::move` する |
-| `SuffixArray(v, upper)` | `Sequence` が `std::vector<int>` で、各値が $0$ 以上 `upper` 以下のとき |
+| `SuffixArray(v, upper)` | `Sequence` が `std::vector<int>` で、各値が $0$ 以上 `upper` 以下のとき。`upper` は列が空でも $0$ 以上 |
 | `sa`、`rank`、`lcp_array` | 公開メンバ。意味は関数版と同じで、`rank[i]` は接尾辞 $i$ の順位。読み取り専用 |
 | `size()`、`empty()`、`text()` | $n$、空か、保持している列 |
 | `operator[](k)`、`rank_of(i)` | `sa[k]`、`rank[i]` |
@@ -165,19 +165,19 @@ int main() {
 
 | 操作 | 内容 |
 | --- | --- |
-| `for_each_lcp_interval(f)` | `f(l, r, h)` を、順位 $[l,r)$ の接尾辞の共通接頭辞がちょうど長さ $h>0$ で、左右どちらに広げても $h$ 未満になる区間ごとに呼ぶ。内側の区間が先で、根（$h=0$）は含まない |
+| `for_each_lcp_interval(f)` | `f(l, r, h)` を、順位 $[l,r)$（$r-l\ge2$）の接尾辞の共通接頭辞がちょうど長さ $h>0$ で、左右どちらに広げても $h$ 未満になる区間ごとに呼ぶ。内側の区間が先で、根（$h=0$）は含まない |
 | `suffix_tree()` | 接尾辞木の頂点の `std::vector<Node>`（下記） |
 | `min_rotation(s)`、`max_rotation(s)` | 辞書順で最小・最大の巡回シフトの開始位置。同じものがあれば最小の位置。空文字列は $0$。`s` は `std::string_view` |
 | `cyclic_shift_order(s)` | 長さ $n$ の巡回シフトを昇順に並べた開始位置。等しいものは開始位置の昇順。`s` は `std::string_view` |
 
-`Node` は `{parent, depth, l, r, suffix}` を持つ構造体です。`parent` は親の番号（根は $-1$）、`depth` は根からその頂点までの文字列の長さ、$[l,r)$ はその頂点以下に属する接尾辞の順位、`suffix` はその頂点でちょうど終わる接尾辞の開始位置（なければ $-1$）です。頂点の文字列は `text()` の `[sa[l], sa[l] + depth)` です。`nodes[0]` が根（$[0,n)$）で、親は必ず子より前に、同じ親の子は辞書順に並びます。頂点数は $O(n)$ です。終端文字を付けないので、他の接尾辞の接頭辞になる接尾辞は内部頂点で終わります。
+`Node` は `{parent, depth, l, r, suffix}` を持つ構造体です。`parent` は親の番号（根は $-1$）、`depth` は根からその頂点までの文字列の長さ、$[l,r)$ はその頂点以下に属する接尾辞の順位、`suffix` はその頂点でちょうど終わる接尾辞の開始位置（なければ $-1$）です。`nodes[0]` が根（$[0,n)$）で、その文字列は空です。根以外の頂点の文字列は `text()` の `[sa[l], sa[l] + depth)` で、`sa[l]` を参照してよいのは根以外だけです（空の列には `sa[0]` がありません）。親は必ず子より前に、同じ親の子は辞書順に並びます。頂点数は $O(n)$ です。終端文字を付けないので、他の接尾辞の接頭辞になる接尾辞は内部頂点で終わります。
 
 ## 制約と注意
 
 - **長さ**: $n$ は `int` で扱い、構築時に `n < INT_MAX` を `assert` で検査します。`suffix_tree` と `cyclic_shift_order` は頂点数や 2 倍の長さを `int` で持つため `n <= INT_MAX / 2` が必要です。添字と区間の範囲外は未定義動作です。多くは `assert` で検査しますが、`operator[]` と `rank_of` は検査せず、`NDEBUG` を付けると検査は無効になります。
 - **空の列**: `sa`、`rank`、`lcp_array` は空で、検索は 0 件、`kth_substring` は `{-1, -1}`、`suffix_tree()` は根だけです。`min_rotation` と `max_rotation` は $0$、`cyclic_shift_order` は空です。
-- **文字の順序**: 文字列は各バイトを `unsigned char`（0〜255）として比較するので、`char` が符号付きでも `'\xff'` が最大です。`std::vector<T>` は `T` の `<` と `==` で比較します（整数は符号付きの大小）。`std::vector<std::string>` のような列も使えます。
-- **整数列**: 最大値と最小値の差が $\max(255,n)$ 以下なら、最小値を引いてそのまま SA-IS に渡します。それより広い 64 ビット以下の整数は、$n\ge1024$ なら基数ソート、それ未満なら `std::sort` で順位に置き換えます。それ以外の型（`std::string` など）も `std::sort` で順位に置き換えます。`suffix_array(v, upper)` も、`upper` が $\max(255,n)$ を超えると `upper` を使わず同じ処理になります。
+- **文字の順序**: 文字列は各バイトを `unsigned char`（0〜255）として比較するので、`char` が符号付きでも `'\xff'` が最大です。`std::vector<T>` は `T` 自身の順序（`<` と `==`）で比較し、符号なし整数は符号なしの順です。`std::vector<std::string>` のような列も使えます。
+- **整数列**: 最小値を引く高速化と基数ソートは、`bool` を除く 64 ビット以下の整数の列だけが対象です。最大値と最小値の差が $\max(255,n)$ 以下なら、最小値を引いてそのまま SA-IS に渡します。差がそれより大きければ、$n\ge1024$ なら基数ソート、それ未満なら `std::sort` で順位に置き換えます。それ以外の型（`std::string` などの一般型、128 ビット整数、`bool`）は、どちらも使わず `std::sort` の比較ソートで順位に置き換えます。`suffix_array(v, upper)` も、`upper` が $\max(255,n)$ を超えると `upper` を使わず `suffix_array(v)` と同じ処理になります。
 - **書き換え禁止**: `sa`、`rank`、`lcp_array` は公開メンバですが、構築後に書き換えてはいけません。RMQ、境界表、累積表は構築時の内容から作られ、後から書き換えても更新されません。
 - **遅延構築**: 検索や LCP の `const` メンバ関数は、初回に内部の表を `mutable` なメンバへ作ります。複数のスレッドから同時に呼ばないでください。
 - **`std::string_view`**: `SuffixArray<std::string_view>` は列をコピーせず、参照先をそのまま使います。参照先の文字列は `SuffixArray` より長く生かし、途中で書き換えないでください。一時的な `std::string` から作ってはいけません。
@@ -191,13 +191,14 @@ $\lvert t\rvert$ をパターンの長さ、$k$ を出現数、$B=\lfloor n/32\r
 
 | 処理 | 時間 |
 | --- | --- |
-| `suffix_array`（文字列、差が $\max(255,n)$ 以下の整数列） | $O(n)$ |
-| `suffix_array`（差の大きい整数列） | $n\ge1024$ の 64 ビット以下の整数は $O(n)$、それ以外は $O(n\log(n+1))$ |
+| `suffix_array`（文字列、`bool` を除く 64 ビット以下の整数で差が $\max(255,n)$ 以下の列） | $O(n)$ |
+| `suffix_array`（同じ整数で、差がそれより大きい列） | $n\ge1024$ は $O(n)$（基数ソート）、それ未満は $O(n\log(n+1))$ |
+| `suffix_array`（その他の一般型、128 ビット整数、`bool`） | $O(n\log(n+1))$（比較ソート）。要素の比較などは定数時間と仮定 |
 | `lcp_array(s, sa)`、`rank` と `lcp_array` の構築 | $O(n)$ |
 | RMQ の構築 | $O(n+B\log(B+1))$ |
 | `lcp`、`compare` など（RMQ 構築後） | $O(1)$ |
 | 検索（RMQ 構築後） | $O(\lvert t\rvert+\log(n+1))$。`(l, r)` 版は $O(\log(n+1))$。`locate` は $k$ が加わる |
-| `kth_substring` | 初回 $O(n)$、以後 $O(\log(n+1))$ |
+| `kth_substring` | 累積表を作る最初の呼び出し（下記）は $O(n)$、以後 $O(\log(n+1))$。$k<0$ や空の列は $O(1)$ |
 | 上記以外の統計、LCP の総和、LCP 区間、接尾辞木、巡回シフト | $O(n)$ |
 
 構築後に保持する領域は、`sa`、`rank`、`lcp_array` の約 $3n$ 個の `int` と保持する列に、次に述べる表を加えたものです。SA-IS の作業領域は構築中だけ使います。
@@ -211,7 +212,7 @@ $\lvert t\rvert$ をパターンの長さ、$k$ を出現数、$B=\lfloor n/32\r
 | LCP の RMQ | 隣り合う順位以外の LCP が必要な最初の呼び出し（`lcp`、比較、検索、`equal_range(l, r)` など）、または `build_rmq()` | $O(n+B\log(B+1))$。マスクが約 $n$ 個、表が最大 $26B$ 要素 |
 | 位置の最小値・最大値の RMQ | 出現が 2 つ以上ある最初の `find_first`、`find_last` | 同上。最小値用と最大値用を別々に作る |
 | 先頭バイトの境界表 | $n\ge256$ の `std::string`・`std::string_view` で、空でないパターンを渡した最初の検索 | 異なる先頭バイトごとの二分探索で $O(\min(n,256)\log n)$。`int` が 257 個 |
-| 累積表 | 最初の `kth_substring` | $O(n)$。`long long` が $n$ 個 |
+| 累積表 | $n>0$ かつ $k\ge0$ で呼んだ最初の `kth_substring` | $O(n)$。`long long` が $n$ 個 |
 
 総時間は変わりませんが、最初の問い合わせだけが遅くなるのを避けたいとき（時間を測るときなど）は、`build_rmq()` で LCP の RMQ を先に作れます。位置の RMQ は `build_rmq()` では作られません。
 
@@ -220,8 +221,8 @@ $\lvert t\rvert$ をパターンの長さ、$k$ を出現数、$B=\lfloor n/32\r
 - **接尾辞配列**: SA-IS（誘導ソート）です。LMS 部分文字列に名前を付けて縮約した列を、再帰して解きます。長さ 64 以下の列（縮約した列も含む）は SA-IS を使わず、全て同じ文字なら逆順、16 以下は接尾辞を直接比較して整列し、17 以上は計数ソートによる倍加法で求めます。
 - **LCP**: Kasai 法です。位置を 1 つ進めても LCP は高々 1 しか減らない性質を使い、`rank` を介して $O(n)$ で求めます。
 - **RMQ**: 配列を 32 要素のブロックに分け、ブロック内の各位置 $i$ について、ブロックの先頭から $i$ までの単調スタックを 32 ビットのマスクで持ちます。同じブロック内の区間 $[l,r)$ は、$r-1$ のマスクのうち $l$ 以上で最下位のビットが最小値の位置です。ブロックをまたぐ区間は、両端の部分ブロックをマスクで、間のブロックをブロック間の Sparse Table で求めます。`int` の添字では、ブロック数 $B$ に対して表は最大 $26B$ 要素です。
-- **検索**: 接尾辞配列上の二分探索です。直前に比べた接尾辞との LCP を RMQ で求め、パターンを先頭から比べ直さずに左右を決めます。見つかった範囲の端も、RMQ を使った二分探索で求めます。
-- **統計**: 異なる部分文字列の数は $n(n+1)/2-\sum\mathrm{lcp}$ です。$k$ 番目は、各接尾辞が新しく加える個数 $n-\mathrm{sa}[i]-\mathrm{lcp}[i-1]$ の累積和を二分探索します。LCP の総和は順位順に走査し、LCP の値と個数をスタックに持って、左側の全接尾辞との LCP の和を更新します。
+- **検索**: 接尾辞配列上の二分探索です。直前に直接比べた接尾辞とパターンの一致長を $h$ とします。$h\ge8$ なら、直前に比べた接尾辞と次の候補の LCP を RMQ で求め、パターンを比べ直さずに左右を決めます（LCP がちょうど $h$ のときだけ、一致済みの $h$ 文字の続きを直接比べます）。$h<8$ のときは RMQ を使わず、パターンの先頭から比べ直します。先頭バイトの境界表で範囲を絞った場合は 1 文字目が一致済みなので、2 文字目から比べます。見つかった範囲の端も、RMQ を使った二分探索で求めます。
+- **統計**: 異なる部分文字列の数は $n(n+1)/2-\sum\mathrm{lcp}$ です。$k$ 番目は、順位 $i$ の接尾辞が新しく加える個数 $n-\mathrm{sa}[i]-\mathrm{lcp}[i-1]$（$i=0$ では $\mathrm{lcp}[-1]=0$ とみなす）の累積和を二分探索します。LCP の総和は順位順に走査し、LCP の値と個数をスタックに持って、左側の全接尾辞との LCP の和を更新します。
 - **LCP 区間と接尾辞木**: スタックで LCP 区間を列挙し、これを内部頂点、各接尾辞を葉（または内部頂点）として組み立てます。
 - **巡回シフト**: `min_rotation` と `max_rotation` は、二つの候補位置を比べ、負けた側を一致した長さの分だけまとめて捨てます。`cyclic_shift_order` は、列を最小周期の繰り返しとみなせるなら周期を、そうでなければ全体を、2 回繰り返した文字列の接尾辞配列から求めます。
 
