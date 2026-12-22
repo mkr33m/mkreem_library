@@ -27,6 +27,7 @@ jobs:
       head: ${{ steps.target.outputs.head }}
       branch: ${{ steps.target.outputs.branch }}
       changed: ${{ steps.patch.outputs.changed }}
+      artifact: claude-docs-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Resolve trusted PR
         id: target
@@ -135,7 +136,7 @@ jobs:
 
       - uses: actions/download-artifact@v5
         with:
-          name: claude-docs-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ needs.draft.outputs.artifact }}
           path: ${{ runner.temp }}/candidate
 
       - name: Check and apply Markdown-only patch

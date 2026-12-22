@@ -10,14 +10,21 @@ on:
 permissions: {}
 
 jobs:
-  current:
+  deploy:
+    name: Deploy to GitHub Pages
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 15
     permissions:
       contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     outputs:
-      publish: ${{ steps.check.outputs.publish }}
+      published: ${{ steps.check.outputs.publish }}
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Reject superseded deployments including retries of older runs
         id: check
@@ -30,28 +37,14 @@ jobs:
           else
             echo "Skipping obsolete revision $GITHUB_SHA. Current main is $latest." >> "$GITHUB_STEP_SUMMARY"
           fi
-
-  deploy:
-    name: Deploy to GitHub Pages
-    needs: current
-    if: needs.current.outputs.publish == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    outputs:
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
       - name: Publish the artifact
+        if: steps.check.outputs.publish == 'true'
         id: deployment
         uses: actions/deploy-pages@v5
         with:
           artifact_name: ${{ inputs.artifact }}
       - name: Confirm the public source revision
+        if: steps.check.outputs.publish == 'true'
         env:
           SITE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
@@ -69,6 +62,7 @@ jobs:
   public:
     name: Check live reference
     needs: deploy
+    if: needs.deploy.outputs.published == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

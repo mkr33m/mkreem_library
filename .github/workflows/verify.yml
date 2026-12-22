@@ -131,13 +131,25 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
-    permissions: {}
+    permissions:
+      contents: read
     steps:
       - name: Require every check to have succeeded
         run: |
           test "${{ needs.regression.result }}" = success
           test "${{ needs.verify.result }}" = success
           test "${{ needs.build.result }}" = success
+      - name: Require the verified PR branch to include the current main
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          behind=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$HEAD_SHA" --jq .behind_by)
+          if [[ "$behind" != 0 ]]; then
+            echo "::error::Update this branch with main and rerun the PR checks."
+            exit 1
+          fi
 
   publish:
     needs: [required, build]
