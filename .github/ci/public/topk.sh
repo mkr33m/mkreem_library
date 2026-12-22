@@ -1,0 +1,10 @@
+# Check the deployed revision, examples and Verify links
+url="${SITE_URL%/}/DataStructure/TopkSumStructure.hpp.html"
+html="$RUNNER_TEMP/TopkSumStructure-page.html"
+curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
+grep -Fq "/blob/$GITHUB_SHA/DataStructure/TopkSumStructure.hpp" "$html"
+grep -Fq '使用例' "$html"
+grep -Fq 'CompressedTopkSum' "$html"
+grep -Fq 'tests/verify/topk/abc306_e.test.cpp' "$html"
+grep -Fq 'tests/verify/topk/double_ended_priority_queue.test.cpp' "$html"
+echo "$url"
