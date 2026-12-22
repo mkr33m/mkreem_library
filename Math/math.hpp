@@ -4,10 +4,15 @@
 #include "../Others/macros.hpp"
 #include <array>
 #include <cassert>
+#include <climits>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
+#include <numeric>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace math::detail {
 
@@ -158,6 +163,166 @@ namespace math {
         return x / m + (x % m > 0);
     }
 
+    // m > 0。負の x が unsigned に変換される組み合わせだけ、広い符号付き型を使う。
+    namespace detail {
+        template<class X, class M>
+        using DivType = std::conditional_t<
+            std::numeric_limits<X>::is_signed && !std::numeric_limits<std::common_type_t<X, M>>::is_signed,
+            std::conditional_t<(sizeof(M) < sizeof(ll)), ll, __int128_t>, std::common_type_t<X, M>>;
+    }
+
+    template<class X, class M, std::enable_if_t<!std::is_same_v<X, M>, int> = 0>
+    constexpr auto floor(X x, M m) {
+        using T = detail::DivType<X, M>;
+        assert(m > 0);
+        return math::floor(T(x), T(m));
+    }
+
+    template<class X, class M, std::enable_if_t<!std::is_same_v<X, M>, int> = 0>
+    constexpr auto ceil(X x, M m) {
+        using T = detail::DivType<X, M>;
+        assert(m > 0);
+        return math::ceil(T(x), T(m));
+    }
+
+    template<class X, class M>
+    constexpr auto mod(X x, M m) {
+        using T = detail::DivType<X, M>;
+        assert(m > 0);
+        const T r = T(x) % T(m);
+        return T(r < 0 ? r + T(m) : r);
+    }
+
+    template<class X, class M>
+    constexpr auto divmod(X x, M m) {
+        using T = detail::DivType<X, M>;
+        assert(m > 0);
+        const T q = T(x) / T(m), r = T(x) % T(m);
+        return std::pair<T, T>{T(q - (r < 0)), T(r < 0 ? r + T(m) : r)};
+    }
+
+    // 戻り値の型に倍数が収まること。
+    template<class X, class M>
+    constexpr auto floor_multiple(X x, M m) {
+        using T = detail::DivType<X, M>;
+        const T r = math::mod(x, m);
+        assert(T(x) >= std::numeric_limits<T>::lowest() + r);
+        return T(T(x) - r);
+    }
+
+    template<class X, class M>
+    constexpr auto ceil_multiple(X x, M m) {
+        using T = detail::DivType<X, M>;
+        const T r = math::mod(x, m);
+        const T d = r ? T(m) - r : 0;
+        assert(T(x) <= std::numeric_limits<T>::max() - d);
+        return T(T(x) + d);
+    }
+
+    // 最も近い整数。ちょうど半分なら 0 から遠い方に丸める。
+    template<class X, class M>
+    constexpr auto round_div(X x, M m) {
+        using T = detail::DivType<X, M>;
+        assert(m > 0);
+        const T q = T(x) / T(m), r = T(x) % T(m);
+        const T d = r < 0 ? -r : r;
+        return T(d < T(m) - d ? q : (r < 0 ? q - 1 : q + 1));
+    }
+
+    // 非負整数の上限付き演算。途中の値が 64 bit に収まらなくてもよい。
+    constexpr std::uint64_t add_cap(std::uint64_t a, std::uint64_t b, std::uint64_t lim) {
+        const auto s = a + b;
+        return s < a || s > lim ? lim : s;
+    }
+
+    constexpr std::uint64_t mul_cap(std::uint64_t a, std::uint64_t b, std::uint64_t lim) {
+        const auto p = __uint128_t(a) * b;
+        return p > lim ? lim : std::uint64_t(p);
+    }
+
+    constexpr std::uint64_t pow_cap(std::uint64_t a, std::uint64_t e, std::uint64_t lim) {
+        if (!e) return lim != 0;
+        if (!a || !lim) return 0;
+        if (a == 1) return 1;
+        if (a >= lim || e >= 64) return lim;
+        std::uint64_t result = 1;
+        for (;;) {
+            if (e & 1) {
+                result = mul_cap(result, a, lim);
+                if (result == lim) return lim;
+            }
+            e >>= 1;
+            if (!e) return result;
+            a = mul_cap(a, a, lim);
+            if (a == lim) return lim;
+        }
+    }
+
+    constexpr std::uint64_t lcm_cap(std::uint64_t a, std::uint64_t b, std::uint64_t lim) {
+        if (!a || !b) return 0;
+        if (a >= lim || b >= lim) return lim;
+        return mul_cap(a / std::gcd(a, b), b, lim);
+    }
+
+    // c > 0、丸めた商が uint64_t に収まること。小さい積は 64 bit の除算で済む。
+    constexpr std::uint64_t mul_div_floor(std::uint64_t a, std::uint64_t b, std::uint64_t c) {
+        const auto p = __uint128_t(a) * b;
+        assert((p >> 64) < c);
+        return p <= UINT64_MAX ? std::uint64_t(p) / c : std::uint64_t(p / c);
+    }
+
+    constexpr std::uint64_t mul_div_ceil(std::uint64_t a, std::uint64_t b, std::uint64_t c) {
+        const auto p = __uint128_t(a) * b + (c - 1);
+        assert((p >> 64) < c);
+        return p <= UINT64_MAX ? std::uint64_t(p) / c : std::uint64_t(p / c);
+    }
+
+    // 総和は ll に収まること。区間は [l, r)。
+    namespace detail {
+        constexpr ll sum_result(__int128_t s) {
+            assert(LLONG_MIN <= s && s <= LLONG_MAX);
+            return ll(s);
+        }
+    }
+
+    constexpr ll triangular(ll n) {
+        assert(n >= 0);
+        return detail::sum_result(__int128_t(n) * (__int128_t(n) + 1) / 2);
+    }
+
+    constexpr ll range_sum(ll l, ll r) {
+        assert(l <= r);
+        return detail::sum_result((__int128_t(r) - l) * (__int128_t(l) + r - 1) / 2);
+    }
+
+    constexpr ll arith_sum(ll a, ll d, ll n) {
+        assert(n >= 0);
+        const auto ends = 2 * __int128_t(a) + (__int128_t(n) - 1) * d;
+        assert(!n || (2 * __int128_t(LLONG_MIN) <= ends && ends <= 2 * __int128_t(LLONG_MAX)));
+        return detail::sum_result(ends * n / 2);
+    }
+
+    constexpr ll square_sum(ll n) {
+        assert(0 <= n && n <= 3024616); // 総和が ll に収まる最大の n
+        return detail::sum_result(__int128_t(n) * (n + 1) * (2 * n + 1) / 6);
+    }
+
+    constexpr std::uint64_t count_multiples(ll l, ll r, ll m) {
+        assert(l <= r && m > 0);
+        return std::uint64_t(math::ceil(r, m)) - std::uint64_t(math::ceil(l, m));
+    }
+
+    // 長さ m の区間ごとに 1 個。末尾の余りに該当する点があるかを調べる。
+    // a - l は負なら補数を使う。(-x-1) mod m = m-1-(x mod m) より 64 bit 除算で済む。
+    constexpr std::uint64_t count_congruent(ll l, ll r, ll m, ll a = 0) {
+        assert(l <= r && m > 0);
+        using U = std::uint64_t;
+        const U len = U(r) - U(l), delta = U(a) - U(l);
+        const U d = (a < l ? ~delta : delta) % U(m);
+        const U offset = a < l ? U(m) - 1 - d : d;
+        return len / U(m) + (offset < len % U(m));
+    }
+
     template <typename T>
     T sqrt_floor(T n) {
         assert(n >= 0);
@@ -240,6 +405,304 @@ namespace math {
 
     constexpr int log2_ceil(std::uint64_t n) {
         return n == 0 ? -1 : detail::log2_floor_u64(n - 1) + 1;
+    }
+
+    // 0 のとき msb と lsb は -1、bit_width と lowbit は 0。
+    constexpr int bit_width(std::uint64_t n) {
+        return detail::log2_floor_u64(n) + 1;
+    }
+
+    constexpr int msb(std::uint64_t n) {
+        return detail::log2_floor_u64(n);
+    }
+
+    constexpr std::uint64_t lowbit(std::uint64_t n) {
+        return n & -n;
+    }
+
+    constexpr int lsb(std::uint64_t n) {
+#if defined(__GNUC__) || defined(__clang__)
+        return n ? __builtin_ctzll(n) : -1;
+#else
+        return msb(lowbit(n));
+#endif
+    }
+
+    constexpr bool is_pow2(std::uint64_t n) {
+        return n && !(n & (n - 1));
+    }
+
+    constexpr std::uint64_t pow2_floor(std::uint64_t n) {
+        return n ? std::uint64_t(1) << msb(n) : 0;
+    }
+
+    // 0, 1 は 1 に切り上げる。2^64 は 0 で表す。
+    constexpr std::uint64_t pow2_ceil(std::uint64_t n) {
+        return n <= 1 ? 1 : pow2_floor(n - 1) << 1;
+    }
+
+    template<class T>
+    constexpr int sgn(const T& x) {
+        return (0 < x) - (x < 0);
+    }
+
+    // 入力は 64 bit 以下の整数。符号が異なる型を混ぜる場合も差は uint64_t に収まること。
+    template<class A, class B>
+    constexpr std::uint64_t abs_diff(A a, B b) {
+        static_assert(sizeof(A) <= 8 && sizeof(B) <= 8);
+        if constexpr (std::numeric_limits<A>::is_signed == std::numeric_limits<B>::is_signed) {
+            const auto d = std::uint64_t(a) - std::uint64_t(b);
+            return a < b ? -d : d;
+        }
+        const auto d = __int128_t(a) - __int128_t(b);
+        const auto mag = d < 0 ? -d : d;
+        assert(mag <= UINT64_MAX);
+        return std::uint64_t(mag);
+    }
+
+    // 負の数でも k が奇数なら絶対値を調べる。
+    template<class T>
+    inline bool is_kth_power(T n, int k) {
+        assert(k >= 1);
+        if (n < 0 && !(k & 1)) return false;
+        const auto a = abs_diff(n, T(0));
+        if (a <= 1 || k == 1) return true;
+        if (k == 2) return is_square(a);
+        if (k >= 64 || (a >> k) == 0) return false;
+        if (k == 3) {
+            // 立方数の 63 を法とする剰余は 9 種類。
+            constexpr auto residues = [] {
+                std::uint64_t mask = 0;
+                for (int i = 0; i < 63; ++i) mask |= std::uint64_t(1) << (i * i * i % 63);
+                return mask;
+            }();
+            if (!((residues >> (a % 63)) & 1)) return false;
+            const auto x = kth_root_integer(a, 3);
+            return x * x * x == a;
+        }
+        // 切り捨て根なので、使う冪はすべて a 以下。
+        auto x = kth_root_integer(a, k);
+        std::uint64_t p = 1;
+        while (true) {
+            if (k & 1) p *= x;
+            k >>= 1;
+            if (!k) return p == a;
+            x *= x;
+        }
+    }
+
+    template<class T>
+    inline bool is_cube(T n) {
+        return is_kth_power(n, 3);
+    }
+
+    template<class Range>
+    constexpr std::uint64_t gcd_all(const Range& v) {
+        std::uint64_t g = 0;
+        for (auto x : v) {
+            g = std::gcd(g, abs_diff(x, decltype(x)(0)));
+            if (g == 1) break;
+        }
+        return g;
+    }
+
+    // 最終結果が uint64_t に収まること。途中であふれても後続の 0 を優先する。
+    template<class Range>
+    constexpr std::uint64_t lcm_all(const Range& v) {
+        std::uint64_t l = 1;
+        for (auto x : v) {
+            const auto a = abs_diff(x, decltype(x)(0));
+            if (!a) return 0;
+            const auto p = __uint128_t(l / std::gcd(l, a)) * a;
+            // 0 はオーバーフローの印。後から 0 が来ればその時点で正解が確定する。
+            l = p > UINT64_MAX ? 0 : std::uint64_t(p);
+        }
+        assert(l);
+        return l;
+    }
+
+    template<class T = ll>
+    constexpr std::uint64_t gcd_all(std::initializer_list<T> v) {
+        return gcd_all<std::initializer_list<T>>(v);
+    }
+
+    template<class T = ll>
+    constexpr std::uint64_t lcm_all(std::initializer_list<T> v) {
+        return lcm_all<std::initializer_list<T>>(v);
+    }
+
+    // xor_prefix は 0 から n まで両端を含む。xor_range は [l, r)。
+    constexpr std::uint64_t xor_prefix(std::uint64_t n) {
+        return ((n & 1) ? 0 : n) ^ (((n + 1) >> 1) & 1);
+    }
+
+    constexpr std::uint64_t xor_range(std::uint64_t l, std::uint64_t r) {
+        assert(l <= r);
+        return xor_prefix(r - 1) ^ xor_prefix(l - 1);
+    }
+
+} // namespace math
+
+namespace math::detail {
+
+    inline constexpr auto decimal_powers = [] {
+        std::array<std::uint64_t, 20> p{1};
+        for (int i = 1; i < 20; ++i) p[i] = p[i - 1] * 10;
+        return p;
+    }();
+
+    inline constexpr auto decimal_pair_sum = [] {
+        std::array<unsigned char, 100> sums{};
+        for (int i = 0; i < 100; ++i) sums[i] = i / 10 + i % 10;
+        return sums;
+    }();
+
+    inline constexpr auto decimal_pair_reverse = [] {
+        std::array<unsigned char, 100> rev{};
+        for (int i = 0; i < 100; ++i) rev[i] = i % 10 * 10 + i / 10;
+        return rev;
+    }();
+
+    // 下位桁から順に渡す。2 の冪ではシフトを使い、その他の基数では 2 桁ずつ取り出す。
+    template<class F>
+    constexpr void visit_digits(std::uint64_t n, int base, F emit) {
+        if ((base & (base - 1)) == 0) {
+            int shift = log2_floor_u64(base);
+            do {
+                emit(n & (base - 1));
+                n >>= shift;
+            } while (n);
+        } else {
+            const std::uint64_t pair_base = std::uint64_t(base) * base;
+            while (n >= pair_base) {
+                auto x = n % pair_base;
+                emit(x % base);
+                emit(x / base);
+                n /= pair_base;
+            }
+            emit(n % base);
+            if (n >= unsigned(base)) emit(n / base);
+        }
+    }
+
+    constexpr std::uint64_t append_digit(std::uint64_t n, std::uint64_t d, int base) {
+        assert(__uint128_t(n) * base + d <= UINT64_MAX);
+        return n * base + d;
+    }
+
+} // namespace math::detail
+
+namespace math {
+
+    constexpr int digit_count(std::uint64_t n, int base = 10) {
+        assert(base >= 2);
+        if (n < unsigned(base)) return 1;
+        if (base == 10) {
+            // 1 <= w <= 64 で floor(w log10(2)) と一致。10^e を境に 1 桁補正する。
+            int e = ((detail::log2_floor_u64(n) + 1) * 1233) >> 12;
+            return e + (n >= detail::decimal_powers[e]);
+        }
+        if ((base & (base - 1)) == 0)
+            return 1 + detail::log2_floor_u64(n) / detail::log2_floor_u64(base);
+        const std::uint64_t pair_base = std::uint64_t(base) * base;
+        int count = 1;
+        for (; n >= pair_base; n /= pair_base) count += 2;
+        return count + (n >= unsigned(base));
+    }
+
+    constexpr std::uint64_t digit_sum(std::uint64_t n, int base = 10) {
+        assert(base >= 2);
+#if defined(__GNUC__) || defined(__clang__)
+        if (base == 2) return __builtin_popcountll(n);
+#endif
+        std::uint64_t sum = 0;
+        if (base == 10) {
+            do {
+                unsigned x = n % 10000;
+                sum += detail::decimal_pair_sum[x % 100] + detail::decimal_pair_sum[x / 100];
+                n /= 10000;
+            } while (n);
+        } else {
+            detail::visit_digits(n, base, [&](int d) { sum += d; });
+        }
+        return sum;
+    }
+
+    // 最上位桁が先頭。0 は {0}。
+    inline std::vector<int> digits(std::uint64_t n, int base = 10) {
+        assert(base >= 2);
+        int buf[64];
+        int* p = buf + 64;
+        detail::visit_digits(n, base, [&](int d) { *--p = d; });
+        return {p, buf + 64};
+    }
+
+    // 空列は 0。from_digits, reverse_digits は結果が uint64_t に収まること。
+    template<class Range>
+    constexpr std::uint64_t from_digits(const Range& v, int base = 10) {
+        assert(base >= 2);
+        std::uint64_t n = 0;
+        for (auto d : v) {
+            assert(__uint128_t(d) < unsigned(base));
+            n = detail::append_digit(n, d, base);
+        }
+        return n;
+    }
+
+    constexpr std::uint64_t from_digits(std::initializer_list<int> v, int base = 10) {
+        return from_digits<decltype(v)>(v, base);
+    }
+
+    constexpr std::uint64_t reverse_digits(std::uint64_t n, int base = 10) {
+        assert(base >= 2);
+#if defined(__GNUC__) || defined(__clang__)
+        if (base == 2 && n) {
+            // 各バイト内のビット列を反転し、バイト順を反転して余分な 0 を除く。
+            const int shift = 63 - detail::log2_floor_u64(n);
+            constexpr std::uint64_t a = 0x5555555555555555ULL, b = 0x3333333333333333ULL;
+            constexpr std::uint64_t c = 0x0f0f0f0f0f0f0f0fULL;
+            n = ((n & a) << 1) | ((n >> 1) & a);
+            n = ((n & b) << 2) | ((n >> 2) & b);
+            n = ((n & c) << 4) | ((n >> 4) & c);
+            return __builtin_bswap64(n) >> shift;
+        }
+#endif
+        std::uint64_t rev = 0;
+        if (base == 10) {
+            while (n >= 10000) {
+                unsigned x = n % 10000;
+                rev = rev * 10000 + detail::decimal_pair_reverse[x % 100] * 100
+                                  + detail::decimal_pair_reverse[x / 100];
+                n /= 10000;
+            }
+            if (n >= 100) {
+                rev = rev * 100 + detail::decimal_pair_reverse[n % 100];
+                n /= 100;
+            }
+            return n < 10 ? detail::append_digit(rev, n, 10)
+                          : detail::append_digit(rev, detail::decimal_pair_reverse[n], 100);
+        }
+        detail::visit_digits(n, base, [&](int d) { rev = detail::append_digit(rev, d, base); });
+        return rev;
+    }
+
+    // 下半分だけ反転するので、全桁を反転した結果が uint64_t に収まらなくてもよい。
+    constexpr bool is_palindrome(std::uint64_t n, int base = 10) {
+        assert(base >= 2);
+        if (base == 2) return n == reverse_digits(n, 2);
+        if (base == 10) {
+            // 先頭桁と末尾桁が異なるものを先に除外する。
+            auto p = detail::decimal_powers[digit_count(n) - 1];
+            if (n % 10 != n / p) return false;
+        } else if (n % base == 0) return n == 0;
+        std::uint64_t rev = 0;
+        while (n > rev) {
+            auto q = n / base;
+            if (q == rev) return true;
+            rev = rev * base + n % base;
+            n = q;
+        }
+        return n == rev;
     }
 
 } // namespace math
