@@ -5,6 +5,7 @@
 #include <cassert>
 #include <climits>
 #include <cstdint>
+#include <cstring>
 #include <numeric>
 #include <string>
 #include <string_view>
@@ -387,6 +388,24 @@ class SuffixArray {
     mutable internal_suffix_array::BlockRMQ<> lcp_min_, pos_min_;
     mutable internal_suffix_array::BlockRMQ<true> pos_max_;
     mutable std::vector<long long> cumulative_;
+    mutable std::vector<int> buckets_;
+    static constexpr bool bytes = std::is_same_v<Sequence, std::string>
+                               || std::is_same_v<Sequence, std::string_view>;
+
+    // 先頭バイト別の SA 境界を初回だけ二分探索。1 文字の検索は以後定数時間。
+    void build_buckets() const {
+        buckets_.resize(257);
+        int start = 0;
+        while (start < size()) {
+            const int c = static_cast<unsigned char>(text_[sa[start]]);
+            const int next = int(std::upper_bound(sa.begin() + start, sa.end(), c, [&](int key, int i) {
+                return key < static_cast<unsigned char>(text_[i]);
+            }) - sa.begin());
+            const int d = next == size() ? 256 : static_cast<unsigned char>(text_[sa[next]]);
+            std::fill(buckets_.begin() + c + 1, buckets_.begin() + d + 1, next);
+            start = next;
+        }
+    }
 
     int common(int a, int b) const {
         if (a > b) std::swap(a, b);
@@ -396,6 +415,8 @@ class SuffixArray {
     // 順位 p の左右で LCP が len 以上の範囲を求める。
     Range expand(int p, int len, int lo, int hi) const {
         int l = p, r = p + 1;
+        if (lo < p && lcp_array[p - 1] < len) lo = p;
+        if (r < hi && lcp_array[p] < len) hi = r;
         while (lo < l) {
             const int mid = lo + (l - lo) / 2;
             if (common(mid, p) >= len) l = mid;
@@ -414,27 +435,45 @@ class SuffixArray {
     Range search(Pattern t) const {
         if (t.empty()) return {0, size()};
         int lo = 0, hi = size(), anchor = -1, h = 0;
+        if constexpr (bytes) {
+            if (size() >= 256) {
+                if (buckets_.empty()) build_buckets();
+                const int c = static_cast<unsigned char>(t[0]);
+                lo = buckets_[c];
+                hi = buckets_[c + 1];
+                if (lo == hi || t.size() == 1) return {lo, hi};
+                h = 1;
+            }
+        }
+        const int prefix = h;
         bool smaller = false;
         while (lo < hi) {
             const int mid = lo + (hi - lo) / 2;
             const int pos = sa[mid];
-            if (h) {
+            // 短い一致は RMQ を引くより先頭から数文字読み直す方が速い。
+            if (h >= 8) {
                 const int same = common(mid, anchor);
                 if (same != h) {
                     if (same < h ? mid < anchor : smaller) lo = mid + 1;
                     else hi = mid;
                     continue;
                 }
+            } else {
+                h = prefix;
             }
             const int limit = int(std::min<std::size_t>(size() - pos, t.size()));
+            if constexpr (bytes) {
+                while (limit - h >= 32 && std::memcmp(text_.data() + pos + h, t.data() + h, 32) == 0) {
+                    h += 32;
+                }
+            }
             while (h < limit && text_[pos + h] == t[h]) ++h;
             if (std::size_t(h) == t.size()) {
                 if constexpr (OnlyExistence) return {mid, mid + 1};
                 return expand(mid, h, lo, hi);
             }
             anchor = mid;
-            if constexpr (std::is_same_v<Sequence, std::string> ||
-                          std::is_same_v<Sequence, std::string_view>) {
+            if constexpr (bytes) {
                 smaller = h == limit || static_cast<unsigned char>(text_[pos + h])
                                       < static_cast<unsigned char>(t[h]);
             } else {

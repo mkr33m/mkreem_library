@@ -287,6 +287,21 @@ int main() {
             }
         }
     }
+    // 先頭バイトの境界。途中の空バケットと 0xff の次も検査する。
+    for (int n : {255, 256, 257, 4096}) {
+        std::string s(n, '\0');
+        for (auto& c : s) c = char((rng() % 86) * 3);
+        const SuffixArray a(s);
+        for (int c = 0; c < 256; ++c) check_search(s, a, std::string(1, char(c)));
+    }
+    const std::string run(1024, 'x');
+    const std::string block = run + "a" + run + "b" + run;
+    const SuffixArray repeated(block);
+    for (int len : {7, 8, 9, 31, 32, 33, 63, 64, 65, 1023, 1024}) {
+        for (char c : {'a', 'b', 'c', 'x', 'y'}) {
+            check_search(block, repeated, run.substr(0, len) + c);
+        }
+    }
     check_large();
     std::cout << "Suffix array tests passed\n";
 }
