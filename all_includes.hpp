@@ -26,6 +26,7 @@
 
 // DataStructure/
 #include "DataStructure/BipartiteUnionFind.hpp"
+#include "DataStructure/DynamicWaveletMatrix.hpp"
 #include "DataStructure/GraphUnionFind.hpp"
 #include "DataStructure/Imos2D.hpp"
 #include "DataStructure/LazySegtree_arith.hpp"
@@ -45,6 +46,8 @@
 #include "DataStructure/UF_ComponentSum.hpp"
 #include "DataStructure/UnionFind.hpp"
 #include "DataStructure/UnionFindWithData.hpp"
+#include "DataStructure/WaveletMatrix.hpp"
+#include "DataStructure/WaveletMatrixSum.hpp"
 
 // Geometry/
 #include "Geometry/ArgSort.hpp"
