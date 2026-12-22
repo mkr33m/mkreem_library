@@ -1,5 +1,6 @@
 """Preflight the staged Markdown patch after check_docs_diff.py, without executing PR code."""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -99,7 +100,7 @@ def main():
 
     changed = git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=AM",
                   "-z", "--", "docs/*.md").decode("utf-8").split("\0")[:-1]
-    errors = []
+    findings = []
     for path in changed:
         try:
             text = git("cat-file", "blob", files[path]).decode("utf-8")
@@ -109,9 +110,13 @@ def main():
         except UnicodeDecodeError:
             issues = [(1, "expected UTF-8 Markdown")]
         # Never echo untrusted source or raw filenames to workflow commands or Markdown.
-        errors.extend(f"{quote(path)}:{n}: {reason}" for n, reason in issues)
+        findings.extend(dict(path=path, line=n, message=reason) for n, reason in issues)
+    errors = [f"{quote(item['path'])}:{item['line']}: {item['message']}" for item in findings]
     print(f"Checked {len(changed)} staged pages, found {len(errors)} issues.")
     if errors:
+        if destination := os.getenv("DOCS_DIAGNOSTICS"):
+            Path(destination).write_text(json.dumps({"head": os.environ["HEAD_SHA"], "findings": findings}),
+                                         encoding="utf-8")
         report = "\n".join(errors)
         if len(report) > 60000:
             report = report[:60000] + "\n(output truncated)"
