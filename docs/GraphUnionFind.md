@@ -14,7 +14,7 @@ documentation_of: //DataStructure/GraphUnionFind.hpp
 | 辺を足し、別の成分をつないだか、閉路を作ったかを知る | `add_edge(u, v)` の戻り値。`true` なら別の成分をつないだ、`false` なら閉路を作った |
 | 全体に閉路があるか、閉路を作った辺の本数 | `is_forest()`、`cycle_rank()` |
 | 木の成分の個数、閉路をもつ成分の個数 | `tree_component_count()`、`component_count() - tree_component_count()` |
-| 全体が 1 本の木か | `connected() && is_forest()` |
+| 全体が 1 本の木か | `component_count() == 1 && is_forest()` |
 | 頂点 `v` の成分の辺数、閉路階数 | `edge_count(v)`、`cycle_rank(v)` |
 | 頂点 `v` の成分が木か、閉路がちょうど 1 つか | `is_tree(v)`、`is_unicyclic(v)` |
 | 連結性、成分のサイズ・個数、成分の一覧 | `same`、`size`、`component_count`、`groups` など。[UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/UnionFind.hpp.html) と同じ |
@@ -23,7 +23,7 @@ documentation_of: //DataStructure/GraphUnionFind.hpp
 
 ### 用語
 
-- **閉路階数**（サイクロマティック数とも呼ばれます）: 成分では「辺数 $-$ 頂点数 $+1$」です。成分を木にするために取り除く辺の最小本数で、どの全域木にも入らない辺の本数に等しく、木なら $0$、閉路がちょうど 1 つなら $1$ です。自己ループと多重辺も 1 本ずつ数えるので、自己ループだけの頂点も、2 本の辺でつながった 2 頂点も、閉路階数は $1$ です。
+- **閉路階数**（サイクロマティック数とも呼ばれます）: 成分では「辺数 $-$ 頂点数 $+1$」です。成分を木にするために取り除く辺の最小本数で、全域木を 1 つ選んだとき、その木に含まれない辺の本数に等しくなります（三角形なら全域木は 3 通りあり、どれを選んでも含まれない辺は 1 本です）。木なら $0$、閉路がちょうど 1 つなら $1$ です。自己ループと多重辺も 1 本ずつ数えるので、自己ループだけの頂点も、2 本の辺でつながった 2 頂点も、閉路階数は $1$ です。
 - **全体の閉路階数**（`cycle_rank()`）: 辺数 $-$ 頂点数 $+$ 成分数です。成分ごとの閉路階数の和で、これまでに `false` を返した `add_edge` の回数に等しくなります。
 - **木**: 閉路階数が $0$ の成分です。孤立頂点（頂点 1 個、辺 0 本）も木です。`tree_component_count()` は木の成分の個数で、構築直後は頂点数に等しくなります。
 - **森**: すべての成分が木のグラフです（`is_forest()`）。`cycle_rank() == 0` と同じ意味です。
@@ -100,10 +100,10 @@ $N$ を頂点数、$\alpha$ を逆アッカーマン関数とします。内部�
 | `roots()`、`groups()`、`component_ids()` | $O(N+1)$ |
 
 - 頂点は $0\le v<N$ です。範囲外は `assert` で検査するだけで、`NDEBUG` を定義すると未定義動作です。`n < 0` の構築と `reset(n)` は `std::length_error` で、`reset(n)` は状態を変えません。辺数が `long long` の上限に達していると、`add_edge` は `std::overflow_error` を投げて何も変えません（実用上は起こりません）。
-- `add_edge` の `false` は、その辺が閉路を作ったことを表し、辺は追加済みです。辺の削除はできません。やり直すときは `reset` を使います。`true` が「別の成分をつないだ」を表すので、[BipartiteUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/BipartiteUnionFind.hpp.html) の `add_edge`（二部グラフのままか）とは戻り値の意味が違います。
-- 全体が 1 本の木かは `connected() && is_forest()` で調べます。`is_forest()` だけでは連結とは限らず、`is_tree(v)` は `v` の成分だけの判定です。
+- `add_edge` の `false` は、その辺が閉路を作ったことを表し、辺は追加済みです。辺の削除はできません。やり直すときは `reset` を使います。`true` が「別の成分をつないだ」を表すので、[BipartiteUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/BipartiteUnionFind.hpp.html) の `add_edge`（追加後に両端を含む成分が二部グラフか）とは戻り値の意味が違います。
+- 全体が 1 本の木かは `component_count() == 1 && is_forest()` で調べます。頂点が $0$ 個のとき `connected()` と `is_forest()` はどちらも `true` なので、`connected() && is_forest()` は空のグラフでも `true` になります。`is_forest()` だけでは連結とは限らず、`is_tree(v)` は `v` の成分だけの判定です。
 - `merge`、`unite`、`merge_info`、`add_vertex` は使えません（`UnionFind` を private 継承し、照会だけを公開しています）。成分の併合は `add_edge` で行い、頂点数は構築と `reset(n)` で決めます。
-- 代表元の決まり方（サイズの大きい成分の根が残り、同サイズなら `add_edge(u, v)` の `u` 側の根が残る）は `UnionFind` と同じで、併合のたびに変わります。`const` 参照から呼べるのは、`vertex_count`、`component_count`、`connected`、`is_root`、`roots`、`edge_count()`、`cycle_rank()`、`tree_component_count()`、`is_forest()` です。ほかは経路圧縮で内部を書き換えます。
+- 代表元の決まり方（サイズの大きい成分の根が残り、同サイズなら `add_edge(u, v)` の `u` 側の根が残る）は `UnionFind` と同じで、併合のたびに変わるとは限りません。変わるのは、`true` を返した `add_edge` で吸収される側の成分の頂点だけです。`const` 参照から呼べるのは、`vertex_count`、`component_count`、`connected`、`is_root`、`roots`、`edge_count()`、`cycle_rank()`、`tree_component_count()`、`is_forest()` です。ほかは経路圧縮で内部を書き換えます。
 - 頂点が $0$ 個のとき、`connected()` と `is_forest()` は `true`、`component_count()`、`tree_component_count()`、`cycle_rank()`、`edge_count()` は $0$ です。
 
 ## Verify

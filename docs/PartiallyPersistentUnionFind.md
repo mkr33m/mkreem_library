@@ -18,7 +18,7 @@ documentation_of: //DataStructure/PartiallyPersistentUnionFind.hpp
 | 頂点間の差（ポテンシャル）も過去の時点で調べる | [PartiallyPersistentPotentializedUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/PartiallyPersistentPotentializedUnionFind.hpp.html) |
 | 成分ごとの和や最小値を保つ（履歴は持たない） | [UnionFindWithData](https://mkr33m.github.io/mkreem_library/DataStructure/UnionFindWithData.hpp.html) |
 
-辺を重みの昇順に足したとき、`first_connected(u, v)` が $k$ なら、$u$ から $v$ への経路が通る辺の最大の重みの最小値は、$k$ 番目の辺の重みです。
+辺を重みの昇順に、1 本につき更新を 1 回ずつ呼んで足したとします。異なる 2 頂点 $u$、$v$ について `first_connected(u, v)` が正の $k$ を返したとき、$u$ から $v$ への経路が通る辺の最大の重みの最小値は、$k$ 番目に足した辺の重みです。足した順に重みを `std::vector` の `w` へ入れてあれば、0-indexed なので `w[k - 1]` です。`u == v` で返る `0` や、未連結の `std::nullopt` には対応する辺がないので、`w[k - 1]` は使えません。
 
 ## 使用例
 
