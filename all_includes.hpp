@@ -26,6 +26,9 @@
 
 // DataStructure/
 #include "DataStructure/BipartiteUnionFind.hpp"
+#include "DataStructure/CompressedSegtree2D.hpp"
+#include "DataStructure/DualSegtree2D.hpp"
+#include "DataStructure/DynamicSegtree2D.hpp"
 #include "DataStructure/DynamicWaveletMatrix.hpp"
 #include "DataStructure/GraphUnionFind.hpp"
 #include "DataStructure/Imos2D.hpp"
@@ -38,10 +41,12 @@
 #include "DataStructure/Potentialized_UnionFind.hpp"
 #include "DataStructure/PrefixSum2D.hpp"
 #include "DataStructure/RangeSet.hpp"
+#include "DataStructure/RectangleAddSum2D.hpp"
 #include "DataStructure/RerootingDP.hpp"
 #include "DataStructure/RollbackPotentializedUnionFind.hpp"
 #include "DataStructure/RollbackUnionFind.hpp"
 #include "DataStructure/Segtree.hpp"
+#include "DataStructure/Segtree2D.hpp"
 #include "DataStructure/TopkSumStructure.hpp"
 #include "DataStructure/UF_ComponentSum.hpp"
 #include "DataStructure/UnionFind.hpp"
