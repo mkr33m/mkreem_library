@@ -9,18 +9,12 @@ int main() {
     std::cin.tie(nullptr);
     int n;
     std::cin >> n;
-    std::vector<std::vector<int>> values(n, std::vector<int>(n));
-    for (auto& row : values) for (int& x : row) std::cin >> x;
-    PrefixSum2D prefix(values);
+    const auto prefix = PrefixSum2D<int>::read(n, n);
     std::vector<int> best(n * n + 1);
-    for (int i = 0; i < n; ++i) {
-        for (int j = 0; j < n; ++j) {
-            for (int bottom = i + 1; bottom <= n; ++bottom) {
-                for (int right = j + 1; right <= n; ++right) {
-                    const int area = (bottom - i) * (right - j);
-                    best[area] = std::max(best[area], prefix.sum(i, bottom, j, right));
-                }
-            }
+    for (int h = 1; h <= n; ++h) {
+        for (int w = 1; w <= n; ++w) {
+            int& current = best[h * w];
+            prefix.for_each_window(h, w, [&](int, int, int x) { current = std::max(current, x); });
         }
     }
     for (int p = 1; p <= n * n; ++p) best[p] = std::max(best[p], best[p - 1]);
