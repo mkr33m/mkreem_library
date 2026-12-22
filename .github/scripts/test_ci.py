@@ -63,8 +63,11 @@ class WorkflowTest(unittest.TestCase):
         steps = action["runs"]["steps"]
         self.assertIn("verify_shards.py collect", steps[0]["run"])
         self.assertIn("fast_docs.py", steps[1]["run"])
-        self.assertEqual(steps[2]["uses"], "actions/jekyll-build-pages@v1")
-        self.assertIn("run.sh rendered", steps[3]["run"])
+        self.assertEqual(steps[2]["uses"], "actions/cache/restore@v5")
+        self.assertIn("github.event.pull_request.base.sha", steps[2]["with"]["key"])
+        self.assertEqual(steps[4]["uses"], "actions/jekyll-build-pages@v1")
+        self.assertIn("run.sh rendered", steps[5]["run"])
+        self.assertTrue(any("diff -qr _serial _incremental" in s.get("run", "") for s in steps))
         self.assertIn("upload-pages-artifact", steps[-1]["uses"])
 
     def test_parallel_matrix_and_main_only_cache(self):
@@ -72,21 +75,35 @@ class WorkflowTest(unittest.TestCase):
         regression = workflow["regression"]
         indices = list(map(int, regression["strategy"]["matrix"]["shard"]))
         self.assertEqual(indices, list(range(len(indices))))
-        self.assertIn("${{ matrix.shard }} ${{ strategy.job-total }}", regression["steps"][-1]["run"])
+        self.assertGreaterEqual(len(indices), 6)
+        run = next(s for s in regression["steps"] if "run.sh regression" in s.get("run", ""))
+        self.assertIn("${{ matrix.shard }} ${{ strategy.job-total }}", run["run"])
         self.assertEqual(workflow["verify"]["needs"], "plan")
         self.assertEqual(workflow["build"]["needs"], "verify")
         saves = [(name, step.get("if")) for name, job in workflow.items() for step in job.get("steps", [])
                  if step.get("uses", "").startswith("actions/cache/save@")]
-        self.assertEqual(saves, [("required", "github.event_name == 'push'")])
+        self.assertEqual(saves, [
+            ("regression", "github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cpp.outputs.enabled == 'true'"),
+            ("required", "github.event_name == 'push'"), ("required", "github.event_name == 'push'"),
+        ])
 
     def test_claude_sparse_checkout_and_prompt(self):
         workflow = jobs("claude")
         draft = workflow["draft"]["steps"]
         publish = workflow["publish"]["steps"]
-        review = draft[1]["with"]
+        review = draft[0]["with"]
+        self.assertEqual(workflow["draft"]["strategy"]["fail-fast"], "false")
+        self.assertIn("needs.plan.outputs.workers", workflow["draft"]["strategy"]["matrix"])
+        self.assertIn("--effort max", next(s for s in draft if s.get("id") == "claude")["with"]["claude_args"])
+        for steps in (draft, publish):
+            commands = "\n".join(s.get("run", "") for s in steps)
+            for policy in ("check_docs_diff.py", "lint_docs.py", "docs_plan.py", "git diff --cached --check"):
+                self.assertIn(policy, commands)
         self.assertEqual(review["sparse-checkout"], publish[1]["with"]["sparse-checkout"])
-        self.assertEqual(publish[0]["with"]["sparse-checkout"], "/.github/scripts/check_docs_diff.py")
-        for step in [draft[1], *publish[:2]]:
+        self.assertEqual(set(publish[0]["with"]["sparse-checkout"].splitlines()), {
+            "/.github/scripts/" + s for s in ("check_docs_diff.py", "lint_docs.py", "docs_plan.py")
+        })
+        for step in [draft[0], *publish[:2]]:
             self.assertEqual(step["with"]["sparse-checkout-cone-mode"], "false")
             self.assertEqual(step["with"]["persist-credentials"], "false")
         script = next(step["run"] for step in draft if step.get("name") == "Prepare prompt")
@@ -118,7 +135,7 @@ class WorkflowTest(unittest.TestCase):
             self.assertFalse((root / "Graph/zzz").exists())
             self.assertFalse((root / "ac-library/atcoder/zzz").exists())
             subprocess.run(["bash", "-euc", script], check=True, cwd=root, env=dict(
-                PATH=os.environ["PATH"], BASE=base, REQUEST="@claude docs\nReview sample", RUNNER_TEMP=tmp,
+                PATH=os.environ["PATH"], BASE=base, REQUEST="@claude docs\nReview sample", RUNNER_TEMP=tmp, WORKER_PATHS="[]",
             ))
             prompt = (root / "claude-docs-prompt.txt").read_text()
             self.assertIn("Graph/test.hpp", prompt)

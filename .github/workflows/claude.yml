@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  draft:
+  plan:
     if: >-
       github.event.issue.pull_request &&
       github.event.issue.state == 'open' &&
@@ -19,15 +19,17 @@ jobs:
       github.event.comment.user.login == 'mkr33m' &&
       startsWith(github.event.comment.body, '@claude docs')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
     outputs:
       head: ${{ steps.target.outputs.head }}
       branch: ${{ steps.target.outputs.branch }}
-      changed: ${{ steps.patch.outputs.changed }}
-      artifact: claude-docs-${{ github.run_id }}-${{ github.run_attempt }}
+      base: ${{ steps.target.outputs.base }}
+      workers: ${{ steps.plan.outputs.workers }}
+      parallel: ${{ steps.plan.outputs.parallel }}
+      prefix: claude-docs-${{ github.run_id }}-${{ github.run_attempt }}-
     steps:
       - name: Resolve trusted PR
         id: target
@@ -63,9 +65,45 @@ jobs:
             !/String/zzz
             !/ac-library/atcoder/zzz
 
-      - name: Prepare prompt
+      - name: Assign independent Markdown pages
+        id: plan
         env:
           BASE: ${{ steps.target.outputs.base }}
+          REQUEST: ${{ github.event.comment.body }}
+        run: |
+          set -euo pipefail
+          git diff --no-renames --quiet "$BASE" HEAD -- CLAUDE.md .claude .mcp.json
+          for script in docs_plan.py docs_context.py; do
+            git show "$BASE:.github/scripts/$script" > "$RUNNER_TEMP/$script"
+          done
+          python -I "$RUNNER_TEMP/docs_plan.py" plan >> "$GITHUB_OUTPUT"
+
+  draft:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.workers) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      # Used only for one worker. Multi-worker publication requires every patch.
+      changed: ${{ steps.patch.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: *review-files
+
+      - name: Prepare prompt
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          WORKER_PATHS: ${{ matrix.paths }}
           REQUEST: ${{ github.event.comment.body }}
         run: |
           set -euo pipefail
@@ -85,6 +123,10 @@ jobs:
           - Remove trailing spaces and blank lines at EOF. Match every example to the actual API.
           REVIEW
             printf '\nMaintainer request:\n%s\n' "$REQUEST"
+            if [[ "$WORKER_PATHS" != '[]' ]]; then
+              printf '\nThis is one part of a parallel review. Your complete write scope is this JSON list: %s\n' "$WORKER_PATHS"
+              echo 'Read related sources as needed. Other drafts are isolated. Only edit your assigned pages and report any out-of-scope follow-up.'
+            fi
           } > "$RUNNER_TEMP/claude-docs-prompt.txt"
 
       - name: Draft documentation without repository write credentials
@@ -107,15 +149,21 @@ jobs:
         id: patch
         env:
           CONCLUSION: ${{ steps.claude.outputs.conclusion }}
-          HEAD_SHA: ${{ steps.target.outputs.head }}
-          BASE: ${{ steps.target.outputs.base }}
+          WORKER_PATHS: ${{ matrix.paths }}
+          HEAD_SHA: ${{ needs.plan.outputs.head }}
+          BASE: ${{ needs.plan.outputs.base }}
         run: |
           set -euo pipefail
           test "$CONCLUSION" = success
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           git add -A
-          git show "$BASE:.github/scripts/check_docs_diff.py" > "$RUNNER_TEMP/check_docs_diff.py"
-          python "$RUNNER_TEMP/check_docs_diff.py"
+          for script in check_docs_diff.py docs_plan.py lint_docs.py; do
+            git show "$BASE:.github/scripts/$script" > "$RUNNER_TEMP/$script"
+          done
+          python -I "$RUNNER_TEMP/check_docs_diff.py"
+          python -I "$RUNNER_TEMP/docs_plan.py" check
+          python -I "$RUNNER_TEMP/lint_docs.py"
+          git diff --cached --check
           git diff --cached --binary --no-ext-diff --no-renames HEAD > "$RUNNER_TEMP/claude-docs.patch"
           test "$(wc -c < "$RUNNER_TEMP/claude-docs.patch")" -le 2097152
           if test -s "$RUNNER_TEMP/claude-docs.patch"; then
@@ -126,16 +174,18 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
-        if: steps.patch.outputs.changed == 'true'
+        if: strategy.job-total > 1 || steps.patch.outputs.changed == 'true'
         with:
-          name: claude-docs-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ needs.plan.outputs.prefix }}${{ matrix.slot }}
           path: ${{ runner.temp }}/claude-docs.patch
           retention-days: 1
           if-no-files-found: error
 
   publish:
-    needs: draft
-    if: needs.draft.outputs.changed == 'true'
+    needs: [plan, draft]
+    if: >-
+      needs.draft.result == 'success' &&
+      (needs.plan.outputs.parallel == 'true' || needs.draft.outputs.changed != 'false')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -144,15 +194,18 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.plan.outputs.base }}
           path: policy
           persist-credentials: false
           sparse-checkout-cone-mode: false
-          sparse-checkout: /.github/scripts/check_docs_diff.py
+          sparse-checkout: |
+            /.github/scripts/check_docs_diff.py
+            /.github/scripts/lint_docs.py
+            /.github/scripts/docs_plan.py
 
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.draft.outputs.head }}
+          ref: ${{ needs.plan.outputs.head }}
           path: target
           persist-credentials: false
           sparse-checkout-cone-mode: false
@@ -160,32 +213,42 @@ jobs:
 
       - uses: actions/download-artifact@v5
         with:
-          name: ${{ needs.draft.outputs.artifact }}
+          pattern: ${{ needs.plan.outputs.prefix }}*
           path: ${{ runner.temp }}/candidate
 
-      - name: Check and apply Markdown-only patch
+      - name: Check and apply Markdown-only patches
+        id: combine
         working-directory: target
+        env:
+          PREFIX: ${{ needs.plan.outputs.prefix }}
+          WORKERS: ${{ needs.plan.outputs.workers }}
+          HEAD_SHA: ${{ needs.plan.outputs.head }}
         run: |
           set -euo pipefail
-          patch="$RUNNER_TEMP/candidate/claude-docs.patch"
-          test -f "$patch"
-          test "$(wc -c < "$patch")" -le 2097152
-          git apply --check --index "$patch"
-          git apply --index "$patch"
-          python "$GITHUB_WORKSPACE/policy/.github/scripts/check_docs_diff.py"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          policy="$GITHUB_WORKSPACE/policy/.github/scripts"
+          python -I "$policy/docs_plan.py" apply
+          python -I "$policy/check_docs_diff.py"
+          python -I "$policy/lint_docs.py"
           git diff --cached --check
+          if git diff --cached --quiet; then
+            echo 'Claude proposed no changes.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
           git diff --cached --stat
           git -c core.hooksPath=/dev/null -c user.name='Claude docs' \
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m 'docs: update reference with Claude'
 
       - name: Publish to the unchanged PR head
+        if: steps.combine.outputs.changed == 'true'
         working-directory: target
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.issue.number }}
-          BRANCH: ${{ needs.draft.outputs.branch }}
-          HEAD_SHA: ${{ needs.draft.outputs.head }}
+          BRANCH: ${{ needs.plan.outputs.branch }}
+          HEAD_SHA: ${{ needs.plan.outputs.head }}
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
