@@ -76,26 +76,32 @@ class WaveletMatrix {
 
     struct Word {
         std::uint64_t bits;
-        int prefix;
+        // ワード先頭の写像先。1 側は段全体の 0 の個数を加算済み。
+        int prefix[2];
 
-        int rank(int i) const {
-            return prefix + wavelet_detail::popcount(bits & ((std::uint64_t(1) << (i & 63)) - 1));
+        int one_position(int i) const {
+            return prefix[1] + wavelet_detail::popcount(bits & ((std::uint64_t(1) << (i & 63)) - 1));
         }
     };
     struct Layer {
         std::vector<Word> words;
         int zeros;
 
-        int ones(int i) const { return words[i >> 6].rank(i); }
+        int ones(int i) const { return words[i >> 6].one_position(i) - zeros; }
         bool test(int i) const { return (words[i >> 6].bits >> (i & 63)) & 1; }
         // 選択に依存した分岐をなくし、左右の端点を独立に更新する。
         static int choose(int lo, int hi, bool high) {
             return lo ^ ((lo ^ hi) & -int(high));
         }
         void descend(int& l, int& r, bool high) const {
-            const int x = ones(l), y = ones(r);
-            l = choose(l - x, zeros + x, high);
-            r = choose(r - y, zeros + y, high);
+            const auto next = [&](int i) {
+                const Word& w = words[i >> 6];
+                // 0 側ではビットを反転し、目的の枝の個数だけを数える。
+                const auto masked = (w.bits ^ (std::uint64_t(high) - 1)) & ((std::uint64_t(1) << (i & 63)) - 1);
+                return w.prefix[int(high)] + wavelet_detail::popcount(masked);
+            };
+            l = next(l);
+            r = next(r);
         }
     };
     std::vector<Layer> layers_;
@@ -166,12 +172,10 @@ class WaveletMatrix {
     }
 
     static void count_step(Query& s, const Layer& a, int h) {
-        const int x = a.ones(s.l), y = a.ones(s.r);
         const bool high = (s.q >> h) & 1;
-        const int l0 = s.l - x, r0 = s.r - y;
-        s.k += (r0 - l0) & -int(high);
-        s.l = Layer::choose(l0, a.zeros + x, high);
-        s.r = Layer::choose(r0, a.zeros + y, high);
+        const int before = s.r - s.l;
+        a.descend(s.l, s.r, high);
+        s.k += (before - (s.r - s.l)) & -int(high);
     }
 
     template <bool Inclusive>
@@ -310,9 +314,10 @@ public:
                     p += 1 - high;
                     q += high;
                 }
-                layer.words[j] = {bits, before};
+                layer.words[j] = {bits, {start - before, before}};
             }
             layer.zeros = p;
+            for (Word& w : layer.words) w.prefix[1] += p;
             std::copy_n(ones.begin(), q, cur.begin() + p);
         }
         original_.resize(n);
