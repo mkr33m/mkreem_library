@@ -46,7 +46,22 @@ jobs:
         id: cpp
         if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
         run: |
-          if command -v ccache || sudo apt-get -qq install -y --no-install-recommends ccache; then
+          # Extract authenticated Ubuntu packages locally. No system install,
+          # dpkg locks or service refresh. The cache is always optional.
+          setup_ccache() {
+            command -v ccache && return 0
+            local dir lib
+            dir=$(mktemp -d "$RUNNER_TEMP/ccache.XXXXXX") || return
+            cd "$dir" || return
+            timeout 12s apt-get -qq -o Acquire::Retries=1 download ccache libhiredis1.1.0 || return
+            dpkg-deb -x ccache_*.deb . || return
+            dpkg-deb -x libhiredis*.deb . || return
+            lib="$dir/usr/lib/$(gcc -print-multiarch)"
+            LD_LIBRARY_PATH="$lib" "$dir/usr/bin/ccache" --version || return
+            echo "$dir/usr/bin" >> "$GITHUB_PATH"
+            echo "LD_LIBRARY_PATH=$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          }
+          if setup_ccache; then
             echo 'enabled=true' >> "$GITHUB_OUTPUT"
           else
             echo '::warning::ccache unavailable, compiling all suites normally'
@@ -216,6 +231,11 @@ jobs:
         with:
           name: verified-inputs
           path: ${{ runner.temp }}
+      - name: Require both verified inputs and reference cache from this run
+        if: github.event_name == 'push'
+        run: |
+          test -s "$RUNNER_TEMP/verified.json"
+          test -s "$RUNNER_TEMP/reference-pages.json"
       - uses: actions/cache/save@v5
         if: github.event_name == 'push'
         with:

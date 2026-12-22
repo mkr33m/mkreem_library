@@ -85,11 +85,14 @@ runs:
       shell: bash
       run: |
         if test -f .reference-pages/next.json; then
+          mv .reference-pages/hits .reference-pages/first-hits
           python - <<'PY'
         import json
         from pathlib import Path
         directory = Path(".reference-pages")
         cache = json.loads((directory / "next.json").read_text())
+        if len(cache["pages"]) < 3:
+            raise SystemExit("Need at least three cacheable pages for the mixed build")
         cache["pages"].pop(next(iter(cache["pages"])))
         (directory / "pages.json").write_text(json.dumps(cache))
         PY
@@ -127,7 +130,9 @@ runs:
       if: github.event_name == 'push'
       with:
         name: verified-inputs
-        path: ${{ runner.temp }}/verified.json
+        path: |
+          ${{ runner.temp }}/verified.json
+          ${{ runner.temp }}/reference-pages.json
         if-no-files-found: error
         overwrite: true
         retention-days: 3

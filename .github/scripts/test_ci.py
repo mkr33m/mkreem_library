@@ -69,6 +69,11 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("run.sh rendered", steps[5]["run"])
         self.assertTrue(any("diff -qr _serial _incremental" in s.get("run", "") for s in steps))
         self.assertIn("upload-pages-artifact", steps[-1]["uses"])
+        upload = next(s for s in steps if s.get("with", {}).get("name") == "verified-inputs")
+        saved_paths = {s["with"]["path"] for s in workflow["required"]["steps"]
+                       if s.get("uses", "").startswith("actions/cache/save@")}
+        self.assertEqual(saved_paths, set(upload["with"]["path"].splitlines()))
+        self.assertEqual(len(saved_paths), 2)
 
     def test_parallel_matrix_and_main_only_cache(self):
         workflow = jobs("verify")
