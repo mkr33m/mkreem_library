@@ -151,19 +151,25 @@ void sparse(int nx, int ny) {
         CHECK(tree.all_prod() == total && tree.prod(l, r, d, u) == expected);
         const int limit = step % 3 == 0 ? expected : step % 3 == 1 ? value() : e();
         auto ok = [&](int s) { return s <= limit; };
-        auto first_bad = [&](auto it, auto end, bool forward) -> std::optional<C> {
-            int acc = e();
-            for (; it != end; ++it) {
-                auto [x, y] = it->first;
-                if ((forward ? x >= l : x < r) && d <= y && y < u) {
-                    acc = op(acc, it->second);
-                    if (!ok(acc)) return x;
-                }
+        std::optional<C> forward, backward;
+        int acc = e();
+        for (const auto& entry : a) {
+            const C x = entry.first.first, y = entry.first.second;
+            if (l <= x && d <= y && y < u) {
+                acc = op(acc, entry.second);
+                if (!ok(acc)) { forward = x; break; }
             }
-            return std::nullopt;
-        };
-        CHECK(tree.max_right_x(l, d, u, ok) == first_bad(a.begin(), a.end(), true));
-        CHECK(tree.min_left_x(r, d, u, ok) == first_bad(a.rbegin(), a.rend(), false));
+        }
+        acc = e();
+        for (auto it = a.rbegin(); it != a.rend(); ++it) {
+            const C x = it->first.first, y = it->first.second;
+            if (x < r && d <= y && y < u) {
+                acc = op(acc, it->second);
+                if (!ok(acc)) { backward = x; break; }
+            }
+        }
+        CHECK(tree.max_right_x(l, d, u, ok) == forward);
+        CHECK(tree.min_left_x(r, d, u, ok) == backward);
     }
 }
 } // namespace

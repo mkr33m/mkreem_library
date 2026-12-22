@@ -2,6 +2,7 @@
 check_segtree2d() {
     local page="$1" method="$2" problem="$3"
     local html="_site/DataStructure/$page.hpp.html"
+    grep -Fq '使用例' "$html"
     grep -Fq "$method" "$html"
     grep -Fq "tests/verify/segtree2d/$problem.test.cpp" "$html"
 }
