@@ -1,4 +1,5 @@
 #include "../Math/quotient_range.hpp"
+#include "../ac-library/atcoder/modint.hpp"
 
 #include <climits>
 #include <cstdlib>
@@ -19,14 +20,7 @@ namespace {
     #define CHECK_EQ(x, y) check((x), (y), __LINE__)
 
     // 逆元を持たない 2 が法の約数でも、整数として和を求めてから変換できる。
-    struct Mint {
-        I v;
-        Mint(W x = 0) : v((x % 1000 + 1000) % 1000) {}
-        Mint& operator+=(Mint b) { v = (v + b.v) % 1000; return *this; }
-        friend Mint operator+(Mint a, Mint b) { return a += b; }
-        friend Mint operator-(Mint a, Mint b) { return a.v - b.v; }
-        friend Mint operator*(Mint a, Mint b) { return a.v * b.v; }
-    };
+    using Mint = atcoder::static_modint<1000>;
 
     void check_range(I n, I l, I r) {
         W plain = 0, up = 0, rem = 0, weighted = 0, squared = 0;
@@ -43,7 +37,7 @@ namespace {
         CHECK_EQ(sum_remainders(n, l, r), rem);
         CHECK_EQ(sum_weighted_quotients(n, l, r), weighted);
         CHECK_EQ(sum_squared_quotients(n, l, r), squared);
-        CHECK_EQ(sum_squared_quotients<Mint>(n, l, r).v, squared % 1000);
+        CHECK_EQ(sum_squared_quotients<Mint>(n, l, r).val(), squared % 1000);
         auto width = [](I a, I b) { return b - a; };
         auto affine = [](I q) { return q - 1; };
         CHECK_EQ(quotient_sum(n, l, r, width, affine), plain - (r - l));
@@ -55,7 +49,7 @@ namespace {
         CHECK_EQ(sum_squared_quotients(n), squared);
         auto weight = [](I a, I b) { return (W(a) + b - 1) * (b - a) / 2; };
         CHECK_EQ(quotient_sum(n, weight, [](I q) { return q; }), weighted);
-        CHECK_EQ(quotient_sum(n, width, [](I q) { return Mint(q); }).v, plain % 1000);
+        CHECK_EQ(quotient_sum(n, width, [](I q) { return Mint(q); }).val(), plain % 1000);
     }
 
     void check_large(I n) {
@@ -77,7 +71,7 @@ namespace {
         CHECK_EQ(sum_squared_quotients(n), squared);
         CHECK_EQ(sum_weighted_quotients(n), weighted);
         CHECK_EQ(sum_remainders(n), W(n) * n - weighted);
-        CHECK_EQ(sum_remainders<Mint>(n).v, (W(n) * n - weighted) % 1000);
+        CHECK_EQ(sum_remainders<Mint>(n).val(), (W(n) * n - weighted) % 1000);
         CHECK_EQ(count_product_leq(n, n, n), plain);
     }
 
@@ -117,7 +111,10 @@ namespace {
             CHECK_EQ(hyperbola_sum(n, f, g, pf, pg), expected);
             auto mf = [&](I i) { return Mint(f(i)); };
             auto mpf = [&](I x) { return Mint(pf(x)); };
-            CHECK_EQ(hyperbola_sum(n, mf, g, mpf, pg).v, expected % 1000);
+            auto mg = [&](I i) { return Mint(g(i)); };
+            auto mpg = [&](I x) { return Mint(pg(x)); };
+            CHECK_EQ(hyperbola_sum(n, mf, g, mpf, pg).val(), expected % 1000);
+            CHECK_EQ(hyperbola_sum(n, mf, mg, mpf, mpg).val(), expected % 1000);
         }
         auto big = [](I) { return 1000000000LL; };
         auto prefix = [](I x) { return 1000000000LL * x; };

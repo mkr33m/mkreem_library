@@ -55,6 +55,24 @@ inline QuotientTerm floor_term(long long n) { return {n, false}; }
 inline QuotientTerm ceil_term(long long n) { return {n, true}; }
 
 namespace quotient_view_detail {
+// n <= 2^52 なら整数商は厳密、非整数商は整数境界から 1/i 以上離れ、
+// binary64 の最近接丸め誤差は 1/(2i) 以下。高速近似除算では使わない。
+inline constexpr bool use_double(long long n) {
+#if defined(__FAST_MATH__)
+    (void)n;
+    return false;
+#else
+    return std::numeric_limits<double>::is_iec559 &&
+           std::numeric_limits<double>::digits >= 53 && n <= (1LL << 52);
+#endif
+}
+
+// 分母は floor(sqrt(n)) + 1 以下。倍精度を使うときは int に収まる。
+inline long long divide_small(long long n, long long i) {
+    if (use_double(n)) return static_cast<long long>(double(n) / static_cast<int>(i));
+    return n / i;
+}
+
 inline long long end_after(long long n) {
     if (n == LLONG_MAX) throw std::overflow_error("quotient range endpoint");
     return n + 1;
@@ -74,19 +92,21 @@ public:
 
         // 小さい添字側は単点。大きい添字側では隣の商との差が必ず 1。
         void forward(I i, I q) {
+            using quotient_view_detail::divide_small;
             if (i <= root) {
-                cur = {n / i + add, i, i + 1};
+                cur = {divide_small(n, i) + add, i, i + 1};
             } else {
-                const I right = q ? std::min(n / q, limit - 1) + 1 : limit;
+                const I right = q ? std::min(divide_small(n, q), limit - 1) + 1 : limit;
                 cur = {q + add, i, right};
             }
         }
 
         void backward(I i, I q) {
+            using quotient_view_detail::divide_small;
             if (i <= root) {
-                cur = {n / i + add, i, i + 1};
+                cur = {divide_small(n, i) + add, i, i + 1};
             } else {
-                cur = {q + add, std::max(limit, n / (q + 1) + 1), i + 1};
+                cur = {q + add, std::max(limit, divide_small(n, q + 1) + 1), i + 1};
             }
         }
 
@@ -377,7 +397,8 @@ public:
     void cache() {
         if (!bounds_.empty() || n_ == 0) return;
         bounds_.resize(s_ + 1);
-        for (long long i = 1; i <= s_; ++i) bounds_[i - 1] = n_ / i;
+        for (long long i = 1; i <= s_; ++i)
+            bounds_[i - 1] = quotient_view_detail::divide_small(n_, i);
         bounds_[s_] = size_ - s_;
     }
 
@@ -501,14 +522,7 @@ namespace quotient_sum_detail {
 
     template<class F>
     inline Wide small(long long n, long long l, long long r, F term) {
-        // n <= 2^52 なら整数商は厳密、非整数商は整数境界から 1/i 以上離れ、
-        // binary64 の最近接丸め誤差は 1/(2i) 以下。高速近似除算では使わない。
-#if !defined(__FAST_MATH__)
-        if constexpr (std::numeric_limits<double>::is_iec559 &&
-                      std::numeric_limits<double>::digits >= 53) {
-            if (n <= (1LL << 52)) return sum_small<int>(double(n), l, r, term);
-        }
-#endif
+        if (quotient_view_detail::use_double(n)) return sum_small<int>(double(n), l, r, term);
         if (n <= UINT32_MAX) return sum_small<std::uint32_t>(std::uint32_t(n), l, r, term);
         return sum_small<std::uint64_t>(std::uint64_t(n), l, r, term);
     }

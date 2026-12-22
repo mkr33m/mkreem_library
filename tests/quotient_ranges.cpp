@@ -119,6 +119,13 @@ int main() {
         joint(LLONG_MAX, 0, 1, i, i + 100);
         events(LLONG_MAX, LLONG_MAX, LLONG_MAX, i, i + 100);
     }
+    for (I n : {(1LL << 52) - 1, 1LL << 52, (1LL << 52) + 1}) {
+        for (I i : {1LL, (1LL << 26) - 50, n / 3 - 50, n - 50}) {
+            single(n, i, i + 100, false);
+            single(n, i, i + 100, true);
+            joint(n, n + 1, n - 1, i, i + 100);
+        }
+    }
     CHECK(quotient_events(std::vector<I>{}).empty());
     CHECK(quotient_events(std::array{2, 3}) == quotient_events(std::array{2, 3}, 1, 4));
     compare(joint_quotient_ranges(std::array{3, 1}), {{3, 1, 1, 2}, {1, 0, 2, 4}});
