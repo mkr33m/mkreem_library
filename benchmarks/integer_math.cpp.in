@@ -1,0 +1,76 @@
+// g++ -std=c++17 -O2 -DNDEBUG -I. -x c++ benchmarks/integer_math.cpp.in -o bench
+// -I. を旧版 (fdf5697) のルートに替えると同じ入力で比較できる。
+// 各行の時間は 7 回の中央値。データ生成・入出力・素数表の破棄は計測外。
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <iostream>
+#include <random>
+#include <vector>
+#include "Math/is_prime.hpp"
+#include "Math/kth_root_integer.hpp"
+#include "Math/math.hpp"
+
+namespace {
+using U64 = std::uint64_t;
+using Clock = std::chrono::steady_clock;
+volatile U64 sink;
+
+template<class F>
+void measure(const char* name, int size, F run) {
+    std::array<double, 7> times;
+    U64 checksum = 0;
+    for (auto& time : times) {
+        const auto begin = Clock::now();
+        const auto end = run(checksum);
+        time = std::chrono::duration<double, std::milli>(end - begin).count();
+        sink = checksum;
+    }
+    std::sort(times.begin(), times.end());
+    std::cout << name << ',' << size << ',' << times[3] << ',' << checksum << '\n';
+}
+
+template<class F>
+void queries(const char* name, int size, F f) {
+    measure(name, size, [&](U64& checksum) {
+        U64 sum = 0;
+        for (int i = 0; i < size; ++i) sum += f(i);
+        checksum = sum;
+        return Clock::now();
+    });
+}
+} // namespace
+
+int main() {
+    std::cout << "operation,size,median_ms,checksum\n";
+    std::mt19937_64 rng(20261222);
+    for (int n : {1000, 1000000, 10000000, 100000000}) {
+        measure("build", n, [n](U64& checksum) {
+            IsPrime table(n);
+            const auto& p = table.get_primes();
+            checksum = p.size() + p.back();
+            return Clock::now();
+        });
+        IsPrime table(n);
+        std::vector<int> q(1000000);
+        for (int& x : q) x = rng() % (n + 1);
+        queries("lookup", int(q.size()), [&](int i) { return table.is_prime(q[i]); });
+    }
+    const int size = 200000;
+    std::vector<U64> a(size);
+    std::vector<int> k(size);
+    for (auto& x : a) x = rng();
+    for (auto& x : k) x = 1 + rng() % 64;
+    queries("root_random", size, [&](int i) { return kth_root_integer(a[i], k[i]); });
+    queries("root_2", size, [&](int i) { return kth_root_integer(a[i], 2); });
+    queries("root_3", size, [&](int i) { return kth_root_integer(a[i], 3); });
+    queries("root_5", size, [&](int i) { return kth_root_integer(a[i], 5); });
+    queries("root_31", size, [&](int i) { return kth_root_integer(a[i], 31); });
+    queries("sqrt_floor", size, [&](int i) { return math::sqrt_floor(a[i]); });
+    queries("sqrt_ceil", size, [&](int i) { return math::sqrt_ceil(a[i]); });
+    queries("log2_floor", size, [&](int i) { return math::log2_floor(ll(a[i] >> 1)); });
+    queries("pow", size, [&](int i) { return math::pow(ll(a[i] % 5) - 2, k[i] % 63); });
+    queries("floor", size, [&](int i) { return math::floor(ll(a[i]), ll(k[i])); });
+    queries("ceil", size, [&](int i) { return math::ceil(ll(a[i]), ll(k[i])); });
+}
