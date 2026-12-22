@@ -191,6 +191,17 @@ class BinaryTrie {
     int select_leaf(int k, U m, Path* path = nullptr) const {
         assert(0 <= k && k < (Distinct ? distinct_size() : size()));
         int p = root;
+        if constexpr (!Distinct && !Record) {
+            if (m == 0) {
+                while (p >= 0) {
+                    const Branch& b = branches[p];
+                    int d = k >= b.weight[0];
+                    k -= b.weight[0] & -d;
+                    p = b.child[d];
+                }
+                return p;
+            }
+        }
         while (p >= 0) {
             const Branch& b = branches[p];
             int d = b.side(m);
@@ -219,6 +230,19 @@ class BinaryTrie {
         if (out) return out < 0 ? 0 : (Distinct ? distinct_size() : size());
         U target = U(x) ^ m;
         int p = root, ans = 0;
+        if constexpr (!Distinct) {
+            // XOR がなければ pivot との大小だけで決まる。範囲外でも端の葉まで進む。
+            if (m == 0) {
+                while (p >= 0) {
+                    const Branch& b = branches[p];
+                    int d = U(x) >= b.pivot;
+                    ans += b.weight[0] & -d;
+                    p = b.child[d];
+                }
+                U y = leaves[~p].key;
+                return ans + ((Inclusive ? y <= U(x) : y < U(x)) ? leaves[~p].count : 0);
+            }
+        }
         while (p >= 0) {
             const Branch& b = branches[p];
             if (!b.covers(target)) {
