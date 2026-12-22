@@ -1,5 +1,6 @@
 // verification-helper: PROBLEM https://atcoder.jp/contests/typical90/tasks/typical90_ab
 #include <iostream>
+#include <vector>
 
 #include "../../../DataStructure/Imos2D.hpp"
 
@@ -12,11 +13,9 @@ int main() {
     for (int i = 0; i < n; ++i) {
         int lx, ly, rx, ry;
         std::cin >> lx >> ly >> rx >> ry;
-        imos.add(ly, ry, lx, rx, 1);
+        imos.add(ly, ry, lx, rx);
     }
     std::vector<int> area(n + 1);
-    for (const auto& row : imos.build()) {
-        for (int covered : row) ++area[covered];
-    }
+    imos.for_each_cell([&](int, int, int covered) { ++area[covered]; });
     for (int k = 1; k <= n; ++k) std::cout << area[k] << '\n';
 }

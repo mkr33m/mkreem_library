@@ -26,20 +26,25 @@
 
 // DataStructure/
 #include "DataStructure/BipartiteUnionFind.hpp"
+#include "DataStructure/GraphUnionFind.hpp"
 #include "DataStructure/Imos2D.hpp"
 #include "DataStructure/LazySegtree_arith.hpp"
 #include "DataStructure/LazySegtree_arith_add.hpp"
 #include "DataStructure/PartiallyPersistentPotentializedUnionFind.hpp"
+#include "DataStructure/PartiallyPersistentUnionFind.hpp"
+#include "DataStructure/PersistentUnionFind.hpp"
 #include "DataStructure/PotentializedUnionFindWithData.hpp"
 #include "DataStructure/Potentialized_UnionFind.hpp"
 #include "DataStructure/PrefixSum2D.hpp"
 #include "DataStructure/RangeSet.hpp"
 #include "DataStructure/RerootingDP.hpp"
 #include "DataStructure/RollbackPotentializedUnionFind.hpp"
+#include "DataStructure/RollbackUnionFind.hpp"
 #include "DataStructure/Segtree.hpp"
 #include "DataStructure/TopkSumStructure.hpp"
 #include "DataStructure/UF_ComponentSum.hpp"
 #include "DataStructure/UnionFind.hpp"
+#include "DataStructure/UnionFindWithData.hpp"
 
 // Geometry/
 #include "Geometry/ArgSort.hpp"
