@@ -1,0 +1,97 @@
+// リポジトリのルートで実行する。比較用の旧版は一時ディレクトリに置く。
+// tmp=$(mktemp -d) && mkdir "$tmp/Others"
+// git show 3fb69ea:Others/ZobristHash.hpp > "$tmp/Others/LegacyZobrist.hpp"
+// g++ -std=c++17 -O3 -DNDEBUG -I. -I"$tmp" -IOthers -x c++ benchmarks/zobrist.cpp.in -o "$tmp/bench"
+// "$tmp/bench"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <iomanip>
+#include <iostream>
+#include <numeric>
+#include <random>
+#include <vector>
+
+#define ZobristHash LegacyZobristHash
+#include "Others/LegacyZobrist.hpp"
+#undef ZobristHash
+#undef ZobristHash_HPP
+#include "Others/ZobristHash.hpp"
+
+namespace {
+using Clock = std::chrono::steady_clock;
+using Context = ZobristContext<int>;
+constexpr int trials = 5;
+
+// 構築したオブジェクトや出力配列が最適化で消えないようにする。
+template <class T>
+Clock::time_point checkpoint(const T& value) {
+    asm volatile("" : : "g"(&value) : "memory");
+    return Clock::now();
+}
+
+double millis(Clock::time_point start, Clock::time_point stop) {
+    return std::chrono::duration<double, std::milli>(stop - start).count();
+}
+
+template <bool use_ids = false, class Factory>
+void measure(const char* dataset, const char* mode, const std::vector<int>& a, Factory make) {
+    std::array<std::array<double, trials>, 5> samples{};
+    // 初回を除外。合計は各回の構築開始から両配列の完成までを直接測る。
+    for (int i = -1; i < trials; ++i) {
+        const auto start = Clock::now();
+        auto ctx = make();
+        const auto built = checkpoint(ctx);
+        std::vector<int> ids;
+        if constexpr (use_ids) ids = ctx.encode(a);
+        const auto encoded = use_ids ? checkpoint(ids) : built;
+        const auto x = [&] {
+            if constexpr (use_ids) return ctx.hash_pref_xor_ids(ids);
+            else return ctx.hash_pref_xor(a);
+        }();
+        const auto xored = checkpoint(x);
+        const auto s = [&] {
+            if constexpr (use_ids) return ctx.hash_pref_sum_ids(ids);
+            else return ctx.hash_pref_sum(a);
+        }();
+        const auto summed = checkpoint(s);
+        if (i < 0) continue;
+        samples[0][i] = millis(start, built);
+        samples[1][i] = millis(built, encoded);
+        samples[2][i] = millis(encoded, xored);
+        samples[3][i] = millis(xored, summed);
+        samples[4][i] = millis(start, summed);
+    }
+    std::cout << dataset << ',' << mode << ',' << a.size() << ',' << trials;
+    for (auto& times : samples) {
+        std::sort(times.begin(), times.end());
+        std::cout << ',' << times[trials / 2];
+    }
+    std::cout << '\n';
+}
+
+void run(const char* dataset, const std::vector<int>& a, int universe) {
+    measure(dataset, "legacy", a, [&] { return LegacyZobristHash<int>(a); });
+    measure(dataset, "compatible", a, [&] { return ZobristHash<int>(a); });
+    measure(dataset, "context", a, [&] { return Context(a); });
+    measure<true>(dataset, "ids", a, [&] { return Context(a); });
+    if (universe) measure(dataset, "dense", a, [&] { return Context::dense(universe); });
+}
+} // namespace
+
+int main() {
+    std::cout << std::fixed << std::setprecision(6)
+              << "dataset,mode,n,trials,build_ms,encode_ms,xor_ms,sum_ms,total_ms\n";
+    constexpr int n = 200000;
+    std::mt19937 gen(712631);
+    std::vector<int> a(n);
+    std::iota(a.begin(), a.end(), 0);
+    std::shuffle(a.begin(), a.end(), gen);
+    run("unique", a, n);
+    for (int& x : a) x = gen() % 16;
+    run("repeated", a, 16);
+    for (int& x : a) x = gen() % n;
+    run("random", a, n);
+    for (int& x : a) x = gen() % 1000000000;
+    run("sparse", a, 0);
+}
