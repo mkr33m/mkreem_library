@@ -68,7 +68,6 @@
 #include "Math/enum_divisors.hpp"
 #include "Math/extended_gcd.hpp"
 #include "Math/is_prime.hpp"
-#include "Math/kth_root_integer.hpp"
 #include "Math/math.hpp"
 #include "Math/osa_k.hpp"
 #include "Math/prime_factorize_map.hpp"
