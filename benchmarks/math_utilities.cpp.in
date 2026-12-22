@@ -1,0 +1,133 @@
+// g++ -std=c++17 -O2 -DNDEBUG -I. -x c++ benchmarks/math_utilities.cpp.in -o bench
+// 同じ入力で素朴な実装と交互に計測する。データ生成と出力を除いた 7 回の中央値。
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <random>
+#include <vector>
+#include "Math/math.hpp"
+
+namespace {
+using U64 = std::uint64_t;
+using Clock = std::chrono::steady_clock;
+constexpr U64 cap = 1000000000000000000ULL;
+struct Query {
+    ll x, y, m;
+    U64 a, b, n;
+};
+
+template<class F, class G>
+void compare(const std::vector<Query>& data, const char* name, const char* reference, F ref, G fast) {
+    std::array<double, 7> before, after;
+    U64 expected = 0;
+    for (const auto& q : data) {
+        const U64 value = ref(q);
+        if (value != U64(fast(q))) {
+            std::cerr << name << " result mismatch\n";
+            std::abort();
+        }
+        expected += value;
+    }
+    for (int trial = 0; trial < 7; ++trial) {
+        auto measure = [&](auto f, double& ms) {
+            U64 sum = 0;
+            auto begin = Clock::now();
+            for (const auto& q : data) sum += f(q);
+            ms = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+            if (sum != expected) {
+                std::cerr << name << " checksum mismatch\n";
+                std::abort();
+            }
+        };
+        if (trial % 2) measure(fast, after[trial]);
+        measure(ref, before[trial]);
+        if (trial % 2 == 0) measure(fast, after[trial]);
+    }
+    std::sort(before.begin(), before.end());
+    std::sort(after.begin(), after.end());
+    std::cout << name << ',' << reference << ',' << data.size() << ',' << before[3] << ','
+              << after[3] << ',' << before[3] / after[3] << ',' << expected << '\n';
+}
+} // namespace
+
+int main() {
+    std::mt19937_64 rng(20261222);
+    std::vector<Query> data(200000);
+    for (auto& q : data) {
+        // x - y は 64 bit を超え得る。x + a と 10 進数の反転は範囲内。
+        q.x = ll(rng() >> 1) - 2000000000LL;
+        if (rng() & 1) q.x = -q.x;
+        q.y = ll(rng() >> 1);
+        if (rng() & 1) q.y = -q.y;
+        q.m = 1 + rng() % 1000000000;
+        q.a = rng() % 1500000000;
+        q.b = rng() % 1500000000;
+        q.n = rng() % 10000000000000000000ULL;
+    }
+    std::cout << "operation,reference,size,reference_ms,math_ms,speedup,checksum\n";
+    compare(data, "mod", "two_remainders",
+        [](const Query& q) { return (q.y % q.m + q.m) % q.m; },
+        [](const Query& q) { return math::mod(q.y, q.m); });
+    compare(data, "mul_cap", "division_guard",
+        [](const Query& q) { return q.a && q.b > cap / q.a ? cap : q.a * q.b; },
+        [](const Query& q) { return math::mul_cap(q.a, q.b, cap); });
+    compare(data, "count_congruent", "two_ceil_128",
+        [](const Query& q) {
+            auto ceil = [&](lll x) { return x / q.m + (x % q.m > 0); };
+            lll start = lll(q.x) - q.y;
+            return U64(ceil(start + q.a) - ceil(start));
+        },
+        [](const Query& q) { return math::count_congruent(q.x, q.x + ll(q.a), q.m, q.y); });
+    compare(data, "bit_width", "clzll",
+        [](const Query& q) { return q.n ? 64 - __builtin_clzll(q.n) : 0; },
+        [](const Query& q) { return math::bit_width(q.n); });
+    compare(data, "digit_count", "divide_10",
+        [](const Query& q) {
+            int len = 1;
+            for (U64 n = q.n; n >= 10; n /= 10) ++len;
+            return len;
+        },
+        [](const Query& q) { return math::digit_count(q.n); });
+    compare(data, "digit_sum", "divide_10",
+        [](const Query& q) {
+            U64 sum = 0;
+            for (U64 n = q.n; n; n /= 10) sum += n % 10;
+            return sum;
+        },
+        [](const Query& q) { return math::digit_sum(q.n); });
+    compare(data, "reverse_digits", "divide_10",
+        [](const Query& q) {
+            U64 rev = 0;
+            for (U64 n = q.n; n; n /= 10) rev = rev * 10 + n % 10;
+            return rev;
+        },
+        [](const Query& q) { return math::reverse_digits(q.n); });
+    compare(data, "is_kth_power", "root_then_power",
+        [](const Query& q) {
+            int k = 1 + q.a % 64;
+            U64 x = math::kth_root_integer(q.n, k), p = 1;
+            while (true) {
+                if (k & 1) p *= x;
+                k >>= 1;
+                if (!k) return p == q.n;
+                x *= x;
+            }
+        },
+        [](const Query& q) { return math::is_kth_power(q.n, 1 + q.a % 64); });
+    compare(data, "xor_range", "switch",
+        [](const Query& q) {
+            auto prefix = [](U64 end) -> U64 {
+                switch (end % 4) {
+                    case 0: return 0;
+                    case 1: return end - 1;
+                    case 2: return 1;
+                    default: return end;
+                }
+            };
+            return prefix(q.n) ^ prefix(q.n + q.a);
+        },
+        [](const Query& q) { return math::xor_range(q.n, q.n + q.a); });
+}
