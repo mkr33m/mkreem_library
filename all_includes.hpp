@@ -25,13 +25,17 @@
 #include "Algorithm/unimodal_search.hpp"
 
 // DataStructure/
+#include "DataStructure/BipartiteUnionFind.hpp"
 #include "DataStructure/Imos2D.hpp"
 #include "DataStructure/LazySegtree_arith.hpp"
 #include "DataStructure/LazySegtree_arith_add.hpp"
+#include "DataStructure/PartiallyPersistentPotentializedUnionFind.hpp"
+#include "DataStructure/PotentializedUnionFindWithData.hpp"
 #include "DataStructure/Potentialized_UnionFind.hpp"
 #include "DataStructure/PrefixSum2D.hpp"
 #include "DataStructure/RangeSet.hpp"
 #include "DataStructure/RerootingDP.hpp"
+#include "DataStructure/RollbackPotentializedUnionFind.hpp"
 #include "DataStructure/Segtree.hpp"
 #include "DataStructure/TopkSumStructure.hpp"
 #include "DataStructure/UF_ComponentSum.hpp"
