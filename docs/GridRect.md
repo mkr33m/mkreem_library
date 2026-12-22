@@ -56,7 +56,7 @@ int main() {
 
 ## API 早見表
 
-`h`、`w` は、`from_size` では長方形の高さ・幅、`clipped` と `in_bounds` では盤面の高さ・幅です。メンバ関数と `from_*` はすべて `constexpr` です。前提の違反は `assert` で検出されますが、`NDEBUG` 下では検査されず、動作は保証されません。
+`h`、`w` は、`from_size` では長方形の高さ・幅、`clipped` と `in_bounds` では盤面の高さ・幅です。メンバ関数と `from_*` はすべて `constexpr` です。前提の違反を `assert` で検出するのは `from_*` と `clipped` だけで、`NDEBUG` 下ではその検査もなくなり、動作は保証されません。`height()`・`width()`・`area()` は差の範囲を検査しないので、差が `int` に収まらないとオーバーフロー（未定義動作）になります。
 
 | 操作 | 内容 | 前提 |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ int main() {
 
 ## 注意点
 
-- `top == bottom` または `left == right` の長方形は空で、`area()` は $0$ です。空でも、`in_bounds(h, w)` が `true` になるのは端点が盤面の範囲 $[0,h]$、$[0,w]$ に入っているときだけです。たとえば `GridRect{3, 3, 0, 0}.in_bounds(3, 5)` は `true`、`GridRect{5, 5, 0, 0}.in_bounds(3, 5)` は `false` です。`from_1based` は端を含む閉区間なので空にならず、空の長方形は `GridRect{}`、`from_corners`、`from_size`（`h` か `w` が $0$）で作ります。
+- `top == bottom` または `left == right` の長方形は空で、行・列の両方の差（`bottom - top` と `right - left`）が `int` に収まるなら `area()` は $0$ です（`area()` は `height()` と `width()` の両方を計算するので、片方が $0$ でも、もう片方の差が収まらないとオーバーフローして未定義動作です）。空でも、`in_bounds(h, w)` が `true` になるのは端点が盤面の範囲 $[0,h]$、$[0,w]$ に入っているときだけです。たとえば `GridRect{3, 3, 0, 0}.in_bounds(3, 5)` は `true`、`GridRect{5, 5, 0, 0}.in_bounds(3, 5)` は `false` です。`from_1based` は端を含む閉区間なので空にならず、空の長方形は `GridRect{}`、`from_corners`、`from_size`（`h` か `w` が $0$）で作ります。
 - 集成体初期化と `from_*` は盤面の大きさを検査しません。`PrefixSum2D::sum` や `Imos2D::add` は、空の長方形も含めて盤面内（`in_bounds`）が前提です。はみ出すかもしれないときは `clipped(h, w)` を通してから渡します。結果は必ず `in_bounds(h, w)` を満たし、盤面と交わらない長方形は高さまたは幅が $0$ の空になります。
 - 端点、`h`、`w`、`height()`、`width()` は `int` です。`height()` と `width()` は `bottom - top`、`right - left` を `int` で計算するので、`top` が負で `bottom` が大きいなど、差が `int` に収まらない長方形ではオーバーフロー（未定義動作）になります。端点が極端な値になりうるときは、差を取る前に `clipped(h, w)` で盤面内に切り詰めます。`clipped` は端点を `long long` で比べるので、`INT_MIN` や `INT_MAX` の端点でも安全です。盤面内の長方形なら差は `int` に収まり、`area()` は `long long` なのでオーバーフローしません。`int` に収まらない座標は `GridRect` では表せません。
 - `==` や `<` は定義されていません。端点ごとに比べます。構造化束縛は `auto [top, bottom, left, right] = rect;` の順です。

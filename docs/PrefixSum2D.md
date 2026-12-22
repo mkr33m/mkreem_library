@@ -3,7 +3,7 @@ title: PrefixSum2D
 documentation_of: //DataStructure/PrefixSum2D.hpp
 ---
 
-二次元累積和です。「固定した盤面について、長方形領域の和を多数求めたい」場合に使います。構築後の長方形和 `sum` は $O(1)$ です。文字盤のある文字の個数（`count`）、盤面を上下左右に敷き詰めた平面での和（`sum_periodic`）、同じ大きさの長方形すべての和（`for_each_window`）も求められます。C++17 以上が必要です。
+二次元累積和です。「固定した盤面について、長方形領域の和を多数求めたい」場合に使います。構築後の長方形和 `sum` は $O(1)$ です。文字盤のある文字の個数（`count`）、盤面を上下左右に敷き詰めた平面での和（`sum_periodic`）、同じ大きさの長方形すべての和（`for_each_window`）も求められます。`__int128` に対応した C++17 以上のコンパイラ（64 ビットの GCC・Clang など）が必要です。
 
 座標は 0 始まりの（行, 列）で、長方形は `top, bottom, left, right` の順に渡す半開区間 $[top,bottom)\times[left,right)$ です（`GridRect{top, bottom, left, right}` も同じ並び）。一方、左上と右下の 2 点で指定する `GridRect::from_corners(top, left, bottom, right)` と `GridRect::from_1based(top, left, bottom, right)` は、点ごとに（行, 列）の順に渡すので並びが異なります。`GridRect::from_size(top, left, h, w)` は左上と高さ・幅で指定します。詳しくは [GridRect](https://mkr33m.github.io/mkreem_library/Others/GridRect.hpp.html) を参照してください。
 
@@ -228,7 +228,8 @@ sums.for_each_window(4, 1, [](int, int, long long) {
 
 - 構築時にだけ値を読みます。構築後に元の配列や `Grid` を変更しても反映されず、それらへの参照も保持しません。更新が必要なら作り直します。
 - 長方形は盤面内に収めます。範囲外や `top > bottom` は `assert` で検出されますが、`NDEBUG` 下では検査されず、動作は保証されません。盤面外を許すのは `sum_clipped` と `sum_periodic` だけで、この 2 つも `top <= bottom`、`left <= right` が前提です。空長方形（`top == bottom` または `left == right`）の和は `T{}` ですが、`sum` では座標を盤面内に収めます。
-- `T{}` を加法の単位元として使い、加算と減算ができる型を指定します（`sum_periodic` は積も使います）。構築では、各行の左からの部分和と、左上からの累積和（`prefix` の値）を `T` で計算します。`sum` と `for_each_window` では、`(prefix(bottom, right) - prefix(top, right)) - (prefix(bottom, left) - prefix(top, left))` を `T` で計算します。最終的な和が `T` に収まっていても、これらの途中の値が収まらなければ、符号付き整数ではオーバーフロー（未定義動作）です。符号なし整数は $2^N$ を法とした値になります。
+- `T{}` を加法の単位元として使い、加算と減算ができる型を指定します（`sum_periodic` は積も使います）。構築中の各行の左からの部分和と左上からの累積和（`prefix` の値）、`row_sum` / `column_sum` の答え、`sum_periodic` の積と足し合わせる途中の値は、`T` で計算するので `T` に収めます。符号付き整数で収まらないと結果は保証されません（加減算のオーバーフローは未定義動作）。符号なし整数は $2^N$ を法とした値になります。
+- `sum`、`sum_clipped`、`for_each_window` は `(prefix(bottom, right) - prefix(top, right)) - (prefix(bottom, left) - prefix(top, left))` を求めます。`T` が `int` や `long long` などの標準の符号付き整数型なら、4 つの `prefix` の値を対応する符号なし型に変換して計算し、最後に `T` に戻します（符号なしから符号付きへの変換は C++17 では処理系定義ですが、GCC・Clang は $2^N$ を法とした値にします）。累積和と最終的な和が `T` に収まっていれば、途中の差が `T` に収まらなくても（`int` で上下の差が `INT_MAX + 1` になる場合など）正しい和が得られます。最終的な和が `T` に収まらないときの結果は保証されません。それ以外の型では、この式を `T` で計算します。
 - 元の要素型が `int` でも和が大きくなりうるなら、`T` に `long long` を指定します（`rows` 版は `PrefixSum2D<long long>(rows)` と書けます）。
 - $H=0$ または $W=0$ の盤面も作れます。このとき `total()` と `sum_clipped` は `T{}` を返し、`for_each_window` は `f` を呼びません。
 
