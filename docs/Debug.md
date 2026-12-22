@@ -74,7 +74,7 @@ int main() {
 - `debug::set_output`、`debug::set_file` などの設定関数は何もしません（`set_file` は常に `false` を返します）。`Initialize_DebugOutput()` も何もせず、`debug.txt` は作られません。これらは提出コードに残して構いません。
 - 標準ヘッダーを読み込まず、大域変数も持ちません。`std::vector` や `std::cerr` は自分で `#include` してください。`LOCAL` のときは、表示に必要な標準ヘッダーを `Debug.hpp` が読み込みます。
 
-従来の低水準 API は `LOCAL` のときにだけ存在します。提出コードに残すなら `#ifdef LOCAL` で囲んでください。
+従来の低水準 API は、`Initialize_DebugOutput()` を除き、`LOCAL` のときにだけ存在します。`Initialize_DebugOutput()` は `LOCAL` がなくても何もしない関数として呼べるので、そのまま残せます。ほかを提出コードに残すなら `#ifdef LOCAL` で囲んでください。
 
 ```cpp
 namespace debug {
@@ -117,9 +117,9 @@ if (!debug::set_file("debug.txt")) debug::set_output(std::cerr);
 | `set_symbolic(bool)` | `true` | `1000390039` を `INF`、`1000000039000000039` を `LLINF` と表示する |
 | `set_expand_adapters(bool)` | `false` | `stack`・`queue`・`priority_queue` の中身を展開する |
 | `set_max_elements(size_t)` | `64` | 表示する要素数の上限 |
-| `set_max_chars(size_t)` | `16384` | 一回の出力の最大文字数 |
+| `set_max_chars(size_t)` | `16384` | 一回の出力の最大バイト数 |
 | `set_max_depth(size_t)` | `12` | 入れ子の深さの上限 |
-| `set_width(size_t)` | `120` | 複数の引数を折り返す文字数。$0$ なら折り返さない |
+| `set_width(size_t)` | `120` | 複数の引数を折り返す幅（バイト数の目安）。$0$ なら折り返さない |
 
 先頭の位置表示には、`show_line`・`show_file`・`show_function` のうち真のものだけが入り、`[main.cpp:L8 main]` の形になります。すべて偽なら位置表示は付きません。上限の働きは「表示の上限」を参照してください。
 
@@ -127,7 +127,7 @@ if (!debug::set_file("debug.txt")) debug::set_output(std::cerr);
 
 - 引数ごとに `式 = 値` を作り、` | ` でつないで一行にします。式は書いたとおりの文字列です（`std::min(i, x) = 3`）。引数なしの `debug()` は位置表示だけを出すので、通過の確認に使えます。
 - 引数は一度だけ評価されます。値は参照で受け取り、コピーも変更もしません。
-- 一行が `width`（既定 $120$）文字を超えると、超えた引数の手前で改行し、2 文字字下げします。複数行になる値（グリッドや木）は、他の引数と混ぜず単独で出してください。
+- 一行が `width`（既定 $120$）バイトを超えると、超えた引数の手前で改行し、2 文字字下げします。数えるのは色コードを除いた出力のバイト数で、日本語の文字数や表示幅とは一致しない目安です。複数行になる値（グリッドや木）は、他の引数と混ぜず単独で出してください。
 - 式は、括弧・波括弧・角括弧・文字列や文字のリテラルの外にあるカンマで分けます。テンプレート引数のカンマは見分けられないため、分けた数が引数の数と合わないときは、式全体を一つの見出しにして、値を `, ` で並べます。式を `( )` で囲めば、個別に表示できます。
 
 ```cpp
@@ -205,8 +205,8 @@ es = [{from = 0, to = 1}, {from = 1, to = 2}]
 ### INF・128 bit・modint
 
 - 整数の絶対値が `1000390039` か `1000000039000000039` のとき、`INF`・`LLINF`（負なら `-INF`・`-LLINF`）と表示します。[macros](https://mkr33m.github.io/mkreem_library/Others/macros.hpp.html) の `INF`・`LLINF` と同じ値です。型は問わず、容器の要素にも働きます。値そのものを見たいときは `debug::set_symbolic(false)` にします。
-- `__int128_t` と `__uint128_t`（`unsigned __int128`）は、`Debug.hpp` が自分で十進数にして表示します。[INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) は不要で、`#include` の前後も問いません。`std::cin`・`std::cout` で読み書きしたいときだけ INT128 を使います。
-- ACL の `modint`（`modint998244353`、`static_modint<m>`、`dynamic_modint<id>` など）は、`val()` の値を表示します。`mod()` と整数を返す `val()` を持つ型なら同じです。
+- `__int128_t` と `__uint128_t`（`unsigned __int128`）は、`Debug.hpp` が自分で十進数にして表示します。[INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) は不要で、`#include` の前後も問いません。`std::cin`・`std::cout` で読み書きしたいときだけ INT128 を使います。INT128 が `cin`・`cout` 用に提供するのは、符号付き `__int128_t` の `operator>>`・`operator<<` だけです。`__uint128_t` 用はありません。
+- ACL の `modint`（`modint998244353`、`static_modint<m>`、`dynamic_modint<id>` など）は、`val()` の値を表示します。自作の型 `T` も、`T::mod()` で呼べる `mod()` があり、`const T` のオブジェクトで呼べる `val()` が整数型の値を返すなら、同じように表示されます。
 - `tests/verify/debug/many_aplusb_128bit.test.cpp` は、`debug::set_symbolic(false)` にしたうえで `debug::debug_print(a + b)` を使い、128 bit の和を出力する Verify 用のテストです。答えそのものを出すときは `INF` への置き換えを止めてください。
 
 ```cpp
@@ -247,15 +247,19 @@ big = 1267650600228229401496703205376 | top = 3402823669209384634633746074317682
 
 どちらも元のキューを変更せず、全体のコピーもしません。通常は端の要素だけを出すので、キューの大きさによりません。展開では、要素数を $n$、`max_elements` を $m$、表示する個数を $k=\min(n,m)$ とし、要素一つの表示を $O(1)$ とすると、`stack`・`queue` が $O(k)$、`priority_queue` が $O(k\log(k+1))$ です。
 
+展開で $n>m$ のとき、`stack`・`queue` はほかの容器と同じく先頭と末尾を残し、途中を `...` にします。`priority_queue` は取り出す順の先頭 $k$ 件だけを出し、末尾は出しません。いずれも `(size=N)` が付きます。たとえば `set_max_elements(2)` で $1$ から $5$ を入れた `priority_queue<int>` は `priority_queue[5, 4, ...] (size=5)` です。優先度が同じ要素どうしの順は、実際に `pop` を繰り返した順と一致するとは限りません。
+
 ### 表示の上限
 
 | 設定（既定値） | 超えたときの表示 |
 | --- | --- |
-| `max_elements`（$64$） | 容器は先頭と末尾を半分ずつ残して途中を `...` にし、`(size=N)` を付ける。ほかの表示は先頭から `max_elements` 件で、残りは `...` |
+| `max_elements`（$64$） | 要素数が分かる双方向の列は先頭と末尾を半分ずつ残して途中を `...` にし、`(size=N)` を付ける。ほかの表示は先頭から `max_elements` 件で、残りは `...` |
 | `max_chars`（$16384$） | 位置表示を含む一回の出力を切り詰め、末尾の 3 文字を `...` にする |
 | `max_depth`（$12$） | 最上位を深さ $0$ として、この深さ以上の入れ子を `...` にする |
 
-`set_max_elements(4)` で $0$ から $9$ の `vector` を出すと、`[0, 1, ..., 8, 9] (size=10)` になります。`unordered_set` や `forward_list` のように前方向にしか進めない型は、先頭の分だけを出します。`(size=N)` は要素数が分かる型だけに付きます。グリッドの行と列、グラフ・木の頂点と辺、`debug_index`・`debug_slice` の件数、`debug_diff` の差分の件数、`debug_bits` の `set` の個数にも、同じ `max_elements` が使われます。途中の要素は走査しないので、巨大な容器を渡しても、時間は表示する要素数ぐらいで済みます。
+`set_max_elements(4)` で $0$ から $9$ の `vector` を出すと、`[0, 1, ..., 8, 9] (size=10)` になります。先頭と末尾を残せるのは、要素数が分かり、双方向に進める列（`vector`・`array`・`deque`・`list`・`set`・`map`・C 配列など）と、`stack`・`queue` の展開です。`unordered_set` や `forward_list` のように前方向にしか進めない型、要素数が分からない型、`priority_queue` の展開は、先頭の分だけを出します。`(size=N)` は要素数が分かる型だけに付きます。グリッドの行と列、グラフ・木の頂点と辺、`debug_index`・`debug_slice` の件数、`debug_diff` の差分の件数、`debug_bits` の `set` の個数にも、同じ `max_elements` が使われます。途中の要素は走査しないので、巨大な容器を渡しても、時間は表示する要素数ぐらいで済みます。
+
+`max_chars` はバイト数で数え、位置表示と色コードを含み、末尾の改行は含みません。日本語の文字数や表示幅とは一致せず、複数バイトの文字は切り詰めで途中が切れることもあります。
 
 ## 専用の表示
 
@@ -493,7 +497,7 @@ seed = 7
 ## 計算量と注意
 
 - 出力に使う時間は、表示する要素数と文字数にほぼ比例します。要素数 $n$ の容器でも、`max_elements` と `max_chars` を超える部分は走査しません。
-- 例外は次のとおりです。`debug_diff`・`debug_diff_first`・`debug_assert_eq` は比較のため $O(n)$ です（打ち切る系は最初の差分まで）。`debug_groups`、`debug_tree(seg)`、アダプタの展開の計算量は、それぞれの節に書きました。
+- 例外は次のとおりです。`debug_diff`・`debug_diff_first`・`debug_assert_eq` は比較のため $O(n)$ です（打ち切る系は最初の差分まで）。`debug_tree(g)` は、訪問済みの頂点へ戻る辺も調べます。時間は、訪問済みの判定にハッシュ集合を使うため平均 $O(\text{訪問した頂点数}+\text{調べた辺数}+\text{出力長})$、追加領域は出力を除いて $O(\text{訪問した頂点数})$ です。`Tree` を `debug` で出すときも同じです。`debug_groups`、`debug_tree(seg)`、アダプタの展開の計算量は、それぞれの節に書きました。
 - 引数は一度だけ評価されます。副作用のある式は、`LOCAL` の有無で動作が変わるので渡さないでください。
 - `debug` は名前空間名でもあるため、同じ名前の大域変数や関数とは衝突します。
 - `set_output` に渡した出力先は、使い終わるまで生かしておいてください。
