@@ -58,8 +58,8 @@ inline std::uint64_t fixed_root(std::uint64_t a) {
         // a = 2^e (m + t) / 16、m = 16.5, 17.5, ..., 31.5、-0.5 <= t < 0.5。
         // 2^(e/K) と ((m+t)/16)^(1/K) の t = 0 での Taylor 係数を前計算する。
         // Newton 法はコンパイル時だけ使い、実行時は乗算と加減算で近似する。
-        constexpr int degree = K == 3 ? 4 : 3;
         static constexpr auto table = [] {
+            constexpr int degree = K == 3 ? 4 : 3;
             auto estimate = [](double n, double y) {
                 for (int j = 0; j < 9; ++j) y += (n / root_power<K - 1>(y) - y) / K;
                 return y;
@@ -83,7 +83,7 @@ inline std::uint64_t fixed_root(std::uint64_t a) {
         double t = double(norm & ((1ULL << 59) - 1)) * 0x1p-59 - 0.5;
         double t2 = t * t;
         double z = (p[0] + p[1] * t) + t2 * (p[2] + p[3] * t);
-        if constexpr (degree == 4) z += (t2 * t2) * p[4];
+        if constexpr (K == 3) z += (t2 * t2) * p[4];
         x = table.scale[e] * z;
     }
     // Max 以下の候補だけを整数で累乗し、近似値の誤差を両方向に補正する。
