@@ -317,6 +317,23 @@ void check_reuse() {
 int main() {
     assert((MP("ababa") == vector<int>{-1, 0, 0, 1, 2, 3}));
     assert(merge_overlaps(vector<string>{}).empty());
+    const int numbers[] = {2, 0, 2, 0, 2};
+    const int key[] = {2, 0, 2};
+    assert(MP(numbers) == MP("ababa"));
+    assert((KMP(key).find_all(numbers) == vector<int>{0, 2}));
+    assert(shortest_palindrome_append(numbers) == vector<int>({2, 0, 2, 0, 2}));
+    // 8 バイトの候補検査の境界と、部分一致から短い状態へ戻る場合。
+    for (int len = 7; len <= 17; ++len) {
+        string p(len, 'x');
+        p.back() = 'y';
+        check_pair(p, string(27, 'x') + 'y' + p);
+        check_pair(p, string(80, 'z') + p);
+        check_pair(p, string(47, 'z') + p.substr(1));
+        check_pair(p, string(80, 'z'));
+        check_pair(p, p);
+        check_pair(p, p.substr(1));
+        check_pair(string(len, 'a'), string(60, 'a'));
+    }
     // 最小周期 7 を延ばすと 6 文字だが、周期 10 を選ぶと 5 文字で済む。
     check_prefixes(string("aabaabaaabaabaa"));
     check_reuse();

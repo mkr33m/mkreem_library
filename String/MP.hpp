@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <climits>
+#include <cstring>
 #include <iterator>
 #include <memory>
 #include <stdexcept>
@@ -14,12 +15,23 @@
 #include <vector>
 
 namespace mp_detail {
+template<class T, std::size_t N>
+struct ArrayView {
+    using value_type = T;
+    const T* data;
+    const T* begin() const { return data; }
+    const T* end() const { return data + N; }
+    std::size_t size() const { return N; }
+    const T& operator[](std::size_t i) const { return data[i]; }
+};
+
 template<class S>
 decltype(auto) view(const S& s) {
     if constexpr (std::is_array_v<S> && std::is_same_v<std::remove_extent_t<S>, char>) {
         const auto end = std::find(s, s + std::extent_v<S>, '\0');
         return std::string_view(s, end - s);
     } else if constexpr (std::is_convertible_v<const S&, std::string_view>) return std::string_view(s);
+    else if constexpr (std::is_array_v<S>) return ArrayView<std::remove_extent_t<S>, std::extent_v<S>>{s};
     else return (s);
 }
 
@@ -172,6 +184,16 @@ private:
         const int* link = links();
         int j = 0;
         for (int i = 0; i < n; ++i) {
+            if constexpr (std::is_same_v<T, char> &&
+                          std::is_same_v<std::decay_t<decltype(a)>, std::string_view>) {
+                // 部分一致がないときは先頭 8 バイトが等しい候補まで読み飛ばす。
+                if (!j && m >= 8) {
+                    while (i <= n - m && std::memcmp(a.data() + i, p.data(), 8)) ++i;
+                    if (i > n - m) return;
+                    i += 7;
+                    j = 7;
+                }
+            }
             j = mp_detail::advance(p, link, j, a[i]);
             if (j == m) {
                 if (!emit(i + 1 - m)) return;
