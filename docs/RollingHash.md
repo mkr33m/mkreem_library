@@ -108,4 +108,5 @@ int main() {
 - 合成は必要な累乗があれば $O(1)$、反復は $O(\log(k+2))$ です。表にない指数 $e$ は $O(\log(e+2))$ で計算します。反復長に比例した配列は作りません。
 - 文字列のハッシュ表は 1 本あたり $16(n+1)$ バイト、`ForwardRollingHash` は $8(n+1)$ バイトです。半分になるのはこのハッシュ表だけで、共有の累乗表や整数列が保持する元の要素などは含みません。容量の余りも除きます。前方専用では `get_rev`、`get_reversed`、`is_palindrome` を使用できません。整数列は比較用に元の要素も保持します。
 - 既定の基数は実行ごとに乱数で選ばれるため、入力を固定した衝突攻撃は成立しにくくなっています。基数を許容集合 $[256,P-2]$ から一様に選ぶと仮定すると、基数を知らずに固定した長さ $L$ 以下の異なるバイト列が一回の比較で偶然一致する確率は、高々 $L/P$ 程度です。これはその仮定下で入力があらかじめ固定されている場合の上界です。実装は乱数から基数を作りますが、その分布が一様であることや、実行結果を見て入力を変える適応的な攻撃への耐性は保証しません。比較回数が多いときや $L$ が大きいときは `DoubleRollingHash` を使います。
-- ハッシュの一致には衝突の可能性があります。厳密なパターン照合には `String/MP.hpp` の失敗関数を使う KMP 法、多数の部分文字列の厳密な比較には `String/suffix_array.hpp` と `String/lcp_array.hpp` の併用も検討してください。
+- ハッシュの一致には衝突の可能性があります。厳密に確かめるには、パターン照合なら `String/MP.hpp` の失敗関数を使う KMP 法、固定した列の多数の区間を比べるなら次の `SuffixArray` が使えます。
+- [SuffixArray](https://mkr33m.github.io/mkreem_library/String/SuffixArray.hpp.html)（`String/SuffixArray.hpp`）は、文字列と整数列の区間を衝突なしで比べます。`SuffixArray sa(s)` を作れば `sa.equal(l,r,x,y)`、`sa.lcp(l,r,x,y)`、`sa.compare(l,r,x,y)`、`sa.less(l,r,x,y)` を使え、引数と戻り値は `RollingHash` の比較関数から `b` を省いた形と同じです。構築後の列は変更できず、追記、`lcs`、回文判定、ハッシュの合成は使えません。LCP 配列の RMQ は最初に必要になった問い合わせで一度だけ構築され、以後の比較は 1 回 $O(1)$ です。複数の文字列どうしの比較には [GeneralizedSuffixArray](https://mkr33m.github.io/mkreem_library/String/GeneralizedSuffixArray.hpp.html) を使います。
