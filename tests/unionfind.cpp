@@ -83,6 +83,14 @@ void boundaries() {
 void values_and_operations() {
     UF_ComponentSum single({5});
     UF_ComponentSum pair({1, 2});
+    auto list = {INT_MAX, INT_MAX};
+    UF_ComponentSum from_list(list);
+    check(from_list.merge(0, 1) && from_list[0] == 2LL * INT_MAX);
+    V v{3, 4, 5};
+    UF_ComponentSum braced{v};
+    UF_ComponentSum braced_list{list};
+    check(braced.vertex_count() == 3 && braced[2] == 5);
+    check(braced_list.vertex_count() == 2 && braced_list[1] == INT_MAX);
     check(single.vertex_count() == 1 && single[0] == 5);
     check(pair.vertex_count() == 2 && pair[1] == 2);
     UF_ComponentSum weights{5, 8, 1};

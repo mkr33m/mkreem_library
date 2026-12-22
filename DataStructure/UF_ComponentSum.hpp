@@ -80,6 +80,13 @@ public:
           values_(a), totals_(values_),
           combine_(std::move(combine)), remove_(std::move(remove)) {}
 
+    // 名前付きの initializer_list<int> 自体は initializer_list<long long> に変換できない。
+    template <class U, std::enable_if_t<!std::is_same_v<U, T> &&
+                                       std::is_same_v<T, uf_component_detail::SumType<U>>, int> = 0>
+    explicit UF_ComponentSum(std::initializer_list<U> a)
+        : UnionFind(uf_component_detail::checked_size(a.size())),
+          values_(a.begin(), a.end()), totals_(values_), combine_(), remove_() {}
+
     template <class U>
     explicit UF_ComponentSum(const std::vector<U>& a, Combine combine = {}, Remove remove = {})
         : UnionFind(uf_component_detail::checked_size(a.size())),
@@ -186,5 +193,10 @@ template <class T>
 UF_ComponentSum(std::vector<T>) -> UF_ComponentSum<uf_component_detail::SumType<T>>;
 template <class T>
 UF_ComponentSum(std::initializer_list<T>) -> UF_ComponentSum<uf_component_detail::SumType<T>>;
+// uf{a} でも配列 a 全体を 1 頂点の値として推論しない。
+template <class T>
+UF_ComponentSum(std::initializer_list<std::vector<T>>) -> UF_ComponentSum<uf_component_detail::SumType<T>>;
+template <class T>
+UF_ComponentSum(std::initializer_list<std::initializer_list<T>>) -> UF_ComponentSum<uf_component_detail::SumType<T>>;
 
 #endif // UF_ComponentSum_HPP
