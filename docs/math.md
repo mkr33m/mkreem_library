@@ -5,7 +5,7 @@ documentation_of: //Math/math.hpp
 
 ## 概要
 
-負数を含む切り捨て・切り上げ除算、整数の平方根、累乗、2 を底とする対数を求めます。除算の丸め方向を明示したいときは `math::floor`、`math::ceil` を使います。整数の $k$ 乗根は [kth_root_integer](kth_root_integer.md) の関数を `math::` 付きで再公開しています。素数判定の `IsPrime` は含まれないので、[is_prime](is_prime.md) の専用ヘッダーを読み込んでください。
+負数を含む切り捨て・切り上げ除算、整数の平方根、累乗、2 を底とする対数を求めます。除算の丸め方向を明示したいときは `math::floor`、`math::ceil` を使います。整数の $k$ 乗根は [kth_root_integer](https://mkr33m.github.io/mkreem_library/Math/kth_root_integer.hpp.html) の関数を `math::` 付きで再公開しています。素数判定の `IsPrime` は含まれないので、[is_prime](https://mkr33m.github.io/mkreem_library/Math/is_prime.hpp.html) の専用ヘッダーを読み込んでください。
 
 ## 使用例
 
@@ -50,10 +50,10 @@ int main() {
 | `sqrt_floor(n)` | $n\ge0$ について $\lfloor\sqrt n\rfloor$ を返します。 | $O(1)$ |
 | `sqrt_ceil(n)` | $n\ge0$ について $\lceil\sqrt n\rceil$ を返します。 | $O(1)$ |
 | `is_square(n)` | $n$ が平方数か返します。$n<0$ なら `false` です。 | $O(1)$ |
-| `log2_floor(n)` | $n\ge0$ 。$n>0$ なら $\lfloor\log_2 n\rfloor$、$n=0$ なら $-1$ です。 | $O(1)$ |
-| `log2_ceil(n)` | $n\ge0$ 。$n>0$ なら $\lceil\log_2 n\rceil$、$n=0$ なら $-1$ です。 | $O(1)$ |
-| `kth_root_integer(a, k)` | $x^k\le a$ を満たす最大の $x$ です。 | $O(1)$ |
-| `kth_root_integer_ceil(a, k)` | $x^k\ge a$ を満たす最小の $x$ です。 | $O(1)$ |
+| `log2_floor(n)` | $n\ge0$。$n>0$ なら $\lfloor\log_2 n\rfloor$、$n=0$ なら $-1$ です。 | $O(1)$ |
+| `log2_ceil(n)` | $n\ge0$。$n>0$ なら $\lceil\log_2 n\rceil$、$n=0$ なら $-1$ です。 | $O(1)$ |
+| `kth_root_integer(a, k)` | `uint64_t` の $a$ と $k\ge1$ について、$x^k\le a$ を満たす最大の非負整数 $x$ です。 | $O(1)$ |
+| `kth_root_integer_ceil(a, k)` | `uint64_t` の $a$ と $k\ge1$ について、$x^k\ge a$ を満たす最小の非負整数 $x$ です。 | $O(1)$ |
 
 ## 仕様
 
