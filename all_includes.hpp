@@ -47,7 +47,11 @@
 #include "Geometry/geometry_integer.hpp"
 
 // Graph/
+#include "Graph/EulerTour.hpp"
+#include "Graph/EulerTourIndex.hpp"
+#include "Graph/EulerTour_AbelianGroup.hpp"
 #include "Graph/EulerTour_Group.hpp"
+#include "Graph/EulerTour_Lazy.hpp"
 #include "Graph/EulerTour_Monoid.hpp"
 #include "Graph/FunctionalGraph.hpp"
 #include "Graph/FunctionalGraphGroup.hpp"
