@@ -28,13 +28,22 @@ struct SumStorage<__int128, false> { using type = unsigned __int128; };
 template <class S>
 using Accumulator = typename SumStorage<S>::type;
 
+// 要素型の方が広い場合も、符号付きの要素型に昇格させずに加減算する。
+template <class Acc, class T>
+decltype(auto) term(const T& x) {
+    if constexpr (std::numeric_limits<Acc>::is_integer && std::numeric_limits<T>::is_integer)
+        return Acc(x);
+    else
+        return (x);
+}
+
 // C(a,b) が true なら b の方が根に近い。
 template <class T, class C, std::size_t D = 4>
 struct Heap {
     std::vector<T> a;
 
     bool empty() const { return a.empty(); }
-    const T& top() const { return a.front(); }
+    typename std::vector<T>::const_reference top() const { return a.front(); }
 
     void push(T x) {
         std::size_t i = a.size();
@@ -52,9 +61,15 @@ struct Heap {
         const std::size_t n = a.size();
         while (D * i + 1 < n) {
             std::size_t j = D * i + 1;
-            const std::size_t end = std::min(j + D, n);
-            for (std::size_t t = j + 1; t < end; ++t)
-                if (C()(a[j], a[t])) j = t;
+            if (D == 4 && n - j >= 4) {
+                const std::size_t l = j + (C()(a[j], a[j + 1]) ? 1 : 0);
+                const std::size_t r = j + 2 + (C()(a[j + 2], a[j + 3]) ? 1 : 0);
+                j = C()(a[l], a[r]) ? r : l;
+            } else {
+                const std::size_t end = std::min(j + D, n);
+                for (std::size_t t = j + 1; t < end; ++t)
+                    if (C()(a[j], a[t])) j = t;
+            }
             if (!C()(x, a[j])) break;
             a[i] = a[j];
             i = j;
@@ -95,7 +110,7 @@ template <class T, class C>
 struct Bag {
     Heap<T, C> h, lazy;
     bool empty() const { return h.empty(); }
-    const T& top() const { return h.top(); }
+    typename std::vector<T>::const_reference top() const { return h.top(); }
     void push(T x) { h.push(std::move(x)); }
     void prune() {
         while (!lazy.empty() && top() == lazy.top()) {
@@ -166,7 +181,7 @@ struct Bag {
         auto& a = h.a;
         auto& b = lazy.a;
         if constexpr (std::is_integral<T>::value) {
-            if (b.size() >= 16 && compact_integers()) {
+            if (!b.empty() && (b.size() >= 16 || a.size() >= 64) && compact_integers()) {
                 std::vector<T>().swap(b);
                 return;
             }
@@ -179,7 +194,7 @@ struct Bag {
             std::vector<T> live;
             live.reserve(a.size() - b.size());
             std::size_t j = 0;
-            for (auto& x : a) {
+            for (auto&& x : a) {
                 if (j < b.size() && x == b[j]) ++j;
                 else live.push_back(std::move(x));
             }
@@ -223,9 +238,9 @@ public:
         n = peak = int(a.size());
         const int m = selected_size();
         if (m && m < n) std::nth_element(a.begin(), a.begin() + m, a.end(), Compare());
-        for (int i = 0; i < m; ++i) chosen += a[i];
+        for (int i = 0; i < m; ++i) chosen += topk_detail::term<Acc>(a[i]);
         total = chosen;
-        for (int i = m; i < n; ++i) total += a[i];
+        for (int i = m; i < n; ++i) total += topk_detail::term<Acc>(a[i]);
         left.h.a.assign(a.begin(), a.begin() + m);
         right.h.a.assign(a.begin() + m, a.end());
         left.h.heapify();
@@ -253,14 +268,14 @@ public:
 
     void insert(T x) {
         assert(n < INT_MAX);
-        total += x;
+        total += topk_detail::term<Acc>(x);
         if (!full()) {
-            chosen += x;
+            chosen += topk_detail::term<Acc>(x);
             left.push(std::move(x));
         } else if (k && Compare()(x, left.top())) {
-            chosen += x;
+            chosen += topk_detail::term<Acc>(x);
             T out = left.replace_top(std::move(x));
-            chosen -= out;
+            chosen -= topk_detail::term<Acc>(out);
             right.push(std::move(out));
         } else {
             right.push(std::move(x));
@@ -272,13 +287,13 @@ public:
     // x が存在すること。存在を確認してから削除するには try_erase を使う。
     void erase(T x) {
         assert(n > 0);
-        total -= x;
+        total -= topk_detail::term<Acc>(x);
         if (in_left(x)) {
-            chosen -= x;
+            chosen -= topk_detail::term<Acc>(x);
             if (right.empty()) left.erase(std::move(x));
             else {
                 T y = right.pop();
-                chosen += y;
+                chosen += topk_detail::term<Acc>(y);
                 left.replace(std::move(x), std::move(y));
             }
         } else {
@@ -305,19 +320,19 @@ public:
     void replace(T x, T y) {
         assert(n > 0);
         if (x == y) return;
-        total -= x;
-        total += y;
+        total -= topk_detail::term<Acc>(x);
+        total += topk_detail::term<Acc>(y);
         if (in_left(x)) {
             if (!right.empty() && Compare()(right.top(), y))
                 y = right.replace_top(std::move(y));
-            chosen -= x;
-            chosen += y;
+            chosen -= topk_detail::term<Acc>(x);
+            chosen += topk_detail::term<Acc>(y);
             left.replace(std::move(x), std::move(y));
         } else {
             if (!left.empty() && Compare()(y, left.top())) {
-                chosen += y;
+                chosen += topk_detail::term<Acc>(y);
                 y = left.replace_top(std::move(y));
-                chosen -= y;
+                chosen -= topk_detail::term<Acc>(y);
             }
             right.replace(std::move(x), std::move(y));
         }
@@ -331,13 +346,13 @@ public:
         const int target = selected_size();
         while (m < target) {
             T x = right.pop();
-            chosen += x;
+            chosen += topk_detail::term<Acc>(x);
             left.push(std::move(x));
             ++m;
         }
         while (m > target) {
             T x = left.pop();
-            chosen -= x;
+            chosen -= topk_detail::term<Acc>(x);
             right.push(std::move(x));
             --m;
         }
@@ -394,19 +409,19 @@ public:
         const int m = std::min(n, k);
         if (m && m < n) std::nth_element(a.begin(), a.begin() + m, a.end(), Compare());
         heap.a.assign(a.begin(), a.begin() + m);
-        for (const auto& x : heap.a) chosen += x;
+        for (const auto& x : heap.a) chosen += topk_detail::term<Acc>(x);
         heap.heapify();
     }
     void insert(T x) {
         assert(n < INT_MAX);
         if (!full()) {
-            chosen += x;
+            chosen += topk_detail::term<Acc>(x);
             heap.push(std::move(x));
         } else if (k) {
             T out = heap.push_pop(x);
             if (!(out == x)) {
-                chosen -= out;
-                chosen += x;
+                chosen -= topk_detail::term<Acc>(out);
+                chosen += topk_detail::term<Acc>(x);
             }
         }
         ++n;
@@ -474,7 +489,7 @@ public:
     Sum abs_sum() const {
         Acc ans = Acc(data.sum_rest());
         ans -= Acc(data.sum());
-        if (size() % 2) ans += median();
+        if (size() % 2) ans += topk_detail::term<Acc>(median());
         return Sum(ans);
     }
     void reserve(int n) { data.reserve(n); }

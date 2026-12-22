@@ -236,6 +236,30 @@ void compaction_cases() {
     check(hi.sum() == -1 && hi.sum_rest() == INT_MIN);
 }
 
+void different_widths() {
+    // 求める和だけは int に収まる。要素型への整数昇格で符号付きの和を作らない。
+    MinTopkSum<long long, int> a(1);
+    a.insert(1);
+    a.insert(LLONG_MAX);
+    check(a.sum() == 1);
+    a.set_k(0);
+    a.replace(LLONG_MAX, LLONG_MIN);
+    a.erase(LLONG_MIN);
+    check(a.sum_all() == 1);
+    StaticMinTopkSum<long long, int> b(2);
+    b.insert(-LLONG_MAX);
+    b.insert(LLONG_MAX);
+    check(b.sum() == 0);
+    MedianSum<long long, int> c({LLONG_MAX});
+    check(c.median() == LLONG_MAX && c.abs_sum() == 0);
+    MaxTopkSum<bool, int> bits({true, true, false}, 2);
+    check(bits.kth() && !bits.next() && bits.sum() == 2);
+    bits.erase(true);
+    bits.insert(false);
+    bits.compact();
+    check(!bits.kth() && bits.sum() == 1);
+}
+
 void compatibility() {
     static_assert(std::is_same_v<MinTopkSum<int>, TopkSumStructure<int>>);
     static_assert(std::is_same_v<decltype(MaxTopkSum<int>(1).sum()), int>);
@@ -259,6 +283,7 @@ void compatibility() {
 int main() {
     compatibility();
     compaction_cases();
+    different_widths();
     pending_deletions();
     random_updates<MinTopkSum<int, long long>>(std::less<int>());
     random_updates<MaxTopkSum<int, long long>>(std::greater<int>());
