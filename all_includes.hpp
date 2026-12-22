@@ -25,6 +25,7 @@
 #include "Algorithm/unimodal_search.hpp"
 
 // DataStructure/
+#include "DataStructure/BinaryTrie.hpp"
 #include "DataStructure/BipartiteUnionFind.hpp"
 #include "DataStructure/GraphUnionFind.hpp"
 #include "DataStructure/Imos2D.hpp"
@@ -32,6 +33,7 @@
 #include "DataStructure/LazySegtree_arith_add.hpp"
 #include "DataStructure/PartiallyPersistentPotentializedUnionFind.hpp"
 #include "DataStructure/PartiallyPersistentUnionFind.hpp"
+#include "DataStructure/PersistentBinaryTrie.hpp"
 #include "DataStructure/PersistentUnionFind.hpp"
 #include "DataStructure/PotentializedUnionFindWithData.hpp"
 #include "DataStructure/Potentialized_UnionFind.hpp"
