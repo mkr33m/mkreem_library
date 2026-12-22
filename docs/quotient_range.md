@@ -50,7 +50,7 @@ for (auto [q, l, r] : floor_ranges(10).reversed()) {
     // 商の昇順: {1, 6, 11} {2, 4, 6} {3, 3, 4} {5, 2, 3} {10, 1, 2}
 }
 for (auto [q, l, r] : floor_ranges(10, 3, 8)) {
-    // 添字を [3, 8) に限る。両端は切られる: {3, 3, 4} {2, 4, 6} {1, 6, 8}
+    // 添字を [3, 8) に限る。ここでは右端だけが切られる（[6, 11) が [6, 8) になる）: {3, 3, 4} {2, 4, 6} {1, 6, 8}
 }
 
 // ブロック内の添字の和は sum_i()。ABC172 D は、積が n 以下の正整数の組 (a, b) すべてについて a*b を足す問題
@@ -78,11 +78,13 @@ for (auto [cnt, l, r] : multiple_count_ranges(4, 10)) {
     // {7, 1, 2} {4, 2, 3} {2, 3, 4} {2, 4, 6} {1, 6, 11}   ← 個数 2 のブロックが隣り合う
 }
 
-// JSC2021 C: [a, b] が i の倍数を 2 個以上含むような最大の i（a, b は入力）
+// JSC2021 C: [a, b] が i の倍数を 2 個以上含むような最大の i（問題では a, b は入力）
+long long a = 101, b = 139;
 long long best = 0;
 for (auto [qa, qb, l, r] : joint_quotient_ranges(a - 1, b, 1, b - a + 1)) {
     if (qb - qa >= 2) best = r - 1;   // 条件を満たす最後のブロックの r - 1 が最大の i
 }
+// best == 34（[101, 139] に 34 の倍数 102 と 136 がある）
 ```
 
 ### イベント
@@ -104,7 +106,7 @@ for (long long i = 1; i < 11; ++i) {
 
 ```cpp
 QuotientTable qt(10);     // 商は昇順に 1, 2, 3, 5, 10
-qt.cache();               // 任意。[]・interval・freq・width の除算を O(√n) の表引きにする
+qt.cache();               // 任意。構築 O(√n)、参照 O(1)。[]・width は全域、interval(q)・freq(q) は q <= floor(sqrt(n)) で除算が表引きになる（大きい q は除算が残る）
 qt.size();                // 5
 qt[3];                    // 5      商の昇順 3 番目（0-indexed）
 qt.index(5);              // 3      商 -> 添字。商でなければ -1（qt.index(4) == -1）
@@ -135,14 +137,14 @@ count_product_range(3, 4, 4, 7);    // 4   そのうち 4 <= ij < 7
 count_equal_quotients(10, 12);      // 5   floor(10/i) == floor(12/i) となる i（1 <= i <= 12）
 
 // quotient_sum: ブロックごとに range_weight(l, r) * func(q) を足す
-auto weight = [](long long l, long long r) { return (l + r - 1) * (r - l) / 2; };   // [l, r) の i の和
+auto weight = [](long long l, long long r) { return (__int128_t(l) + r - 1) * (r - l) / 2; };   // [l, r) の i の和。積が long long を超え得るので __int128_t で計算する
 auto value = [](long long q) { return q; };
 quotient_sum(10, weight, value);          // 87   Σ i * floor(10/i)
 quotient_sum(10, 4, 8, weight, value);    // 31   i = 4..7 だけ
 
 // hyperbola_sum: Σ_{ij<=n} f(i) g(j)。prefix は 1 から x までの和
 auto id = [](long long i) { return i; };
-auto tri = [](long long x) { return x * (x + 1) / 2; };
+auto tri = [](long long x) { return __int128_t(x) * (__int128_t(x) + 1) / 2; };
 hyperbola_sum(10, id, id, tri, tri);      // 170  Σ_{ij<=10} i*j
 ```
 
@@ -180,7 +182,7 @@ quotient_range(10LL, buf);                       // buf の容量を再利用し
 
 | 名前 | 内容 |
 | --- | --- |
-| `joint_quotient_ranges(arr, l, r)`, `joint_quotient_ranges(arr)` | `std::array<T, K>` の $K$ 個の商が同時に一定のブロック。行は `std::array<long long, K + 2>` で `{商 0, ..., 商 K-1, l, r}`。`T` は整数（床）か `QuotientTerm` で、配列の要素はすべて同じ型。引数を省くと `[1, 最大の n + 1)` |
+| `joint_quotient_ranges(arr, l, r)`, `joint_quotient_ranges(arr)` | `std::array<T, K>`（$K \ge 1$）の $K$ 個の商が同時に一定のブロック。行は `std::array<long long, K + 2>` で `{商 0, ..., 商 K-1, l, r}`。`T` は整数（床）か `QuotientTerm` で、配列の要素はすべて同じ型。引数を省くと `[1, 最大の n + 1)` |
 | `joint_quotient_ranges(a, b, l, r)`, `joint_quotient_ranges(a, b)` | $K = 2$ の版。`a` と `b` は別の型でもよい（`joint_quotient_ranges(a, ceil_term(b))`） |
 | `multiple_count_ranges(a, b, l, r)`, `multiple_count_ranges(a, b)` | 区間 $[a, b]$ にある `i` の倍数の個数 $\lfloor b/i \rfloor - \lfloor (a-1)/i \rfloor$ が一定のブロック。行は `{個数, l, r}`。$1 \le a \le b$。両方の商が同時に変わるため、同じ個数のブロックが隣り合うことがある |
 | `for_each_quotient_event(values, l, r, emit)` | `values` の各 `x` について、$\lfloor x/i \rfloor$ が変わるブロックの先頭 `i` で `emit(i, 差分)` を呼ぶ。最後の商が 0 でなければ、終端 `r` で `emit(r, -最後の商)` も呼ぶ |
@@ -193,7 +195,7 @@ quotient_range(10LL, buf);                       // buf の容量を再利用し
 | 名前 | 内容 |
 | --- | --- |
 | `qt.size()` | 異なる商の個数（`quotient_count(n)` と同じ） |
-| `qt.cache()` | $O(\sqrt n)$ の表を作り、`[]`・`interval`・`freq`・`width` の除算を表引きにする。何度呼んでもよい |
+| `qt.cache()` | 構築 $O(\sqrt n)$、参照 $O(1)$ の表を作る。`[]` と `width` は全域で、`interval(q)` と `freq(q)` は $q \le \lfloor\sqrt n\rfloor$ のとき、除算の代わりに表引きになる（大きい `q` は除算が残る）。何度呼んでもよい |
 | `qt[k]` | 商の昇順で `k` 番目（0-indexed）。範囲外は `std::out_of_range` |
 | `qt.index(q)` | 商 `q` の添字。商でなければ `-1` |
 | `qt.contains(q)` | `q` が商か |
@@ -256,8 +258,8 @@ quotient_range(10LL, buf);                       // buf の容量を再利用し
 
 ## 境界と注意
 
-- **前提条件**: $n \ge 0$、`1 <= l <= r` とします。`assert` で検査されるため、`NDEBUG` を定義すると検査されません。`l == r` や $n = 0$ の全域列挙は空です。`multiple_count_ranges` は $1 \le a \le b$、`count_*` は $a, b \ge 0$ が必要です。`QuotientTable` と `QuotientArray` に負の `n` は渡さないでください。
-- **`n` を超える添字**: `[l, r)` が `n + 1` を超えると、`i > n` の部分は商 0（切り上げでは $n > 0$ のとき 1）のブロックになります。総和では `i > n` の項は、床なら 0、切り上げなら 1、`sum_remainders` なら $n$ です。
+- **前提条件**: $n \ge 0$ とします。分母 `i` の範囲 `[l, r)` を指定する API（`floor_ranges(n, l, r)`、`sum_*(n, l, r)` など）では、`1 <= l <= r` も必要です。`l == r` や $n = 0$ の全域列挙は空です。`count_product_range` の積の範囲 `[l, r)` にこの条件は不要で、$l \le r$ であればよく、$l \le 0$ も可です。`multiple_count_ranges` は $1 \le a \le b$、`count_*` は $a, b \ge 0$ が必要です。`QuotientTable` と `QuotientArray` に負の `n` は渡さないでください。違反の多くは `assert` で検査されますが、すべてではありません（`hyperbola_sum` の `prefix_f`, `prefix_g` が正しい累積和かどうかなどは検査されません）。`NDEBUG` を定義すると `assert` の検査もなくなります。
+- **`n` を超える添字**: `[l, r)` が `n + 1` を超えると、`i > n` の部分は商 0（切り上げでは $n > 0$ のとき 1）のブロックになります。総和では `i > n` の項は、床なら 0、切り上げなら $n > 0$ のとき 1（$n = 0$ なら 0）、`sum_remainders` なら $n$ です。
 - **`long long` の上限 + 1**: 区間を省略した `floor_ranges(n)`、`ceil_ranges(n)`、`joint_quotient_ranges(arr)` / `(a, b)`、`multiple_count_ranges(a, b)`、`quotient_events(values)`、`quotient_sum(n, range_weight, func)` は終端 `最大値 + 1` を作るため、最大値が `LLONG_MAX` だと `std::overflow_error` になります。`n = LLONG_MAX` では `[l, r)` を明示してください。ただし `r <= LLONG_MAX` なので、添字 `LLONG_MAX` そのものは含められません。`QuotientTable(LLONG_MAX)` は使えますが、終端 `n + 1` が必要な `interval(1)`（`quotient_interval(n, 1)` も）だけは `std::overflow_error` です。
 - **`__int128_t`**: 総和・個数・`sum_i()` などの既定の戻り値は `__int128_t` です。$\sum \lfloor n/i \rfloor$ は $n \ln n$ 程度なので、$n$ が $2 \times 10^{17}$ ほどで `long long` を超えます。ブロックごとの積や累積は `__int128_t` で行ってください（`b.sum_i() * b.q` は 128 bit のまま計算されます）。`T` に `long long` などを指定した変換では溢れを検査しません。`std::cout << __int128_t` は、このヘッダーが include する `Others/INT128.hpp` の `operator<<` で使えます。
 - **イテレータ**: 1 回だけ走査できる入力イテレータです。`begin()` は呼ぶたびに先頭から始まります。
@@ -269,20 +271,28 @@ quotient_range(10LL, buf);                       // buf の容量を再利用し
 | --- | --- | --- |
 | `floor_ranges` / `ceil_ranges`（全域） | $O(\sqrt n)$（ブロック数は約 $2\sqrt n$） | $O(1)$ |
 | 上の `[l, r)` 指定、`sum_*(n, l, r)` | 範囲内のブロック数に比例 | $O(1)$ |
-| `joint_quotient_ranges`, `multiple_count_ranges` | 行数 $\times K$（行数は各商のブロック数の合計以下） | $O(1)$ |
-| `quotient_events` | ブロックの総数 $E$ に対して $O(E \log E)$ | $O(E)$ |
+| `joint_quotient_ranges`, `multiple_count_ranges` | 行数 $\times K$（行数は各商のブロック数の合計以下） | $O(K)$（$K$ が固定なら $O(1)$。`multiple_count_ranges` は $K = 2$） |
+| `quotient_events` | `values` が $M$ 個、各 `x` の `[l, r)` 内のブロックの総数が $E$ のとき $O(M + E \log (E + 1))$（空区間では $E = 0$）。範囲を省略すると `values` を 2 回走査する | $O(E)$ |
 | `QuotientTable` の各操作 | 除算数回（構築では配列を確保しない） | $O(1)$ |
 | `cache()`、`quotient_values`、`QuotientArray` の構築 | $O(\sqrt n)$ | $O(\sqrt n)$ |
 | `sum_*(n)`、`quotient_sum`、`hyperbola_sum` | $O(\sqrt n)$ 回の除算と関数呼び出し | $O(1)$ |
-| `count_product_leq(a, b, x)` | $O(\min(a, b, \sqrt x))$ | $O(1)$ |
+| `count_product_leq(a, b, x)` | $O(\min(a, b, \sqrt x))$（$x \le 0$ なら $O(1)$） | $O(1)$ |
+| `count_product_range(a, b, l, r)` | `count_product_leq` を最大 2 回呼ぶ | $O(1)$ |
 | `count_equal_quotients(a, b)` | $O(\sqrt{\max(a, b)})$ | $O(1)$ |
 | `quotient_range(n)` | $O(\sqrt n)$ | 出力 $O(\sqrt n)$ |
 
-列挙・総和・個数の追加メモリは $O(1)$ で、$n$ が大きいときは `quotient_range(n)` ではなく `floor_ranges(n)` を使います。
+`quotient_events` を除く列挙・総和・個数の追加メモリは $O(1)$（$K$ 個の商の同時列挙は $O(K)$）で、$n$ が大きいときは `quotient_range(n)` ではなく `floor_ranges(n)` を使います。
 
 ### 除算の最適化
 
-$n \le 2^{52}$ で `double` が IEEE 754 の倍精度のとき（`-ffast-math` では無効）、添字が $\lfloor\sqrt n\rfloor + 1$ 以下の除算を `double` の除算で行います。商が整数ならそのまま表せ、整数でなければ最も近い整数から $1/i$ 以上離れていて、最近接丸めの誤差は $1/(2i)$ 以下です。そのため切り捨てた結果は整数除算と一致し、結果は変わらず速くなるだけです。
+$n \le 2^{52}$ で `double` が IEEE 754 の倍精度のとき（`-ffast-math` では無効）、分母 $i$ が $\lfloor\sqrt n\rfloor + 1$ 以下の除算の一部を `double` の除算で行います。使われるのは次の処理です。
+
+- `floor_ranges` などのイテレータによる列挙と、それを使う `quotient_events`・`quotient_sum`・`sum_*(n, l, r)`・`count_equal_quotients`
+- `QuotientTable::cache()` の構築
+- `sum_*(n)` の専用の総和
+- `count_product_leq(a, b, x)` の小さい分母の部分（$n$ は `x`。`count_product_range` も同様）
+
+従来の `quotient_range` の vector 版と `hyperbola_sum` は整数除算のままです。商が整数ならそのまま表せ、整数でなければ最も近い整数から $1/i$ 以上離れていて、最近接丸めの誤差は $1/(2i)$ 以下です。そのため切り捨てた結果は整数除算と一致し、結果は変わりません。速さは環境に依存するため、常に速くなるとは限りません。
 
 ## 検証に使っている問題
 
