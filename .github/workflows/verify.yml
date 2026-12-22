@@ -44,12 +44,17 @@ jobs:
       - uses: ./.github/actions/setup-verify
       - run: bash .github/ci/run.sh regression ${{ matrix.shard }} ${{ strategy.job-total }}
 
+  # For one worker, keep the checkout, Python environment and reports on
+  # this runner. Larger changes use the matrix and a separate collector.
   plan:
-    name: Compare verification inputs
+    name: Plan and build small changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 55
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      inline: ${{ steps.plan.outputs.inline }}
+      rendered: ${{ steps.render.outcome }}
+      pages_artifact: ${{ steps.render.outputs.pages_artifact }}
     steps:
       - &checkout
         uses: actions/checkout@v6
@@ -73,16 +78,27 @@ jobs:
           CACHE_KEY: ${{ steps.cache.outputs.cache-matched-key }}
         run: python .github/scripts/verify_shards.py plan
       - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.inline == 'false'
         with:
           name: verification-plan
           path: ${{ runner.temp }}/plan/
           if-no-files-found: error
           overwrite: true
           retention-days: 3
+      - name: Verify on this runner
+        if: steps.plan.outputs.inline == 'true'
+        env: &judge-env
+          YUKICODER_TOKEN: ${{ secrets.YUKICODER_TOKEN }}
+        run: python .github/scripts/verify_shards.py run 0
+      - name: Build on this runner
+        id: render
+        if: steps.plan.outputs.inline == 'true'
+        uses: ./.github/actions/build-reference
 
   verify:
     name: Verify (${{ matrix.shard }})
     needs: plan
+    if: needs.plan.outputs.inline == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -92,19 +108,13 @@ jobs:
     steps:
       - *checkout
       - uses: ./.github/actions/setup-verify
-      - &download-plan
-        uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v5
         with:
           name: verification-plan
           path: ${{ runner.temp }}/plan
       - name: Verify assigned tests
-        env:
-          YUKICODER_TOKEN: ${{ secrets.YUKICODER_TOKEN }}
-        run: |
-          python .github/scripts/verify_shards.py run ${{ matrix.shard }}
-          if test -f "$RUNNER_TEMP/aoj-verification-provenance.txt"; then
-            cp "$RUNNER_TEMP/aoj-verification-provenance.txt" "$RUNNER_TEMP/results/aoj-${{ matrix.shard }}.txt"
-          fi
+        env: *judge-env
+        run: python .github/scripts/verify_shards.py run ${{ matrix.shard }}
       - uses: actions/upload-artifact@v4
         with:
           name: verify-${{ matrix.shard }}
@@ -114,64 +124,26 @@ jobs:
           retention-days: 3
 
   build:
-    name: Build reference
+    name: Build reference from shards
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
-      pages_artifact: github-pages-${{ github.run_attempt }}
+      pages_artifact: ${{ steps.render.outputs.pages_artifact }}
     steps:
       - *checkout
       - uses: ./.github/actions/setup-verify
-      - *download-plan
+      - uses: actions/download-artifact@v5
+        with:
+          name: verification-plan
+          path: ${{ runner.temp }}/plan
       - uses: actions/download-artifact@v5
         with:
           pattern: verify-*
           path: ${{ runner.temp }}/results
           merge-multiple: true
-      - name: Require a complete set of reports for this SHA
-        run: |
-          python .github/scripts/verify_shards.py collect
-          for note in "$RUNNER_TEMP"/results/aoj-*.txt; do
-            if test -f "$note"; then
-              cp "$note" "$RUNNER_TEMP/aoj-verification-provenance.txt"
-              break
-            fi
-          done
-      - name: Generate the reference
-        # Without GITHUB_TOKEN, this command generates files locally for the artifact.
-        run: |
-          env -u GITHUB_TOKEN oj-verify docs -j 4
-          # Link to this commit and wrap long include paths without changing the copied text.
-          sed -i \
-            -e "s@{{ site[.]github[.]repository_url }}/blob/master/@$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/@" \
-            -e 's@id="include-directive-code"@& style="overflow-wrap: anywhere"@' \
-            .verify-helper/markdown/_includes/document_header.html
-          printf '%s\n' "$GITHUB_SHA" > .verify-helper/markdown/source-revision.txt
-          if test -f "$RUNNER_TEMP/aoj-verification-provenance.txt"; then
-            cp "$RUNNER_TEMP/aoj-verification-provenance.txt" .verify-helper/markdown/aoj-verification-provenance.txt
-          fi
-      - name: Render HTML with Jekyll
-        uses: actions/jekyll-build-pages@v1
-        with:
-          source: .verify-helper/markdown
-          destination: _site
-          verbose: false
-      - run: bash .github/ci/run.sh rendered
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push'
-        with:
-          name: verified-inputs
-          path: ${{ runner.temp }}/verified.json
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 3
-      - name: Upload the Pages artifact
-        if: github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v3
-        with:
-          name: github-pages-${{ github.run_attempt }}
-          path: _site
+      - id: render
+        uses: ./.github/actions/build-reference
 
   required:
     name: Library CI
@@ -179,15 +151,28 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
+    outputs:
+      pages_artifact: ${{ needs.plan.outputs.pages_artifact || needs.build.outputs.pages_artifact }}
     permissions:
       contents: read
     steps:
-      - name: Require every check to have succeeded
+      - name: Require every check on the selected path
         run: |
           test "${{ needs.regression.result }}" = success
           test "${{ needs.plan.result }}" = success
-          test "${{ needs.verify.result }}" = success
-          test "${{ needs.build.result }}" = success
+          case "${{ needs.plan.outputs.inline }}" in
+            true)
+              test "${{ needs.plan.outputs.rendered }}" = success
+              test "${{ needs.verify.result }}" = skipped
+              test "${{ needs.build.result }}" = skipped
+              ;;
+            false)
+              test "${{ needs.plan.outputs.rendered }}" = skipped
+              test "${{ needs.verify.result }}" = success
+              test "${{ needs.build.result }}" = success
+              ;;
+            *) exit 1 ;;
+          esac
       - name: Require the verified PR branch to include the current main
         if: github.event_name == 'pull_request'
         env:
@@ -212,8 +197,8 @@ jobs:
           key: verify-main-v1-${{ github.sha }}
 
   publish:
-    needs: [required, build]
-    if: github.ref == 'refs/heads/main'
+    needs: required
+    if: "!cancelled() && needs.required.result == 'success' && github.ref == 'refs/heads/main'"
     concurrency:
       # Share the deployment lock with main builds started before this migration.
       group: reference-refs/heads/main
@@ -224,4 +209,4 @@ jobs:
       id-token: write
     uses: ./.github/workflows/publish.yml
     with:
-      artifact: ${{ needs.build.outputs.pages_artifact }}
+      artifact: ${{ needs.required.outputs.pages_artifact }}
