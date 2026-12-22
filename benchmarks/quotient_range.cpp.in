@@ -1,0 +1,90 @@
+// g++ -std=c++17 -O3 -DNDEBUG -x c++ benchmarks/quotient_range.cpp.in -o bench
+// ./bench [N ...]
+#include "../Math/quotient_range.hpp"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <vector>
+
+using Buffer = std::vector<std::tuple<ll, ll, ll>>;
+using Clock = std::chrono::steady_clock;
+
+// 190a8482 の quotient_range と同じ閉区間の列挙。
+Buffer legacy(ll n) {
+    Buffer out;
+    for (ll l = 1; l <= n; ) {
+        ll q = n / l, r = n / q;
+        out.emplace_back(q, l, r);
+        if (r == n) break;
+        l = r + 1;
+    }
+    return out;
+}
+
+ll checksum(const Buffer& ranges) {
+    ll sum = 0;
+    for (auto [q, l, r] : ranges) sum += q * (r - l + 1);
+    return sum;
+}
+
+void compare(ll n) {
+    // i を 2 の累乗で区切ると各区間の寄与は n 以下。全方式で合計を ll に収める。
+    if (n < 0 || n > std::numeric_limits<ll>::max() / 64) {
+        throw std::out_of_range("N too large or negative");
+    }
+    using Run = __int128_t (*)(ll, Buffer&);
+    const Run run[] = {
+        [](ll x, Buffer&) -> __int128_t { return checksum(legacy(x)); },
+        [](ll x, Buffer&) -> __int128_t { return checksum(quotient_range(x)); },
+        [](ll x, Buffer& out) -> __int128_t {
+            quotient_range(x, out);
+            return checksum(out);
+        },
+        [](ll x, Buffer&) -> __int128_t {
+            ll sum = 0;
+            for (auto block : floor_ranges(x)) sum += block.q * block.size();
+            return sum;
+        },
+        [](ll x, Buffer&) -> __int128_t { return sum_quotients(x); }
+    };
+    constexpr int count = sizeof(run) / sizeof(run[0]), rounds = 9;
+    std::array<double, rounds> samples[count];
+    Buffer buffer;
+    __int128_t expected = 0;
+    // 先頭の 1 周はウォームアップ。各周の開始位置をずらす。
+    for (int round = 0; round <= rounds; ++round) {
+        for (int j = 0; j < count; ++j) {
+            const int i = (j + round) % count;
+            const auto start = Clock::now();
+            const auto result = run[i](n, buffer);
+            const auto end = Clock::now();
+            if (!round && !j) expected = result;
+            if (result != expected) throw std::runtime_error("checksum mismatch");
+            if (round) {
+                samples[i][round - 1] = std::chrono::duration<double, std::milli>(end - start).count();
+            }
+        }
+    }
+    std::cout << n << ',' << expected;
+    for (auto& row : samples) {
+        std::sort(row.begin(), row.end());
+        std::cout << ',' << row[rounds / 2];
+    }
+    std::cout << '\n';
+}
+
+int main(int argc, char** argv) {
+    std::cout << "n,checksum,legacy_ms,vector_ms,reuse_ms,lazy_ms,sum_ms\n"
+              << std::fixed << std::setprecision(6);
+    if (argc == 1) {
+        compare(10000000000LL);
+        compare(1000000000000LL);
+    }
+    for (int i = 1; i < argc; ++i) compare(std::stoll(argv[i]));
+}
