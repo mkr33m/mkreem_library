@@ -113,14 +113,18 @@
 
 // String/
 #include "String/AhoCorasick.hpp"
+#include "String/BorderTree.hpp"
 #include "String/DequeRollingHash.hpp"
 #include "String/DynamicAhoCorasick.hpp"
 #include "String/DynamicRollingHash.hpp"
 #include "String/DynamicRollingHash2D.hpp"
 #include "String/EditableRollingHash.hpp"
 #include "String/Grid.hpp"
+#include "String/KMPAutomaton.hpp"
 #include "String/LazyGrid.hpp"
 #include "String/MP.hpp"
+#include "String/OnlineMP.hpp"
+#include "String/RollbackMP.hpp"
 #include "String/RollingHash.hpp"
 #include "String/RollingHash2D.hpp"
 #include "String/SparseAhoCorasick.hpp"
