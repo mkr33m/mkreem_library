@@ -5,7 +5,6 @@
 #include <random>
 #include <vector>
 #include "../Math/math.hpp"
-#include "../Math/kth_root_integer.hpp"
 #include "../Math/is_prime.hpp"
 
 using U64 = std::uint64_t;

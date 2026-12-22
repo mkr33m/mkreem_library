@@ -1,5 +1,6 @@
 // g++ -std=c++17 -O2 -DNDEBUG -I. -x c++ benchmarks/integer_math.cpp.in -o bench
-// -I. を旧版 (fdf5697) のルートに替えると同じ入力で比較できる。
+// 統合前 (a18e89c) との比較では -I. を旧版のルートに替える。
+// 最適化前 (fdf5697) では旧版の整数根ヘッダーも -include で指定する。
 // 各行の時間は 7 回の中央値。データ生成・入出力・素数表の破棄は計測外。
 #include <algorithm>
 #include <array>
@@ -9,7 +10,6 @@
 #include <random>
 #include <vector>
 #include "Math/is_prime.hpp"
-#include "Math/kth_root_integer.hpp"
 #include "Math/math.hpp"
 
 namespace {
