@@ -24,18 +24,47 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(required["if"], "always()")
         self.assertEqual(set(required["needs"]), {"regression", "plan", "verify", "build"})
 
-        def check(failed=None, result="success"):
+        def check(inline, **changes):
+            values = {"regression.result": "success", "plan.result": "success",
+                      "plan.outputs.inline": inline,
+                      "plan.outputs.rendered": "success" if inline == "true" else "skipped",
+                      "verify.result": "skipped" if inline == "true" else "success",
+                      "build.result": "skipped" if inline == "true" else "success"}
             script = required["steps"][0]["run"]
-            for job in required["needs"]:
-                expression = "${{ needs." + job + ".result }}"
-                script = script.replace(expression, result if job == failed else "success")
+            for key, value in {**values, **changes}.items():
+                script = script.replace("${{ needs." + key + " }}", value)
             return subprocess.run(["bash", "-euc", script], env={}).returncode
 
-        self.assertEqual(check(), 0)
-        for job in required["needs"]:
-            for result in ("failure", "skipped", "cancelled"):
-                with self.subTest(job=job, result=result):
-                    self.assertNotEqual(check(job, result), 0)
+        self.assertNotEqual(check(""), 0)
+        for mode in ("true", "false"):
+            self.assertEqual(check(mode), 0)
+            for key in ("regression.result", "plan.result", "plan.outputs.rendered", "verify.result", "build.result"):
+                expected = "success"
+                if key in {"verify.result", "build.result"} and mode == "true":
+                    expected = "skipped"
+                if key == "plan.outputs.rendered" and mode == "false":
+                    expected = "skipped"
+                for result in ("", "success", "failure", "skipped", "cancelled"):
+                    if result != expected:
+                        with self.subTest(mode=mode, key=key, result=result):
+                            self.assertNotEqual(check(mode, **{key: result}), 0)
+
+    def test_one_or_many_workers_use_the_same_reference_checks(self):
+        workflow = jobs("verify")
+        self.assertEqual(workflow["verify"]["if"], "needs.plan.outputs.inline == 'false'")
+        self.assertEqual(workflow["plan"]["steps"][-1]["if"], "steps.plan.outputs.inline == 'true'")
+        for job in ("plan", "build"):
+            self.assertEqual(workflow[job]["steps"][-1]["uses"], "./.github/actions/build-reference")
+        self.assertEqual(workflow["publish"]["needs"], "required")
+        self.assertIn("needs.required.result == 'success'", workflow["publish"]["if"])
+        action = yaml.load(Path(".github/actions/build-reference/action.yml").read_text(encoding="utf-8"),
+                           Loader=yaml.BaseLoader)
+        steps = action["runs"]["steps"]
+        self.assertIn("verify_shards.py collect", steps[0]["run"])
+        self.assertIn("fast_docs.py", steps[1]["run"])
+        self.assertEqual(steps[2]["uses"], "actions/jekyll-build-pages@v1")
+        self.assertIn("run.sh rendered", steps[3]["run"])
+        self.assertIn("upload-pages-artifact", steps[-1]["uses"])
 
     def test_parallel_matrix_and_main_only_cache(self):
         workflow = jobs("verify")

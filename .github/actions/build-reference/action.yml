@@ -1,0 +1,81 @@
+name: Build and check the reference
+description: Collect all Verify results for this revision before rendering documentation.
+outputs:
+  pages_artifact:
+    description: Pages artifact from the successful build attempt
+    value: github-pages-${{ github.run_attempt }}
+runs:
+  using: composite
+  steps:
+    - name: Require complete reports for this revision
+      shell: bash
+      run: |
+        python .github/scripts/verify_shards.py collect
+        for note in "$RUNNER_TEMP"/results/aoj-*.txt; do
+          if test -f "$note"; then
+            cp "$note" "$RUNNER_TEMP/aoj-verification-provenance.txt"
+            break
+          fi
+        done
+    - name: Generate the reference
+      shell: bash
+      run: |
+        env -u GITHUB_TOKEN python .github/scripts/fast_docs.py
+        # Link to this commit and wrap long include paths without changing the copied text.
+        sed -i \
+          -e "s@{{ site[.]github[.]repository_url }}/blob/master/@$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/@" \
+          -e 's@id="include-directive-code"@& style="overflow-wrap: anywhere"@' \
+          .verify-helper/markdown/_includes/document_header.html
+        printf '%s\n' "$GITHUB_SHA" > .verify-helper/markdown/source-revision.txt
+        if test -f "$RUNNER_TEMP/aoj-verification-provenance.txt"; then
+          cp "$RUNNER_TEMP/aoj-verification-provenance.txt" .verify-helper/markdown/aoj-verification-provenance.txt
+        fi
+    - name: Render HTML with Jekyll
+      uses: actions/jekyll-build-pages@v1
+      env:
+        RUBYOPT: -r/github/workspace/.github/scripts/parallel_pages.rb
+      with:
+        source: .verify-helper/markdown
+        destination: _site
+        verbose: false
+    - name: Check the complete rendered reference
+      shell: bash
+      run: bash .github/ci/run.sh rendered
+    - name: Detect changes to rendering
+      id: compare
+      shell: bash
+      env:
+        BASE: ${{ github.event.pull_request.base.sha }}
+      run: |
+        if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
+           { [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+             ! git diff --quiet --no-renames "$BASE" HEAD -- .github/scripts/parallel_pages.rb .github/actions/build-reference; }; then
+          echo 'required=true' >> "$GITHUB_OUTPUT"
+        fi
+    - name: Render with unmodified Jekyll for comparison
+      if: steps.compare.outputs.required == 'true'
+      uses: actions/jekyll-build-pages@v1
+      with:
+        source: .verify-helper/markdown
+        destination: _serial
+        verbose: false
+    - name: Require identical paths and bytes
+      if: steps.compare.outputs.required == 'true'
+      shell: bash
+      run: |
+        diff -qr _serial _site
+        echo "Matched $(find _site -type f | wc -l) files against serial Jekyll."
+    - uses: actions/upload-artifact@v4
+      if: github.event_name == 'push'
+      with:
+        name: verified-inputs
+        path: ${{ runner.temp }}/verified.json
+        if-no-files-found: error
+        overwrite: true
+        retention-days: 3
+    - name: Upload the Pages artifact
+      if: github.ref == 'refs/heads/main'
+      uses: actions/upload-pages-artifact@v3
+      with:
+        name: github-pages-${{ github.run_attempt }}
+        path: _site

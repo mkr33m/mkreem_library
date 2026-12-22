@@ -5,6 +5,7 @@ import datetime
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import time
 
@@ -59,6 +60,7 @@ def plan(directory, cache):
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "plan.json").write_text(json.dumps(data) + "\n", encoding="utf-8")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        print("inline=" + json.dumps(len(shards) == 1), file=output)
         print(f"matrix={json.dumps(list(range(len(shards))))}", file=output)
     message = (f"Verify: {len(paths) - len(reused)} to run, {len(reused)} reused, "
                f"{len(paths)} total, {len(shards)} workers")
@@ -155,6 +157,9 @@ def main():
         data, shards = load_plan(directory)
         if args.command == "run":
             run(args.index, shards, output)
+            note = temp / "aoj-verification-provenance.txt"
+            if note.is_file():
+                shutil.copyfile(note, output / f"aoj-{args.index}.txt")
         else:
             collect(data, shards, output, cache)
 
