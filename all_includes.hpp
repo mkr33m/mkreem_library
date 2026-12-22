@@ -108,14 +108,14 @@
 #include "String/DynamicRollingHash.hpp"
 #include "String/DynamicRollingHash2D.hpp"
 #include "String/EditableRollingHash.hpp"
+#include "String/GeneralizedSuffixArray.hpp"
 #include "String/Grid.hpp"
 #include "String/LazyGrid.hpp"
 #include "String/MP.hpp"
 #include "String/RollingHash.hpp"
 #include "String/RollingHash2D.hpp"
 #include "String/SparseAhoCorasick.hpp"
+#include "String/SuffixArray.hpp"
 #include "String/WeightedAhoCorasick.hpp"
-#include "String/lcp_array.hpp"
-#include "String/suffix_array.hpp"
 
 #endif // all_includes_HPP

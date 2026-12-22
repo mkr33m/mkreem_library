@@ -3,7 +3,7 @@
 #include <string>
 
 #include "../../../String/RollingHash.hpp"
-#include "../../../String/suffix_array.hpp"
+#include "../../../String/SuffixArray.hpp"
 
 int main() {
     std::ios::sync_with_stdio(false);
