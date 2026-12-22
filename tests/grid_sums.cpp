@@ -32,8 +32,13 @@ void check_inputs() {
 void check_boundaries() {
     const Sums neg(1, 1, [](int, int) { return -1; });
     assert(neg.sum_periodic(LLONG_MIN, 0, 0, 1) == LLONG_MIN);
-    const PrefixSum2D<int> edge(std::vector<std::vector<int>>{{-INT_MAX}, {INT_MAX}, {1}});
-    assert(edge.sum_clipped(1, 3, 2, 3) == 0);
+    // 各累積値と答えは int に収まるが、左端の上下の差は INT_MAX + 1。
+    const PrefixSum2D<int> edge(std::vector<std::vector<int>>{{-INT_MAX, 0, 0}, {INT_MAX, 0, 0}, {0, 1, -2}});
+    assert(edge.sum_clipped(1, 3, 3, 4) == 0);
+    assert(edge.sum(1, 3, 2, 3) == -2);
+    edge.for_each_window(2, 1, [](int i, int j, int x) {
+        if (i == 1 && j == 2) assert(x == -2);
+    });
     Imos2D<int> a(2, 3);
     a.add_clipped(LLONG_MIN, LLONG_MAX, LLONG_MIN, LLONG_MAX, 1'000'000'000);
     a.add_clipped(LLONG_MIN, -1, 0, 2);

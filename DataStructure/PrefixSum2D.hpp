@@ -23,6 +23,16 @@ class PrefixSum2D {
         return static_cast<std::size_t>(i) * stride_ + j;
     }
 
+    // 符号付き整数の途中の差は T からあふれ得る。符号なしで演算し、最後に T に戻す。
+    static T rectangle_sum(const T& br, const T& tr, const T& bl, const T& tl) {
+        if constexpr (std::is_integral_v<T> && std::is_signed_v<T>) {
+            using U = std::make_unsigned_t<T>;
+            return static_cast<T>((U(br) - U(tr)) - (U(bl) - U(tl)));
+        } else {
+            return (br - tr) - (bl - tl);
+        }
+    }
+
     // 区間長を完全な周期と残りに分ける。残りは境界で高々 2 区間に分かれる。
     struct Part {
         int first, last;
@@ -122,10 +132,9 @@ public:
 
     T sum(GridRect rect) const {
         assert(rect.in_bounds(h_, w_));
-        if (rect.top == rect.bottom || rect.left == rect.right) return T{};
         const auto top = index(rect.top, 0), bottom = index(rect.bottom, 0);
-        return (prefix_[bottom + rect.right].value - prefix_[top + rect.right].value)
-             - (prefix_[bottom + rect.left].value - prefix_[top + rect.left].value);
+        return rectangle_sum(prefix_[bottom + rect.right].value, prefix_[top + rect.right].value,
+                             prefix_[bottom + rect.left].value, prefix_[top + rect.left].value);
     }
     T sum(int top, int bottom, int left, int right) const {
         return sum(GridRect{top, bottom, left, right});
@@ -169,7 +178,8 @@ public:
             const auto top = prefix_.begin() + index(i, 0);
             const auto bottom = top + index(h, 0);
             for (int j = 0; j <= w_ - w; ++j) {
-                const T value = (bottom[j + w].value - top[j + w].value) - (bottom[j].value - top[j].value);
+                const T value = rectangle_sum(bottom[j + w].value, top[j + w].value,
+                                              bottom[j].value, top[j].value);
                 f(i, j, value);
             }
         }
