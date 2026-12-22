@@ -1,89 +1,42 @@
 #ifndef EulerTour_Monoid_HPP
 #define EulerTour_Monoid_HPP
 
-#include <vector>
-#include "./Tree.hpp"
+#include <utility>
+#include "EulerTourIndex.hpp"
+#include "detail/EulerTourProducts.hpp"
+#include "detail/EulerTourPath.hpp"
 #include "../DataStructure/Segtree.hpp"
 
-/**
- * @brief モノイドに対応したオイラーツアー
- */
+/** @brief 部分木に含まれる頂点・辺の積（非可換モノイド可） */
 template <typename S, S (*op)(S, S), S (*e)()>
-struct EulerTour_Monoid {
+struct EulerTour_Monoid : euler_tour_detail::SubtreeProducts<S, op, e, Segtree<S, op, e>> {
 private:
-    int N; // 頂点数
-    std::vector<int> in, out;
-    std::vector<int> edge_to_vertex;
-    Segtree<S, op, e> seg_vertex, seg_edge;
-    const Tree<S>& T;
+    using Base = euler_tour_detail::SubtreeProducts<S, op, e, Segtree<S, op, e>>;
+    mutable euler_tour_detail::PathProduct<S, op, e> path_vertex, path_edge;
 
 public:
-    EulerTour_Monoid(const Tree<S>& T) : N(T.size()), in(N, -1), out(N, -1), edge_to_vertex(N - 1, -1), seg_vertex(N), seg_edge(N), T(T) {
-        struct Frame {
-            int v, parent;
-            std::size_t next_edge;
-        };
-        int time = 0, root = T.get_root();
-        in[root] = time++;
-        std::vector<Frame> stack{{root, -1, 0}};
-        while (!stack.empty()) {
-            auto& frame = stack.back();
-            const auto& adjacent = T[frame.v];
-            if (frame.next_edge == adjacent.size()) {
-                out[frame.v] = time;
-                stack.pop_back();
-                continue;
-            }
-            const auto& ed = adjacent[frame.next_edge++];
-            if (ed.to == frame.parent) {
-                continue;
-            }
-            edge_to_vertex[ed.id] = ed.to;
-            in[ed.to] = time++;
-            seg_edge.set(in[ed.to], ed.cost);
-            stack.push_back({ed.to, frame.v, 0});
-        }
+    using Base::Base;
+    void set_vertex(int v, S x) {
+        this->vertices.set(this->in(v), x);
+        path_vertex.set(*this, v, x);
     }
+    void set_edge(int i, S x) {
+        const int v = this->edge_to_vertex(i);
+        this->edges.set(this->edge_pos(i), x);
+        path_edge.set(*this, v, x);
+    }
+    void add_vertex(int v, S x) { set_vertex(v, op(this->get_vertex(v), std::move(x))); }
+    void add_edge(int i, S x) { set_edge(i, op(this->get_edge(i), std::move(x))); }
 
-    /**
-     * @brief 頂点 v の値を設定
-     */
-    void set_vertex(int v, S val) {
-        seg_vertex.set(in[v], val);
+    // 任意パス用の補助木は、頂点・辺ごとに初回の問い合わせで構築する。
+    void prepare_path_vertex() const { (void)path_prod_vertex(this->get_root(), this->get_root()); }
+    void prepare_path_edge() const { (void)path_prod_edge(this->get_root(), this->get_root()); }
+    S path_prod_vertex(int u, int v) const {
+        return path_vertex.prod(*this, u, v, false, [&](int x) { return this->get_vertex(x); });
     }
-    void add_vertex(int v, S val) {
-        seg_vertex.add(in[v], val);
-    }
-    S get_vertex(int v) {
-        return seg_vertex.get(in[v]);
-    }
-    /**
-     * @brief 辺 i の値を設定
-     */
-    void set_edge(int i, S val) {
-        int v = edge_to_vertex[i];
-        seg_edge.set(in[v], val);
-    }
-    void add_edge(int i, S val) {
-        int v = edge_to_vertex[i];
-        seg_edge.add(in[v], val);
-    }
-    S get_edge(int i) {
-        int v = edge_to_vertex[i];
-        return seg_edge.get(in[v]);
-    }
-    /**
-     * @brief 部分木 v 内の頂点の総積を取得
-     */
-    S prod_vertex(int v) {
-        return seg_vertex.prod(in[v], out[v]);
-    }
-    /**
-     * @brief 部分木 v 内の辺の総積を取得
-     */
-    S prod_edge(int v) {
-        return seg_edge.prod(in[v] + 1, out[v]);
+    S path_prod_edge(int u, int v) const {
+        return path_edge.prod(*this, u, v, true, [&](int i) { return this->get_edge(i); });
     }
 };
 
-#endif // EulerTour_Monoid
+#endif // EulerTour_Monoid_HPP
