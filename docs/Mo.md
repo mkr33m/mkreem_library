@@ -14,6 +14,8 @@ documentation_of: //Algorithm/Mo.hpp
 | 追加だけできて削除できない（最小値など） | [RollbackMo](https://mkr33m.github.io/mkreem_library/Algorithm/RollbackMo.hpp.html) |
 | 一点更新が混ざる | [MoWithUpdates](https://mkr33m.github.io/mkreem_library/Algorithm/MoWithUpdates.hpp.html) |
 | 木上のパスに対するクエリ | [TreeMo](https://mkr33m.github.io/mkreem_library/Algorithm/TreeMo.hpp.html) |
+| 区間の異なる値の個数 | `mo_range_distinct(a, queries)`（後述） |
+| 区間の転倒数 | `mo_range_inversions(a, queries)`（後述） |
 
 添字は 0-indexed、区間は半開区間 $[l,r)$ です。
 
@@ -52,6 +54,29 @@ int main() {
     assert(mo4.solve_all([&] { return sum; }) == (std::vector<long long>{3, 7}));
     mo4.reset();
     assert(sum == 0);
+}
+```
+
+異なる値の個数と転倒数だけなら、コールバックなしの関数で答えられます。次の例は、同値と空区間を含みます。
+
+```cpp
+#include <cassert>
+#include <utility>
+#include <vector>
+#include "Algorithm/Mo.hpp"
+
+int main() {
+    std::vector<int> a{3, 1, 3, 2, 2, 1};
+    // ID 0: [0,6)  ID 1: [2,2)（空）  ID 2: [3,5) = {2, 2}
+    // ID 3: [1,4) = {1, 3, 2}  ID 4: [2,6) = {3, 2, 2, 1}
+    std::vector<std::pair<int, int>> queries{ {0, 6}, {2, 2}, {3, 5}, {1, 4}, {2, 6} };
+
+    // 異なる値の個数。戻り値は登録順の std::vector<int>。
+    assert(mo_range_distinct(a, queries) == (std::vector<int>{3, 0, 1, 3, 3}));
+
+    // 転倒数（i < j かつ a[j] < a[i] の組）。戻り値は登録順の std::vector<long long>。
+    // 同値の組は数えないので、{2, 2} は 0。{3, 2, 2, 1} は左から 3 + 1 + 1 + 0 = 5。
+    assert(mo_range_inversions(a, queries) == (std::vector<long long>{9, 0, 0, 1, 5}));
 }
 ```
 
@@ -101,9 +126,15 @@ int main() {
 
 ### 順序の選び方
 
-`Auto` は、クエリから小さな標本を取り、幅・左右の反転・曲線順（`Snake`、`Hilbert`、`Morton`）を比較して選び、並べた後に局所探索で改善するヒューリスティックです。最適性の保証はありません。コスト設定を使い、始点も考慮します。幅を自動にしたときだけ、標本が偏って移動回数が $4N\sqrt Q+Q$ を超える場合に `Snake` へ切り替えます。幅を指定すると `Hilbert` と `Morton` は候補にしません。$Q\le64$ または $N=0$ のときは標本探索をせず、`Snake`（幅は指定値、自動なら $\max(1,\lfloor N/\sqrt Q\rfloor)$）で並べて局所探索だけを行います。
+`Auto` は次の順に決めるヒューリスティックで、最適性の保証はありません。コスト設定を使い、始点も考慮します。
 
-明示した `Snake`、`Hilbert`、`Morton` は標本や局所探索を行わず、その順で並べ替えるだけです。前処理は軽い反面、`Auto` より移動回数が増えることがあります。移動回数は `get_move_count()` で確認できます。
+1. 幅が自動（$0$）で、左端と右端が登録順にそれぞれ単調（非減少または非増加。左右で向きが違ってもよい）なら、標本探索も局所探索も行わず、登録順か逆順をそのまま使います。どちらかは、コスト設定と始点から見て移動コストが小さいほうで、等しければ登録順です。このとき `get_order()` は $0,1,\ldots,Q-1$ かその逆順です。
+2. 単調でなければ、クエリから小さな標本を取り、幅・左右の反転・曲線順（`Snake`、`Hilbert`、`Morton`）を比較して選び、並べた後に局所探索で改善します。幅を自動にしたときだけ、標本が偏って移動回数が $4N\sqrt Q+Q$ を超える場合に `Snake` へ切り替えます。幅を指定すると `Hilbert` と `Morton` は候補にしません。$Q\le64$ または $N=0$ のときは標本探索をせず、`Snake`（幅は指定値、自動なら $\max(1,\lfloor N/\sqrt Q\rfloor)$）で並べて局所探索だけを行います。
+3. 幅が自動で $Q\ge128$ のとき、2 で並べた結果に隣り合う同一区間の組が $Q/2$ 以上あれば、重複を除いた異なる区間だけで 1、2 の手順をやり直して順序を決めます。同じ区間のクエリは、まとまったまま並びます。
+
+幅を指定した `Auto` は 1 と 3 を行いません。
+
+明示した `Snake`、`Hilbert`、`Morton` は、従来どおり標本や局所探索を行わず、その順で並べ替えるだけです。1 の単調な場合の登録順・逆順や、3 の再計画もしません。前処理は軽い反面、`Auto` より移動回数が増えることがあります。移動回数は `get_move_count()` で確認できます。
 
 計測区間にも注意してください。`build()` の結果は、設定やクエリを変えるまで保持されます。先に `build()` を呼んでから `solve` だけを測ると、キャッシュ済みの前処理は含まれません。前処理を含めて比べるときは、`build()` も計測区間に入れてください。
 
@@ -113,8 +144,61 @@ int main() {
 
 $Q$ をクエリ数、$C$ をコールバック 1 回の計算量とします。
 
-- 並べ替えは、$Q<4096$ の小さいときは比較ソートで $O(Q\log (Q+1))$、$Q\ge4096$ では固定長の基数ソートで $O(Q)$ です。`Auto` では標本の比較と局所探索の $O(Q)$ が加わります。空間は $O(Q)$ です。
-- `Snake` で幅 $B$ のとき、端の移動回数は $O(QB+N^2/B)$ です。自動幅なら $O(N\sqrt Q+Q)$ です（`Auto` の自動幅も、上記の切り替えにより同じ上界）。
+- 並べ替えは、$Q<4096$ の小さいときは比較ソートで $O(Q\log (Q+1))$、$Q\ge4096$ では固定長の基数ソートで $O(Q)$ です。`Auto` では標本の比較と局所探索の $O(Q)$ が加わります（単調な場合は並べ替えず $O(Q)$、重複による再計画も同じ見積もり）。空間は $O(Q)$ です。
+- `Snake` で幅 $B$ のとき、端の移動回数は $O(QB+N^2/B)$ です。自動幅なら $O(N\sqrt Q+Q)$ です（`Auto` の自動幅も、上記の切り替えにより同じ上界）。単調な場合の登録順・逆順は端の移動が高々 $4N$ 回、重複の再計画は異なる区間数に対して同じ上界で、どちらもこの上界を超えません。
 - 集計部分（コールバックの呼び出し）の時間は $O((N\sqrt Q+Q)\,C)$ です。前処理を含めた全体は、これに並べ替えの時間が加わります。
 - `Hilbert` と `Morton` の移動回数は、このページでは保証を述べません。
 - $Q=0$ なら `solve` は何もしません。
+
+## 異なる値の個数と転倒数
+
+区間の異なる値の個数、または転倒数を答えるだけなら、コールバックを書かずに次の 2 つの関数が使えます。どちらも `Algorithm/Mo.hpp` にあり、クエリを `std::vector<std::pair<int, int>>` で受け取ります。
+
+| 関数 | 求めるもの | 戻り値 |
+| --- | --- | --- |
+| `mo_range_distinct(a, queries)` | $[l,r)$ の異なる値の個数 | `std::vector<int>` |
+| `mo_range_inversions(a, queries)` | $[l,r)$ の転倒数。$l\le i<j<r$ かつ `a[j] < a[i]` の組の数 | `std::vector<long long>` |
+
+- `a` は `std::vector<T>` です。`T` は `<` が狭義弱順序になる型で、`int`、`long long`、`bool`、`unsigned`、`std::string` などが使えます。どちらにも `<` が成り立たない 2 つの値は同じ値とみなし、`==` は使いません。
+- `queries[i]` は $(l,r)$ で、0-indexed の半開区間 $[l,r)$、$0\le l\le r\le N$ です。範囲は `assert` で検査します（`NDEBUG` では無効）。$N=$ `a.size()` と $Q=$ `queries.size()` は `int` の範囲に収めてください。
+- 戻り値は `queries` の登録順で、$i$ 番目が `queries[i]` の答えです。空区間（$l=r$）の答えは $0$、`queries` が空なら空の `std::vector` です。同じ区間の重複も構いません。
+- 転倒は `a[j] < a[i]` が真の組だけを数えるので、同値の組は含みません。`a` がすでに `<` で非減少なら、答えはすべて $0$ です。
+- 内部の `Mo` は既定の設定（`Auto`、自動幅）で動き、順序や幅は変えられません。
+
+使い分けは、求めたいものでそのまま決まります。異なる値の個数なら `mo_range_distinct`、転倒数なら `mo_range_inversions` です。ほかの集計や、`<` で比べられない値には、`Mo` 本体にコールバックを書いてください。
+
+### 仕組み
+
+`mo_range_distinct` は、`a` を値で安定に整列して、各位置 `i` について同じ値の直前の位置 `prev[i]`（なければ $-1$）と直後の位置 `next[i]`（なければ $N$）を求めます。現在の区間が $[L,R)$ のとき、位置 `i` を左端から足す・引くときは `next[i] >= R`、右端から足す・引くときは `prev[i] < L` が成り立つ場合だけ、異なる値が 1 増減します。端の移動を区間単位のコールバック（`solve_batch`）で受け、この条件を連続した添字の比較として数えるので、値ごとの頻度表は引きません。
+
+Mo に渡す前に、次の区間は即答します。残りのクエリだけが Mo で処理されます。
+
+- 長さが `gap` 以下: 全要素が異なるので $r-l$ です。`gap` は、同じ値が再び現れるまでの位置の差の最小値で、再出現がなければ $N$ です。
+- 長さが `absent` より長い: すべての種類を含むので、`a` 全体の異なる値の個数です。`absent` は、各値について「その値を含まない最長の連続区間（配列の先頭側と末尾側を含む）」の長さを求め、その最大を取ったものです。
+
+`mo_range_inversions` は二次オフラインの Mo です。まず、同値を出現順に並べて順位 $\mathrm{rank}_i$ を付けます。$i<j$ のとき、`a[j] < a[i]` と $\mathrm{rank}_i>\mathrm{rank}_j$ は同値なので、順位が互いに異なる列の転倒数に帰着します。
+
+$G(t)$ を先頭 $[0,t)$ の転倒数、$C(l,r)$ を $i<l$、$j<r$、$\mathrm{rank}_i>\mathrm{rank}_j$ を満たす組 $(i,j)$ の数とすると、答えは次の式です（`Algorithm/Mo.hpp` のコメントも参照）。
+
+$$\mathrm{ans}(l,r)=G(r)+\frac{l(l-1)}{2}-G(l)-C(l,r)$$
+
+$i,j<l$ で $\mathrm{rank}_i>\mathrm{rank}_j$ となる組は、順位が互いに異なるので、$l$ 個から 2 個を選ぶ $l(l-1)/2$ 組です。したがって $C(l,r)-l(l-1)/2$ は、$i<l\le j<r$ で順位が逆転する組の数に等しく、$G(r)$ から $G(l)$ とこの数を引いた残りが $[l,r)$ の転倒数です。
+
+$G$ は配列を左から 1 回走査して求めます。$C$ は、Mo で端を動かすたびの変化が「$[0,t)$ のうち順位が $\mathrm{rank}_i$ 未満の要素の数を、動いた区間の $i$ について合計したもの」になります。この照会を移動のたびに処理せず、$t$ ごとに記録しておき、配列を左から走査しながら順位の個数表でまとめて答えます。個数表は順位を約 $\sqrt N$ 個ずつのブロックに分けた 2 段で、要素の追加が $O(\sqrt N)$、照会が $O(1)$ です。
+
+### 関数の計算量
+
+整列、Mo の前処理、本体に分けて示します。
+
+- 値の整列（同値を出現順に並べる）: `T` が 32 ビット以下の整数型なら、$N<4096$ は比較ソートで $O(N\log(N+1))$、$N\ge4096$ は基数ソートで $O(N)$ です。すでに非減少なら線形の検査で済みます。それ以外の型は `std::stable_sort` で、`<` の比較は通常 $O(N\log(N+1))$ 回です。
+- Mo の前処理: 前節「計算量」の並べ替えと同じです。Mo に渡すクエリ数を $Q'$ とすると、$Q'<4096$ なら $O(Q'\log(Q'+1))$、$Q'\ge4096$ なら $O(Q')$ で、`Auto` の標本比較と局所探索の $O(Q')$ が加わります。`mo_range_inversions` では $Q'=Q$、`mo_range_distinct` では即答できなかった $Q'\le Q$ 個です。
+- 本体: `mo_range_distinct` は $O(N+N\sqrt Q+Q)$、`mo_range_inversions` は $O(N\sqrt N+N\sqrt Q+Q)$ です。端の移動の合計が $O(N\sqrt Q+Q)$ で、`mo_range_inversions` ではこれに順位の個数表の更新 $O(N\sqrt N)$ が加わります。
+- 空間: どちらも $O(N+Q)$ です。
+
+## Verify
+
+- [Library Checker Static Range Count Distinct](https://judge.yosupo.jp/problem/static_range_count_distinct): `mo_range_distinct` で答えます（`tests/verify/mo/static_range_count_distinct.test.cpp`）。
+- [Library Checker Static Range Inversions Query](https://judge.yosupo.jp/problem/static_range_inversions_query): `mo_range_inversions` で答えます（`tests/verify/mo/static_range_inversions_query.test.cpp`）。
+- [AtCoder ABC293 G](https://atcoder.jp/contests/abc293/tasks/abc293_g): 2 コールバックの `Mo` で値ごとの個数を更新し、区間内で値が等しい 3 つ組の数を求めます（`tests/verify/mo/abc293_g.test.cpp`）。
+
+`tests/mo.cpp` は、`mo_range_distinct` と `mo_range_inversions` を愚直な計算と比べます。空の配列、`long long`・`bool`・`unsigned`・`std::string`、$N\le40$ のすべての区間、降順に並んだ $N=10^5$ の配列で確認しています。
