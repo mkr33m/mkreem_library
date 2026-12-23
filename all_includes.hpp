@@ -5,6 +5,7 @@
 #include "Algorithm/BidirectionalDoubling.hpp"
 #include "Algorithm/Compression.hpp"
 #include "Algorithm/Doubling.hpp"
+#include "Algorithm/DynamicDoubling.hpp"
 #include "Algorithm/Inversion.hpp"
 #include "Algorithm/LIS.hpp"
 #include "Algorithm/LargestRectangle.hpp"
@@ -76,6 +77,7 @@
 
 // Graph/
 #include "Graph/BipartiteMatching.hpp"
+#include "Graph/DynamicFunctionalGraph.hpp"
 #include "Graph/EulerTour.hpp"
 #include "Graph/EulerTourIndex.hpp"
 #include "Graph/EulerTour_AbelianGroup.hpp"
