@@ -13,6 +13,31 @@ namespace divisors_detail {
 // work[i] * work[n-1-i] == M なので、両端の組を除算なしで同時に書ける。
 template<class T>
 void double_block(T* a, const T* work, std::size_t n, T scale) {
+    if (n >= 2048) {
+        // 出力の前半 n 個に含まれる work の個数を求める。
+        // work[i] と、その対になる work[n-1-i] * scale の大小が境界で入れ替わる。
+        std::size_t lo = n / 2, hi = n;
+        while (lo < hi) {
+            const std::size_t mid = (lo + hi) / 2;
+            if (work[mid] < work[n - 1 - mid] * scale) lo = mid + 1;
+            else hi = mid;
+        }
+        // scale 倍の列を出力の中央に置き、以降の比較から乗算を外す。
+        // i, j の上限は lo, n - lo。従って k = i+j <= lo+j かつ
+        // 2n-1-k >= lo+n-1-i で、両端から書いても未読部分は上書きしない。
+        T* scaled = a + lo;
+        for (std::size_t t = 0; t < n; ++t) scaled[t] = work[t] * scale;
+        std::size_t i = 0;
+        for (std::size_t k = 0; k < n; ++k) {
+            const std::size_t j = k - i;
+            const T x = work[i], y = scaled[j];
+            const T u = scaled[n - 1 - i], v = work[n - 1 - j];
+            a[k] = x < y ? x : y;
+            a[2 * n - 1 - k] = x < y ? u : v;
+            i += x < y;
+        }
+        return;
+    }
     std::size_t i = 0;
     T* right = a + 2 * n;
     for (std::size_t j = 0; a != right; ++j) {

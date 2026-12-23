@@ -31,7 +31,7 @@ Powers trial(U n) {
 
 void check_small(int n, osa_k& table) {
     const auto expected = trial(n);
-    // BinomAnyMod も使う単独の素数判定。小さい n は試し割りで分解を終えるため別に確認する。
+    // BinomAnyMod も使う単独の素数判定。小さい n は表引きや試し割りで分解を終えるため別に確認する。
     CHECK(factorization_detail::is_prime(n) == (expected.size() == 1 && expected[0].second == 1));
     const auto factors = prime_factorize_vector(n);
     CHECK(factors == std::vector<std::pair<int, int>>(expected.begin(), expected.end()));
@@ -84,16 +84,32 @@ void check_boundaries() {
     CHECK(enum_divisors(std::uint8_t(36)) == std::vector<std::uint8_t>({1, 2, 3, 4, 6, 9, 12, 18, 36}));
     CHECK(prime_factorize_vector(std::int16_t(32767)) ==
           std::vector<std::pair<std::int16_t, int>>{{7,1},{31,1},{151,1}});
+    CHECK(prime_factorize_vector(std::numeric_limits<std::uint32_t>::max()) ==
+          std::vector<std::pair<std::uint32_t, int>>{{3,1},{5,1},{17,1},{257,1},{65537,1}});
+    CHECK(enum_divisors(std::uint32_t(4293001441U)) ==
+          std::vector<std::uint32_t>({1, 65521, 4293001441U}));
     CHECK(prime_factorize_vector(std::numeric_limits<long long>::max()) ==
           std::vector<std::pair<long long, int>>{{7,2},{73,1},{127,1},{337,1},{92737,1},{649657,1}});
     check_large(1, {});
-    // 作業配列の切り替えと、最後の素数冪のブロック数が奇数・偶数の両方を確認。
+    // 約数の個数が順に 255, 256, 258 個となり、半分の作業領域が 127, 128, 129 個になる。
+    check_large(65536ULL * 81 * 25, {{2,16},{3,4},{5,2}});
     check_large(128ULL * 2187 * 125, {{2,7},{3,7},{5,3}});
+    check_large((U(1) << 42) * 9 * 5, {{2,42},{3,2},{5,1}});
+    // 最後の素数冪のブロック数が奇数・偶数の両方を確認。
     check_large(128ULL * 2187 * 25, {{2,7},{3,7},{5,2}});
     check_large(256ULL * 2187 * 25, {{2,8},{3,7},{5,2}});
     check_large(256ULL * 2187 * 25 * 7, {{2,8},{3,7},{5,2},{7,1}});
     check_large(256ULL * 2187 * 125, {{2,8},{3,7},{5,3}});
     check_large(256ULL * 2187 * 3125, {{2,8},{3,7},{5,5}});
+    // double_block が長さ 2048 の列をマージする場合。
+    check_large(7420738134810ULL, {{2,1},{3,1},{5,1},{7,1},{11,1},{13,1},{17,1},{19,1},
+                {23,1},{29,1},{31,1},{37,1}});
+    // 32 bit の強擬素数と、2^32 の前後で素数・合成数を確認。
+    check_large(3215031751ULL, {{151,1},{751,1},{28351,1}});
+    check_large(4294967291ULL, {{4294967291ULL,1}});
+    check_large(U(1) << 32, {{2,32}});
+    check_large((U(1) << 32) + 1, {{641,1},{6700417,1}});
+    check_large(4294967311ULL, {{4294967311ULL,1}});
     check_large(4295098369ULL, {{65537,2}});
     // 平方差の探索回数、p-1 法・ECM、遅延正規化の切り替えを挟む素数の積。
     for (U q : {1570697, 1570729}) check_large(700001 * q, {{700001,1},{q,1}});
@@ -133,6 +149,9 @@ int main() {
     check_boundaries();
     osa_k table(100000);
     for (int i = 1; i <= 100000; ++i) check_small(i, table);
+    // 2^20 を挟み、試し割りの最後の素数とその次の素数の平方も調べる。
+    for (int n : {131 * 7993, 131 * 8009, 1021 * 1021, 1031 * 1031, 1048573, 1048583})
+        check_small(n, table);
     osa_k bigger(1500000);
     for (int n : {720720, 831600, 1441440, 1500000}) {
         const auto d = bigger.enum_divisors(n);
@@ -160,6 +179,9 @@ int main() {
         const U a = i == 0 ? 4 * n - 1 : rng() % (4 * n);
         const U b = i == 0 ? 4 * n - 1 : rng() % (4 * n);
         factorization_detail::LazyMontgomery m(n);
+        const U x = a % (2 * n), y = b % (2 * n);
+        CHECK(m.sum(x, y) < 4 * n && m.sum(x, y) % n == (x + y) % n);
+        CHECK(m.diff(x, y) < 4 * n && m.diff(x, y) % n == (x + 2 * n - y) % n);
         const U c = m.mul(a, b);
         CHECK(c < 2 * n && m.norm(c) == c % n);
         CHECK(__uint128_t(c) * m.one % n == __uint128_t(a) * b % n);
@@ -167,7 +189,8 @@ int main() {
     for (int i = 0; i < 50000; ++i) {
         const U n = rng() | 3, a = rng() % n, b = rng() % n;
         factorization_detail::Montgomery m(n);
-        CHECK(m.add(a, b) == (__uint128_t(a) + b) % n);
+        CHECK(m.sum(a, b) == (__uint128_t(a) + b) % n);
+        CHECK(m.diff(a, b) == (__uint128_t(a) + n - b) % n);
         CHECK(m.mul(m.mul(a, m.r2), b) == __uint128_t(a) * b % n);
     }
 #endif
