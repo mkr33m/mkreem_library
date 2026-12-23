@@ -5,7 +5,15 @@
 
 ## 常用ライブラリ
 
-提出用テンプレートでは `#include "default_includes.hpp"` を使用し、必要なライブラリだけ個別に追加できます。
+提出用の `default_includes.hpp` には `Input.hpp`、`Debug.hpp`、`macros.hpp` の3件だけを登録しています。
+ほかのライブラリは、使う問題で個別にインクルードしてください。
+
+```cpp
+#include "default_includes.hpp"
+#include "DataStructure/UnionFind.hpp"  // UnionFind を使う場合
+```
+
+`Input.hpp` は128ビット整数の入出力用に `INT128.hpp` を内部で読み込みます。
 
 - `python3 gen.py add RollingHash`：常用ライブラリに追加
 - `python3 gen.py remove RollingHash`：常用ライブラリから解除
@@ -13,5 +21,5 @@
 - `python3 gen.py search Doubling`：ライブラリの検索
 - `python3 gen.py`：一括インクルードヘッダーを再生成
 
-全ライブラリ用の `all_includes.hpp` は従来どおり使用できます。
+`all_includes.hpp` は全ライブラリをまとめてコンパイルする検証に使います。
 詳しくは [常用ライブラリの使い方](docs/default_includes.md) を参照してください。

@@ -12,7 +12,7 @@ for mode in assert eq; do
   fi
   grep -Fq "failure-$mode" "$RUNNER_TEMP/debug-$mode.log"
 done
-# macros.hpp is included before Debug.hpp in both generated entry points.
+# Check that all(a) and debug(a) work together in both generated headers.
 for header in all_includes.hpp default_includes.hpp; do
   printf '#define LOCAL\n#include "%s"\nint main() { std::vector<int> a; std::sort(all(a)); debug(a); }\n' "$header" |
     g++ -I. -std=gnu++20 -DNDEBUG -fsyntax-only -x c++ -

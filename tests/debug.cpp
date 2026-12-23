@@ -1,6 +1,13 @@
 #define LOCAL
 #include "../Others/Debug.hpp"
 #include "../default_includes.hpp"
+#include "../DataStructure/Segtree.hpp"
+#include "../DataStructure/UnionFind.hpp"
+#include "../Graph/Graph.hpp"
+#include "../Graph/Tree.hpp"
+#include "../Others/INT128.hpp"
+#include "../Others/Ops.hpp"
+#include "../String/Grid.hpp"
 #include "../Math/Matrix.hpp"
 #include "../String/AhoCorasick.hpp"
 #include "../String/RollingHash.hpp"
