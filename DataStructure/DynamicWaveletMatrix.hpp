@@ -9,19 +9,25 @@
 
 namespace wavelet_detail {
 
-// 256 bit の葉を持つ AVL 木。挿入・削除と同じ走査で直前の 1 の個数も得る。
+// 内部節点は正の添字、葉は添字のビット反転。0 は空の木。
+// 左部分木の長さと 1 の個数を親にまとめ、各段の探索で子の読み出しを 1 回にする。
 class DynamicBits {
     using Word = std::uint64_t;
-    static constexpr int words = 4;
+    static constexpr int words = 8;
     static constexpr int capacity = words * 64;
-    struct Node {
-        int left = 0, right = 0, length = 0, ones = 0, height = 1;
+    struct Branch {
+        int child[2], split, ones, height;
+    };
+    struct Leaf {
         Word data[words]{};
+        int length = 0;
 
         int rank(int i) const {
-            int res = 0;
-            for (int j = 0; j < (i >> 6); ++j) res += popcount(data[j]);
-            if (i & 63) res += popcount(data[i >> 6] & ((Word(1) << (i & 63)) - 1));
+            // 端がちょうど 512 の場合も最後のワード内で数える。
+            if (!i) return 0;
+            const int last = (i - 1) >> 6;
+            int res = popcount(data[last] << ((-i) & 63));
+            for (int j = 0; j < last; ++j) res += popcount(data[j]);
             return res;
         }
 
@@ -33,234 +39,379 @@ class DynamicBits {
             const Word mask = (Word(1) << s) - 1;
             data[j] = (data[j] & mask) | ((data[j] & ~mask) << 1) | (Word(b) << s);
             ++length;
-            ones += b;
         }
 
-        void erase(int i, bool b) {
+        void erase(int i) {
             const int j = i >> 6;
             const Word mask = (Word(1) << (i & 63)) - 1;
             data[j] = (data[j] & mask) | ((data[j] >> 1) & ~mask);
             --length;
-            ones -= b;
             for (int k = j; k < (length >> 6); ++k) {
                 data[k] |= data[k + 1] << 63;
                 data[k + 1] >>= 1;
             }
         }
     };
-    std::vector<Node> nodes_{Node{}};
-    int root_ = 0, free_ = 0;
 
-    int make() {
-        if (free_ == 0) {
-            nodes_.emplace_back();
-            return int(nodes_.size()) - 1;
+    std::vector<Branch> tree_{Branch{}};
+    std::vector<Leaf> leaves_;
+    int root_ = 0, free_branch_ = 0, free_leaf_ = 0;
+    int length_ = 0, ones_ = 0;
+
+    int make_leaf() {
+        if (!free_leaf_) {
+            leaves_.emplace_back();
+            return ~int(leaves_.size() - 1);
         }
-        int p = free_;
-        free_ = nodes_[p].left;
-        nodes_[p] = Node{};
+        int p = free_leaf_;
+        free_leaf_ = leaves_[~p].length;
+        leaves_[~p] = Leaf{};
+        return p;
+    }
+    int make_branch() {
+        if (!free_branch_) {
+            tree_.emplace_back();
+            return int(tree_.size()) - 1;
+        }
+        int p = free_branch_;
+        free_branch_ = tree_[p].child[0];
         return p;
     }
     void release(int p) {
-        nodes_[p].left = free_;
-        free_ = p;
+        if (p < 0) {
+            leaves_[~p].length = free_leaf_;
+            free_leaf_ = p;
+        } else {
+            tree_[p].child[0] = free_branch_;
+            free_branch_ = p;
+        }
     }
 
-    int pull(int p) {
-        Node& a = nodes_[p];
-        const Node& l = nodes_[a.left];
-        const Node& r = nodes_[a.right];
-        a.length = l.length + r.length;
-        a.ones = l.ones + r.ones;
-        a.height = 1 + std::max(l.height, r.height);
+    int height(int p) const { return p < 0 ? 1 : tree_[p].height; }
+    int fix(int p) {
+        Branch& a = tree_[p];
+        a.height = 1 + std::max(height(a.child[0]), height(a.child[1]));
         return p;
     }
     int diff(int p) const {
-        return nodes_[nodes_[p].left].height - nodes_[nodes_[p].right].height;
+        return height(tree_[p].child[0]) - height(tree_[p].child[1]);
     }
     int rotate_right(int p) {
-        int q = nodes_[p].left;
-        nodes_[p].left = nodes_[q].right;
-        nodes_[q].right = pull(p);
-        return pull(q);
+        Branch& a = tree_[p];
+        const int q = a.child[0];
+        Branch& b = tree_[q];
+        a.child[0] = b.child[1];
+        a.split -= b.split;
+        a.ones -= b.ones;
+        b.child[1] = fix(p);
+        return fix(q);
     }
     int rotate_left(int p) {
-        int q = nodes_[p].right;
-        nodes_[p].right = nodes_[q].left;
-        nodes_[q].left = pull(p);
-        return pull(q);
+        Branch& a = tree_[p];
+        const int q = a.child[1];
+        Branch& b = tree_[q];
+        a.child[1] = b.child[0];
+        b.split += a.split;
+        b.ones += a.ones;
+        b.child[0] = fix(p);
+        return fix(q);
     }
     int balance(int p) {
-        Node& a = nodes_[p];
+        Branch& a = tree_[p];
         const int d = diff(p);
         if (d > 1) {
-            if (diff(a.left) < 0) a.left = rotate_left(a.left);
+            if (diff(a.child[0]) < 0) a.child[0] = rotate_left(a.child[0]);
             return rotate_right(p);
         }
         if (d < -1) {
-            if (diff(a.right) > 0) a.right = rotate_right(a.right);
+            if (diff(a.child[1]) > 0) a.child[1] = rotate_right(a.child[1]);
             return rotate_left(p);
         }
-        return pull(p);
+        return fix(p);
     }
 
     template <class U>
-    int build_node(const std::vector<U>& v, int h, int l, int r) {
-        const int p = make();
+    int build_node(const std::vector<U>& v, int h, int l, int r, bool same) {
         if (r - l > capacity) {
-            int mid = l + (r - l) / 2;
-            nodes_[p].left = build_node(v, h, l, mid);
-            nodes_[p].right = build_node(v, h, mid, r);
-            return pull(p);
+            const int p = make_branch(), mid = l + (r - l) / 2;
+            const int start = ones_;
+            const int a = build_node(v, h, l, mid, same);
+            const int left = ones_ - start;
+            const int b = build_node(v, h, mid, r, same);
+            tree_[p] = {{a, b}, mid - l, left, 0};
+            return fix(p);
         }
-        Node& a = nodes_[p];
+        const int p = make_leaf();
+        Leaf& a = leaves_[~p];
         a.length = r - l;
-        for (int i = 0; i < a.length; ++i) {
-            const int b = (v[l + i] >> h) & 1;
-            a.data[i >> 6] |= Word(b) << (i & 63);
-            a.ones += b;
+        if (same) {
+            if ((v[l] >> h) & 1) {
+                std::fill_n(a.data, a.length >> 6, ~Word(0));
+                const int rem = a.length & 63;
+                if (rem) a.data[a.length >> 6] = (Word(1) << rem) - 1;
+                ones_ += a.length;
+            }
+            return p;
+        }
+        for (int start = 0; start < a.length; start += 64) {
+            Word x = 0;
+            const int len = std::min(64, a.length - start);
+            for (int j = 0; j < len; ++j) x |= Word((v[l + start + j] >> h) & 1) << j;
+            a.data[start >> 6] = x;
+            ones_ += popcount(x);
         }
         return p;
     }
 
-    int insert_node(int p, int i, bool b, int& before) {
-        if (!nodes_[p].left) {
-            if (nodes_[p].length < capacity) {
-                before += nodes_[p].rank(i);
-                nodes_[p].insert(i, b);
+    // 挿入中に vector が再確保されることがある。再帰をまたいで参照を保持しない。
+    int insert_node(int p, int i, bool b, int& before, bool& changed) {
+        if (p < 0) {
+            if (leaves_[~p].length < capacity) {
+                Leaf& a = leaves_[~p];
+                before += a.rank(i);
+                a.insert(i, b);
                 return p;
             }
-            const int l = make(), r = make();
-            Node& a = nodes_[p];
-            a.left = l;
-            a.right = r;
-            nodes_[l].length = nodes_[r].length = capacity / 2;
-            nodes_[l].ones = a.rank(capacity / 2);
-            nodes_[r].ones = a.ones - nodes_[l].ones;
-            std::copy_n(a.data, words / 2, nodes_[l].data);
-            std::copy_n(a.data + words / 2, words / 2, nodes_[r].data);
+            const int r = make_leaf(), q = make_branch();
+            Leaf& a = leaves_[~p];
+            Leaf& c = leaves_[~r];
+            a.length = c.length = capacity / 2;
+            std::copy_n(a.data + words / 2, words / 2, c.data);
+            std::fill_n(a.data + words / 2, words / 2, Word(0));
+            tree_[q] = {{p, r}, capacity / 2, a.rank(capacity / 2), 2};
+            changed = true;
+            p = q;
         }
-        const int l = nodes_[p].left;
-        if (i < nodes_[l].length) {
-            nodes_[p].left = insert_node(l, i, b, before);
+        const bool right = i >= tree_[p].split;
+        if (right) {
+            before += tree_[p].ones;
+            i -= tree_[p].split;
         } else {
-            before += nodes_[l].ones;
-            nodes_[p].right = insert_node(nodes_[p].right, i - nodes_[l].length, b, before);
+            ++tree_[p].split;
+            tree_[p].ones += b;
         }
+        const int child = insert_node(tree_[p].child[right], i, b, before, changed);
+        if (!changed) return p;
+        tree_[p].child[right] = child;
         return balance(p);
-    }
-
-    void replace_node(int p, int i, bool b, int& before, bool& old) {
-        Node& a = nodes_[p];
-        if (a.left) {
-            const Node& l = nodes_[a.left];
-            if (i < l.length) replace_node(a.left, i, b, before, old);
-            else {
-                before += l.ones;
-                replace_node(a.right, i - l.length, b, before, old);
-            }
-        } else {
-            before += a.rank(i);
-            old = a.test(i);
-            if (old != b) a.data[i >> 6] ^= Word(1) << (i & 63);
-        }
-        if (old != b) a.ones += int(b) - int(old);
     }
 
     // 分割直後の併合を避ける。末尾の未使用ビットは常に 0。
     int join_leaves(int p) {
-        Node& a = nodes_[p];
-        const Node& l = nodes_[a.left];
-        const Node& r = nodes_[a.right];
-        std::copy_n(l.data, words, a.data);
-        const int shift = l.length & 63, start = l.length >> 6;
-        for (int j = 0; j * 64 < r.length; ++j) {
-            a.data[start + j] |= r.data[j] << shift;
-            if (shift && start + j + 1 < words) a.data[start + j + 1] |= r.data[j] >> (64 - shift);
+        const int l = tree_[p].child[0], r = tree_[p].child[1];
+        Leaf& a = leaves_[~l];
+        const Leaf& b = leaves_[~r];
+        const int shift = a.length & 63, start = a.length >> 6;
+        for (int j = 0; j * 64 < b.length; ++j) {
+            a.data[start + j] |= b.data[j] << shift;
+            if (shift && start + j + 1 < words) a.data[start + j + 1] |= b.data[j] >> (64 - shift);
         }
-        a.length = l.length + r.length;
-        a.ones = l.ones + r.ones;
-        release(a.left);
-        release(a.right);
-        a.left = a.right = 0;
-        a.height = 1;
-        return p;
+        a.length += b.length;
+        release(r);
+        release(p);
+        return l;
     }
 
-    int erase_node(int p, int i, int& before, bool& b) {
-        Node& a = nodes_[p];
-        if (!a.left) {
+    int erase_node(int p, int i, int& before, bool& b, bool& changed) {
+        if (p < 0) {
+            Leaf& a = leaves_[~p];
             before += a.rank(i);
             b = a.test(i);
-            a.erase(i, b);
+            a.erase(i);
             if (a.length) return p;
+            changed = true;
             release(p);
             return 0;
         }
-        const Node& l = nodes_[a.left];
-        if (i < l.length) a.left = erase_node(a.left, i, before, b);
-        else {
-            before += l.ones;
-            a.right = erase_node(a.right, i - l.length, before, b);
+        Branch& a = tree_[p];
+        const bool right = i >= a.split;
+        if (right) {
+            before += a.ones;
+            i -= a.split;
         }
-        if (!a.left || !a.right) {
-            const int child = a.left + a.right;
-            release(p);
-            return child;
+        const int child = erase_node(a.child[right], i, before, b, changed);
+        if (!right) {
+            --a.split;
+            a.ones -= b;
         }
-        if (a.height == 2 && a.length - 1 <= capacity * 3 / 4) return join_leaves(p);
-        return balance(p);
+        if (changed) {
+            if (!child) {
+                const int other = a.child[!right];
+                release(p);
+                return other;
+            }
+            a.child[right] = child;
+            return balance(p);
+        }
+        if (a.height == 2 && a.split + leaves_[~a.child[1]].length <= capacity * 3 / 4) {
+            changed = true;
+            return join_leaves(p);
+        }
+        return p;
+    }
+
+    void replace_node(int p, int i, bool b, int& before, bool& old) {
+        if (p < 0) {
+            Leaf& a = leaves_[~p];
+            before += a.rank(i);
+            old = a.test(i);
+            if (old != b) a.data[i >> 6] ^= Word(1) << (i & 63);
+            return;
+        }
+        Branch& a = tree_[p];
+        if (i < a.split) {
+            replace_node(a.child[0], i, b, before, old);
+            a.ones += int(b) - int(old);
+        } else {
+            before += a.ones;
+            replace_node(a.child[1], i - a.split, b, before, old);
+        }
+    }
+
+    void step(int& p, int& i, int& before) const {
+        const Branch& a = tree_[p];
+        const bool right = i >= a.split;
+        before += right ? a.ones : 0;
+        i -= right ? a.split : 0;
+        p = a.child[right];
     }
 
 public:
     template <class U>
-    void build(const std::vector<U>& v, int h) {
-        nodes_.resize(1);
-        free_ = 0;
-        nodes_.reserve(4 * (v.size() / capacity + 1));
-        root_ = v.empty() ? 0 : build_node(v, h, 0, int(v.size()));
+    void build(const std::vector<U>& v, int h, bool same = false) {
+        tree_.resize(1);
+        leaves_.clear();
+        free_branch_ = free_leaf_ = 0;
+        tree_.reserve(2 * (v.size() / capacity + 1));
+        leaves_.reserve(2 * (v.size() / capacity + 1));
+        length_ = int(v.size());
+        ones_ = 0;
+        root_ = v.empty() ? 0 : build_node(v, h, 0, length_, same);
     }
-    int zeros() const { return nodes_[root_].length - nodes_[root_].ones; }
+    int zeros() const { return length_ - ones_; }
+    bool uniform() const { return !ones_ || ones_ == length_; }
 
     template <bool GetBit>
     std::pair<int, bool> prefix(int i) const {
+        if (uniform()) return {ones_ ? i : 0, GetBit && ones_ != 0};
         int p = root_, before = 0;
-        while (nodes_[p].left) {
-            const int l = nodes_[p].left;
-            if (i < nodes_[l].length) p = l;
-            else {
-                before += nodes_[l].ones;
-                i -= nodes_[l].length;
-                p = nodes_[p].right;
-            }
-        }
-        return {before + nodes_[p].rank(i), GetBit && nodes_[p].test(i)};
+        while (p > 0) step(p, i, before);
+        const Leaf& a = leaves_[~p];
+        return {before + a.rank(i), GetBit && a.test(i)};
     }
-    int rank(int i) const {
-        const Node& root = nodes_[root_];
-        if (!root.ones) return 0;
-        if (root.ones == root.length) return i;
-        return prefix<false>(i).first;
+    int rank(int i) const { return prefix<false>(i).first; }
+
+    // 共通の経路をまとめて降り、分岐後は独立な左右の読み出しを重ねる。
+    std::pair<int, int> ranks(int l, int r) const {
+        if (uniform()) return {ones_ ? l : 0, ones_ ? r : 0};
+        if (!l) return {0, r == length_ ? ones_ : rank(r)};
+        if (r == length_) return {rank(l), ones_};
+        int p = root_, u = 0;
+        while (p > 0) {
+            const Branch& a = tree_[p];
+            if (l < a.split && r > a.split) break;
+            const bool right = l >= a.split;
+            u += right ? a.ones : 0;
+            l -= right ? a.split : 0;
+            r -= right ? a.split : 0;
+            p = a.child[right];
+        }
+        if (p < 0) {
+            const Leaf& a = leaves_[~p];
+            return {u + a.rank(l), u + a.rank(r)};
+        }
+        int q = p, v = u;
+        do {
+            step(p, l, u);
+            step(q, r, v);
+        } while (p > 0 && q > 0);
+        while (p > 0) step(p, l, u);
+        while (q > 0) step(q, r, v);
+        return {u + leaves_[~p].rank(l), v + leaves_[~q].rank(r)};
     }
     std::pair<int, bool> replace(int i, bool b) {
-        const Node& root = nodes_[root_];
-        if (!b && !root.ones) return {0, false};
-        if (b && root.ones == root.length) return {i, true};
+        if (!b && !ones_) return {0, false};
+        if (b && ones_ == length_) return {i, true};
         int before = 0;
         bool old = false;
         replace_node(root_, i, b, before, old);
+        ones_ += int(b) - int(old);
         return {before, old};
+    }
+    // 書き換えで削除・挿入位置が異なるとき、両方の経路を同時に辿る。
+    // 左の子へ進んだ節点だけを記録する。葉数が INT_MAX 以下の AVL 木の高さは 46 未満。
+    void move(int& i, int& j, bool b) {
+        struct Path {
+            int p, pos, sum = 0, count = 0;
+            Branch* left[48];
+            explicit Path(int root, int index) : p(root), pos(index) {}
+            void descend(Branch& a) {
+                const bool right = pos >= a.split;
+                left[count] = &a;
+                count += !right;
+                sum += right ? a.ones : 0;
+                pos -= right ? a.split : 0;
+                p = a.child[right];
+            }
+        };
+        // j は削除後の列での挿入位置。元の列では i より後なら 1 つ右を見る。
+        Path x(root_, i), y(root_, j + (i < j));
+        int parent = 0;
+        while (x.p > 0 && y.p > 0) {
+            parent = x.p;
+            x.descend(tree_[x.p]);
+            y.descend(tree_[y.p]);
+        }
+        while (x.p > 0) {
+            parent = x.p;
+            x.descend(tree_[x.p]);
+        }
+        while (y.p > 0) y.descend(tree_[y.p]);
+        Leaf& a = leaves_[~x.p];
+        Leaf& c = leaves_[~y.p];
+        const Branch& z = tree_[parent];
+        if (x.p != y.p && (c.length == capacity || a.length == 1 ||
+            (z.height == 2 && z.split + leaves_[~z.child[1]].length <= capacity * 3 / 4 + 1))) {
+            // 分割・併合・空葉の削除が必要なときだけ平衡化を含む経路を使う。
+            auto [u, old] = erase(i);
+            i = old ? zeros() + u : i - u;
+            const int v = insert(j, b);
+            j = b ? zeros() + v : j - v;
+            return;
+        }
+        const bool old = a.test(x.pos);
+        const int u = x.sum + a.rank(x.pos);
+        const int v = y.sum + c.rank(y.pos) - (i < j && old);
+        const int old_zeros = zeros();
+        a.erase(x.pos);
+        c.insert(y.pos - (x.p == y.p && i < j), b);
+        for (int k = 0; k < x.count; ++k) {
+            --x.left[k]->split;
+            x.left[k]->ones -= old;
+        }
+        for (int k = 0; k < y.count; ++k) {
+            ++y.left[k]->split;
+            y.left[k]->ones += b;
+        }
+        ones_ += int(b) - int(old);
+        i = old ? old_zeros + u : i - u;
+        j = b ? zeros() + v : j - v;
     }
     int insert(int i, bool b) {
         int before = 0;
-        if (!root_) root_ = make();
-        root_ = insert_node(root_, i, b, before);
+        bool changed = false;
+        if (!root_) root_ = make_leaf();
+        root_ = insert_node(root_, i, b, before, changed);
+        ++length_;
+        ones_ += b;
         return before;
     }
     std::pair<int, bool> erase(int i) {
         int before = 0;
-        bool b = false;
-        root_ = erase_node(root_, i, before, b);
+        bool b = false, changed = false;
+        root_ = erase_node(root_, i, before, b, changed);
+        --length_;
+        ones_ -= b;
         return {before, b};
     }
 };
@@ -297,7 +448,7 @@ class DynamicWaveletMatrix {
         int h = width, res = 0;
         for (const auto& a : layers_) {
             if (l == r) break;
-            const int u = a.rank(l), v = a.rank(r);
+            const auto [u, v] = a.ranks(l, r);
             if ((q >> --h) & 1) {
                 res += r - l - (v - u);
                 l = a.zeros() + u;
@@ -318,11 +469,18 @@ public:
         assert(a.size() <= INT_MAX);
         n_ = int(a.size());
         std::vector<U> cur(n_), next(n_);
-        for (int i = 0; i < n_; ++i) cur[i] = encode(a[i]);
+        const U base = n_ ? encode(a[0]) : U(0);
+        U varying = 0;
+        for (int i = 0; i < n_; ++i) {
+            cur[i] = encode(a[i]);
+            varying |= cur[i] ^ base;
+        }
         int h = width;
         for (auto& layer : layers_) {
-            layer.build(cur, --h);
+            --h;
+            layer.build(cur, h, !((varying >> h) & 1));
             if (!h) break;
+            if (layer.uniform()) continue;
             int pos[2] = {0, layer.zeros()};
             for (U q : cur) next[pos[(q >> h) & 1]++] = q;
             cur.swap(next);
@@ -360,6 +518,7 @@ public:
         const U q = encode(x);
         for (auto& a : layers_) {
             const bool b = (q >> --h) & 1;
+            if (a.uniform() && b == (a.zeros() == 0)) continue;
             if (i == j) {
                 // 共通接頭辞が長いときは木の構造を変えず、各段を 1 回だけ辿る。
                 const int z = a.zeros();
@@ -368,10 +527,7 @@ public:
                 j = b ? a.zeros() + u : j - u;
                 continue;
             }
-            auto [u, old] = a.erase(i);
-            i = old ? a.zeros() + u : i - u;
-            const int v = a.insert(j, b);
-            j = b ? a.zeros() + v : j - v;
+            a.move(i, j, b);
         }
     }
     T access(int i) const {
@@ -391,7 +547,7 @@ public:
         int h = width;
         for (const auto& a : layers_) {
             if (l == r) break;
-            const int u = a.rank(l), v = a.rank(r);
+            const auto [u, v] = a.ranks(l, r);
             const bool b = (q >> --h) & 1;
             l = b ? a.zeros() + u : l - u;
             r = b ? a.zeros() + v : r - v;
@@ -411,7 +567,8 @@ public:
         assert(0 <= k && k < r - l);
         U q = 0;
         for (const auto& a : layers_) {
-            const int u = a.rank(l), v = a.rank(r), first = r - l - (v - u);
+            const auto [u, v] = a.ranks(l, r);
+            const int first = r - l - (v - u);
             const bool b = k >= first;
             if (b) k -= first;
             q = U((q << 1) | b);
