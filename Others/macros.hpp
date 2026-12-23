@@ -1,7 +1,9 @@
 #ifndef macros_HPP
 #define macros_HPP
 
+#include <algorithm>
 #include <cassert>
+#include <functional>
 #include <climits>
 #include <cmath>
 #include <queue>
@@ -16,14 +18,21 @@ using ld = long double;
 #define LLINF 1000000039000000039
 #define IMAX INT_MAX
 #define IMIN INT_MIN
-#define LLMAX LONG_LONG_MAX
-#define LLMIN LONG_LONG_MIN
+#define LLMAX LLONG_MAX
+#define LLMIN LLONG_MIN
 #define BIT(i) (1LL << (i))
-#define tbit(n, k) ((n >> k) & 1) // nの（上から）kビット目
-#define bit(n, k) (n & (1LL << (k))) // nの（下から）kビット目
 #define PI acosl(-1)
-#define inr(l, x, r) (l <= x && x < r)
-#define einr(l, x, r) (l <= x && x <= r)
+
+// tbit は 0/1、bit は元の位置にビットを残したマスク値を返す。
+template <class T, class K>
+constexpr auto tbit(const T& n, K k) { return (n >> k) & 1; }
+template <class T, class K>
+constexpr auto bit(const T& n, K k) { return n & (1LL << k); }
+template <class L, class X, class R>
+constexpr bool inr(const L& l, const X& x, const R& r) { return l <= x && x < r; }
+template <class L, class X, class R>
+constexpr bool einr(const L& l, const X& x, const R& r) { return l <= x && x <= r; }
+
 #define rep(i, a, b) for(int i = (a); i < (b); i++)
 #define erep(i, a, b) for(int i = (a); i <= (b); i++)
 #define rrep(i, a, b) for(int i = (a); i >= (b); i--)
@@ -83,31 +92,31 @@ constexpr void for_each_subset(ll mask, F&& f) {
 #define llpcnt(x) __builtin_popcountll(x)
 // 1D
 #define VC(name, type, ...) \
-    vector<type> name( \
+    std::vector<type> name( \
         __VA_ARGS__ \
     )
 // 2D
 #define VVC(name, type, a, ...) \
-    vector<vector<type>> name( \
-        (a), vector<type>( \
+    std::vector<std::vector<type>> name( \
+        (a), std::vector<type>( \
             __VA_ARGS__ \
         ) \
     )
 // 3D
 #define VVVC(name, type, a, b, ...) \
-    vector<vector<vector<type>>> name( \
-        (a), vector<vector<type>>( \
-            (b), vector<type>( \
+    std::vector<std::vector<std::vector<type>>> name( \
+        (a), std::vector<std::vector<type>>( \
+            (b), std::vector<type>( \
                 __VA_ARGS__ \
             ) \
         ) \
     )
 // 4D
 #define VVVVC(name, type, a, b, c, ...) \
-    vector<vector<vector<vector<type>>>> name( \
-        (a), vector<vector<vector<type>>>( \
-            (b), vector<vector<type>>( \
-                (c), vector<type>( \
+    std::vector<std::vector<std::vector<std::vector<type>>>> name( \
+        (a), std::vector<std::vector<std::vector<type>>>( \
+            (b), std::vector<std::vector<type>>( \
+                (c), std::vector<type>( \
                     __VA_ARGS__ \
                 ) \
             ) \
@@ -115,11 +124,11 @@ constexpr void for_each_subset(ll mask, F&& f) {
     )
 // 5D
 #define VVVVVC(name, type, a, b, c, d, ...) \
-    vector<vector<vector<vector<vector<type>>>>> name( \
-        (a), vector<vector<vector<vector<type>>>>( \
-            (b), vector<vector<vector<type>>>( \
-                (c), vector<vector<type>>( \
-                    (d), vector<type>( \
+    std::vector<std::vector<std::vector<std::vector<std::vector<type>>>>> name( \
+        (a), std::vector<std::vector<std::vector<std::vector<type>>>>( \
+            (b), std::vector<std::vector<std::vector<type>>>( \
+                (c), std::vector<std::vector<type>>( \
+                    (d), std::vector<type>( \
                         __VA_ARGS__ \
                     ) \
                 ) \
@@ -128,12 +137,12 @@ constexpr void for_each_subset(ll mask, F&& f) {
     )
 // 6D
 #define VVVVVVC(name, type, a, b, c, d, e, ...) \
-    vector<vector<vector<vector<vector<vector<type>>>>>> name( \
-        (a), vector<vector<vector<vector<vector<type>>>>>( \
-            (b), vector<vector<vector<vector<type>>>>( \
-                (c), vector<vector<vector<type>>>( \
-                    (d), vector<vector<type>>( \
-                        (e), vector<type>( \
+    std::vector<std::vector<std::vector<std::vector<std::vector<std::vector<type>>>>>> name( \
+        (a), std::vector<std::vector<std::vector<std::vector<std::vector<type>>>>>( \
+            (b), std::vector<std::vector<std::vector<std::vector<type>>>>( \
+                (c), std::vector<std::vector<std::vector<type>>>( \
+                    (d), std::vector<std::vector<type>>( \
+                        (e), std::vector<type>( \
                             __VA_ARGS__ \
                         ) \
                     ) \
@@ -141,18 +150,18 @@ constexpr void for_each_subset(ll mask, F&& f) {
             ) \
         ) \
     )
-template <typename T>
-int lwb(const std::vector<T>& vec, const T& x){
-    return lower_bound(all(vec), x) - vec.begin();
+template <typename T, typename U = T>
+int lwb(const std::vector<T>& vec, const U& x) {
+    return static_cast<int>(std::lower_bound(all(vec), x) - vec.begin());
+}
+template <typename T, typename U = T>
+int upb(const std::vector<T>& vec, const U& x) {
+    return static_cast<int>(std::upper_bound(all(vec), x) - vec.begin());
 }
 template <typename T>
-int upb(const std::vector<T>& vec, const T& x){
-    return upper_bound(all(vec), x) - vec.begin();
-}
+T max(const std::vector<T>& vec){ return *std::max_element(all(vec)); }
 template <typename T>
-T max(const std::vector<T>& vec){ return *max_element(all(vec)); }
-template <typename T>
-T min(const std::vector<T>& vec){ return *min_element(all(vec)); }
+T min(const std::vector<T>& vec){ return *std::min_element(all(vec)); }
 template <typename T>
 T rad(const T& x){ return x * PI/180; }
 template <typename T>

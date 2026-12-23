@@ -491,8 +491,9 @@ inline std::vector<Point> cross_point(const Circle& c, const Segment& s) {
     if (s.a == s.b) return cross_point(c, static_cast<const Line&>(s));
     ld length = distance(s.a, s.b);
     Point unit = (s.b - s.a) / length;
-    ld tolerance = EPS * std::min(1.0L, length)
-        + detail::roundoff * (length + distance(s.a, c.p) + c.r);
+    // 短い半径を線分長基準の許容幅で覆わない。端点反転でも同じ幅を使う。
+    ld tolerance = EPS * std::min({1.0L, length, c.r})
+        + detail::roundoff * (length + c.r + std::max(distance(s.a, c.p), distance(s.b, c.p)));
     auto points = cross_point(c, static_cast<const Line&>(s));
     points.erase(std::remove_if(points.begin(), points.end(), [&](Point p) {
         ld along = dot(unit, p - s.a);
