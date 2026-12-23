@@ -65,16 +65,21 @@ int main() {
 }
 ```
 
-modint で mod の計算をするときは、型 `T` に modint を指定します。ACL を使う場合の例です。
+modint で mod の計算をするときは、型 `T` に modint を指定します。ACL を使う場合の、単独でコンパイルできる例です。
 
 ```cpp
+#include <iostream>
+#include <vector>
 #include <atcoder/modint>
-using mint = atcoder::modint998244353;
+#include "DataStructure/LazySegtree.hpp"
 
-std::vector<mint> a(n);
-RangeAffineSum<mint> seg(a);
-seg.apply(l, r, b, c);          // [l, r) の各要素を b * x + c にする（b、c は int でもよい）
-std::cout << seg.sum(l, r).val() << '\n';
+int main() {
+    using mint = atcoder::modint998244353;
+    std::vector<mint> a = {1, 2, 3, 4};
+    RangeAffineSum<mint> seg(a);
+    seg.apply(1, 4, 2, 1);  // [1, 4) の各要素を 2 * x + 1 にする。{1, 5, 7, 9}
+    std::cout << seg.sum(0, 4).val() << ' ' << seg.sum(1, 3).val() << '\n';  // 22 12
+}
 ```
 
 ## 共通の操作
@@ -89,7 +94,7 @@ std::cout << seg.sum(l, r).val() << '\n';
 | `max_right(l, f)` | `f(prod(l, r))` が真となる最大の `r`（$l\le r\le N$）。 | $O(\log N)$ |
 | `min_left(r, f)` | `f(prod(l, r))` が真となる最小の `l`（$0\le l\le r$）。 | $O(\log N)$ |
 
-`Node` は集計値をまとめた構造体です。`f` は `Node` を受け取る述語で、`f(Node{})` が真で、区間を広げると真から偽へ高々一度だけ変わる（単調な）ものにします。`f(Node{})` は `assert` で検査します。`[](const auto& x) { return x.sum <= K; }` のように書くと、3 種類のどれにも使えます。
+`Node` は集計値をまとめた構造体です。`f` は `Node` を受け取る述語で、`f(Node{})` が真で、区間を広げると真から偽へ高々一度だけ変わる（単調な）ものにします。`f(Node{})` は `assert` で検査します。`[](const auto& x) { return x.len <= k; }`（$k\ge0$）のような `len` だけを使う述語は、3 種類のどれにも使えます。`x.sum <= K` のように `sum` を使う述語は、`sum` を持つ `RangeAddSetSum` と `RangeAffineSum` で、要素が非負の整数列のときだけ単調になります（`RangeFlip` の `Node` に `sum` はありません）。
 
 構築は $O(N)$ 時間です。長さは $0\le N\le2^{30}$ で、範囲外（負の数を含む）は `std::length_error` を送出します。区間は $0\le l\le r\le N$、点の添字は $0\le i<N$ で、違反は `assert` で検出されます（`NDEBUG` 下では検査されません）。空区間を渡すと、更新は何もせず、集計は単位元（空の `Node`）を返します。
 
@@ -132,7 +137,7 @@ class RangeAffineSum;
 | `set(i, x)` / `get(i)` | 一点の代入・取得。 |
 | `sum(l, r)` | 和（`T`）。空区間は `T{}`。 |
 
-`Node` のメンバは `sum`（`T`）と `len`（`int`）です。作用は行った順に適用されます。`T` には、`+`、`*`、`==`、`T(0)`、`T(1)` と、`int` との積（長さ倍）が使える型を指定します。`atcoder::modint` も使えます。整数型では、中間の計算を 128 ビット整数で行ったあと、結果を `T` に切り詰めます。素数 mod の計算が目的なら、modint を使ってください。
+`Node` のメンバは `sum`（`T`）と `len`（`int`）です。作用は行った順に適用されます。`T` には、`+`、`*`、`==`、`T(0)`、`T(1)` と、`int` との積（長さ倍）が使える型を指定します。`atcoder::modint` も使えます。整数型では、作用の適用と合成の積・和を 128 ビット整数で行い、結果を `T` に切り詰めます。区間の和どうしを合わせる `merge` は `T` 同士の加算なので、符号付き整数では区間和や作用の係数などが `T` に収まるようにしてください。素数 mod の計算が目的なら、modint を使ってください。
 
 ## RangeFlip
 

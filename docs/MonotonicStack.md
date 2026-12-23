@@ -8,7 +8,7 @@ documentation_of: //Algorithm/MonotonicStack.hpp
 単調スタックでできる 2 種類の計算を、すべて $O(n)$ で行います。
 
 - 各位置の左右で、最初に現れる自分より小さい（大きい）要素の位置。`prev_smaller`, `next_smaller`, `prev_greater`, `next_greater`。
-- 各要素が、区間の最小（最大）になる部分列の個数と、全部分列の最小（最大）の総和。`subarray_min_counts`, `subarray_max_counts`, `subarray_min_sum`, `subarray_max_sum`。比較関数を指定する一般形は `subarray_extreme_counts`。
+- 各要素が最小（最大）になる連続部分列（部分配列）の個数と、全ての連続部分列の最小（最大）の総和。`subarray_min_counts`, `subarray_max_counts`, `subarray_min_sum`, `subarray_max_sum`。比較関数を指定する一般形は `subarray_extreme_counts`。
 
 ヒストグラム内の最大長方形のように「自分が最大（最小）である範囲」を使う問題にも使えます。長方形そのものを求めるなら [LargestRectangle](https://mkr33m.github.io/mkreem_library/Algorithm/LargestRectangle.hpp.html) もあります。添字は 0-indexed です。
 
@@ -33,12 +33,12 @@ int main() {
     assert((prev_smaller(a, false) == std::vector<int>{-1, -1, 1, 1, 3}));
     assert((next_smaller(a, false) == std::vector<int>{1, 3, 3, 5, 5}));
 
-    // 各要素が最小になる部分列の個数。最小が複数あるときは、既定では最も左の要素に数える
+    // 各要素が最小になる連続部分列の個数。最小が複数あるときは、既定では最も左の要素に数える
     assert((subarray_min_counts(a) == std::vector<long long>{1, 8, 1, 4, 1}));
     assert((subarray_min_counts(a, false) == std::vector<long long>{1, 4, 1, 8, 1}));  // 最も右
     assert((subarray_max_counts(a) == std::vector<long long>{2, 1, 6, 1, 5}));
 
-    // 全部分列の最小の総和、最大の総和
+    // 全ての連続部分列の最小の総和、最大の総和
     assert(subarray_min_sum(a) == 24);
     assert(subarray_max_sum(a) == 57);
     // 値が大きいときは桁数の広い型を指定する
@@ -65,24 +65,26 @@ int main() {
 
 $l$ = `prev_smaller(a)[i]`、$r$ = `next_smaller(a)[i]` とすると、$a_i$ は両端を除く区間 $(l, r)$ の最小値で、その幅は $r - l - 1$ です（区間内に $a_i$ と等しい値があってもかまいません）。
 
-### 部分列への寄与
+### 連続部分列への寄与
+
+連続部分列は、区間 $[l, r)$（$0 \le l < r \le n$）の要素を並べたものです。
 
 | 関数 | 返り値 | 内容 |
 | --- | --- | --- |
-| `subarray_min_counts(a, leftmost = true)` | `std::vector<long long>` | 最小値を取る要素が $i$ になる部分列 $[l, r]$ の個数 |
+| `subarray_min_counts(a, leftmost = true)` | `std::vector<long long>` | 最小値を取る要素が $i$ になる区間 $[l, r)$ の個数 |
 | `subarray_max_counts(a, leftmost = true)` | `std::vector<long long>` | 最大値について同じ |
 | `subarray_extreme_counts(a, better, leftmost = true)` | `std::vector<long long>` | 一般形。`better(x, y)` が真なら $x$ が $y$ より優先される（最小なら `std::less<>`、最大なら `std::greater<>`） |
-| `subarray_min_sum<Sum>(a)` | `Sum`（既定は `long long`） | 全部分列の最小値の総和 |
-| `subarray_max_sum<Sum>(a)` | `Sum`（既定は `long long`） | 全部分列の最大値の総和 |
+| `subarray_min_sum<Sum>(a)` | `Sum`（既定は `long long`） | 全ての連続部分列の最小値の総和 |
+| `subarray_max_sum<Sum>(a)` | `Sum`（既定は `long long`） | 全ての連続部分列の最大値の総和 |
 
-- 部分列は空でないものだけを数え、全体の個数は $n(n+1)/2$ です。返り値の総和は常にこの値になります。
-- 最小（最大）を取る要素が複数あるとき、`leftmost = true` は最も左の要素に、`false` は最も右の要素に、その部分列を割り当てます。ちょうど 1 つの要素に数えるための規則で、総和は変わりません。
-- 総和は $\sum_i a_i \cdot \mathrm{counts}_i$ を `Sum` で計算します。値の最大を $A$ とすると、絶対値は $A \cdot n(n+1)/2$ まで大きくなるため、$A = 10^9$、$n = 2 \times 10^5$ ではすでに `long long` に収まりません。`__int128` や mod 用の型（`Sum(long long)` で構築でき、加算・乗算ができるもの）を指定してください。
+- 連続部分列は空でないものだけを数え、全体の個数は $n(n+1)/2$ です。返り値の総和は常にこの値になります。
+- 最小（最大）を取る要素が複数あるとき、`leftmost = true` は最も左の要素に、`false` は最も右の要素に、その区間を割り当てます。ちょうど 1 つの要素に数えるための規則で、総和は変わりません。
+- 総和は $\sum_i a_i \cdot \mathrm{counts}_i$ です。$A$ を要素の絶対値の最大とすると、総和の絶対値は $A \cdot n(n+1)/2$ まで大きくなるため、$A = 10^9$、$n = 2 \times 10^5$ ではすでに `long long` に収まりません。`Sum` が符号付き 64 bit 以下の整数型なら、各項の積と累積を `__int128` で行い、最後に `Sum` へ変換します。そのため途中の値ははみ出しませんが、最終結果が `Sum` に収まるかは確認してください。それ以外の型（mod 用の型など）は、`Sum(long long)` で構築でき、加算・乗算ができるものを指定します。`Sum` 自体で計算するので、途中の桁あふれは呼び出し側の責任です。
 - 負の値でも使えます。
 
 ### 同じ値があるときの使い分け
 
-最小になる位置が複数ある部分列を 1 度だけ数えたいなら、片側だけを等号付きにします。たとえば最も左の最小に割り当てるなら、左を `prev_smaller(a, false)`、右を `next_smaller(a, true)` にします。個数は $(i - l)(r - i)$ で、`subarray_min_counts(a)` と一致します。個数だけなら `subarray_min_counts` を呼ぶほうが簡単です。
+最小になる位置が複数ある区間を 1 度だけ数えたいなら、片側だけを等号付きにします。たとえば最も左の最小に割り当てるなら、左を `prev_smaller(a, false)`、右を `next_smaller(a, true)` にします。個数は $(i - l)(r - i)$ で、`subarray_min_counts(a)` と一致します。個数だけなら `subarray_min_counts` を呼ぶほうが簡単です。
 
 ## 計算量
 

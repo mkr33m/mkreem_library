@@ -54,7 +54,7 @@ int main() {
 #include "Graph/Graph.hpp"
 
 int main() {
-    // 多始点: 0 と 3 の近い方までの距離
+    // 多始点: 各頂点について、0 から・3 からの最短距離の小さい方
     Graph<int> h(5);
     h.add_directed_edge(0, 1, 4);
     h.add_directed_edge(3, 1, 1);
@@ -100,14 +100,14 @@ $N$ は頂点数、$M$ は `add_edge` と `add_directed_edge` で追加した辺
 | `operator[](v)` | 頂点 `v` から出る辺の列 | $O(1)$ |
 | `edges()` | 辺 ID 順に一辺一要素の配列 | $O(N+M+1)$ |
 | `reversed()` | 辺の向きを逆にした新しいグラフ（辺 ID は保つ） | $O(N+M+1)$ |
-| `BFS` | 各辺を長さ $1$ として最短距離と直前の辺 | $O(N+M)$ |
-| `BFS01` | 重み $0$ か $1$ の最短距離と直前の辺 | $O(N+M)$ |
-| `Dijkstra` | 非負重みの最短距離と直前の辺 | 整数型: $O((N+M)w)$、他: $O(N+M\log(M+2))$ |
+| `BFS` | 各辺を長さ $1$ として最短距離と直前の辺 | $O(S+N+M)$ |
+| `BFS01` | 重み $0$ か $1$ の最短距離と直前の辺 | $O(S+N+M)$ |
+| `Dijkstra` | 非負重みの最短距離と直前の辺 | 64 bit 以下の整数型: $O(S+(N+M)w)$、他: $O(S+(N+M)\log(N+M+2))$ |
 | `bellman_ford` | 負辺ありの最短距離と、負閉路が影響するか | $O(N(M+1))$ |
 | `bellman_ford_with_negative_cycle` | 同上。頂点ごとの影響の有無も返す | $O(N(M+1))$ |
-| `warshall_floyd` | 全頂点対の最短距離 | $O(N^3)$ |
+| `warshall_floyd` | 全頂点対の最短距離 | $O(N^3+M)$ |
 | `path(start, target, prev)` / `path(target, prev)` | 最短路探索の `prev` から辺列を復元 | 経路長 $k$ に対し $O(k+1)$ |
-| `count_shortest_paths` | 辺数が最短の経路の本数（重みは無視） | $O(N+M)$ |
+| `count_shortest_paths` | 辺数が最短の経路の本数（重みは無視） | $O(S+N+M)$ |
 | `topological_sort(lexicographical)` | トポロジカル順序と、DAG か・一意か | $O(N+M)$、辞書順は $O(M+N\log(N+2))$ |
 | `dag_longest_path(start)` | DAG の最長路（重みの和が最大） | $O(N+M)$ |
 | `dag_path_count(start)` | DAG の `start` からの経路数 | $O(N+M)$ |
@@ -116,7 +116,7 @@ $N$ は頂点数、$M$ は `add_edge` と `add_directed_edge` で追加した辺
 | `bipartite_coloring()` | 二部グラフの $0/1$ 彩色 | $O(N+M)$ |
 | `minimum_spanning_forest()` | 最小全域森（Kruskal 法） | $O(M\log(M+2)+(N+M)\alpha(N))$ |
 
-`Dijkstra` の $w$ は `T` のビット幅です。時間の式の $+1$ や $+2$ は、$N=0$ や $M=0$ でも定数時間が必要なことを表します。
+$S$ は多始点で渡した始点列の長さで、重複した始点も数えます（単一始点なら $1$）。`Dijkstra` の $w$ は `T` のビット幅です。時間の式の $+1$ や $+2$ は、$N=0$ や $M=0$ でも定数時間が必要なことを表します。
 
 ## 仕様
 
@@ -188,14 +188,14 @@ std::vector<Edge> path(int target, const std::vector<Edge>& prev) const;
 
 | 操作 | 重みと戻り値 | 時間 | 追加空間 |
 | --- | --- | --- | --- |
-| `BFS` | 各辺を長さ $1$ として幅優先探索します。重みは無視します。 | $O(N+M)$ | $O(N)$ |
-| `BFS01` | 重み $0,1$ を許す deque を使った探索です。 | $O(N+M)$ | 上界 $O(N+M)$ |
-| `Dijkstra` | 非負重みを処理します。`T` が 64 bit 以下の整数型なら radix heap、それ以外は `priority_queue` です。 | 整数型 $O((N+M)w)$、他 $O(N+M\log(M+2))$ | $O(N+M)$ |
+| `BFS` | 各辺を長さ $1$ として幅優先探索します。重みは無視します。 | $O(S+N+M)$ | $O(N)$ |
+| `BFS01` | 重み $0,1$ を許す deque を使った探索です。 | $O(S+N+M)$ | 上界 $O(N+M)$ |
+| `Dijkstra` | 非負重みを処理します。`T` が 64 bit 以下の整数型なら radix heap、それ以外は `priority_queue` です。 | 64 bit 以下の整数型 $O(S+(N+M)w)$、他 $O(S+(N+M)\log(N+M+2))$ | $O(N+M)$ |
 | `bellman_ford` | 負辺を許します。距離配列と、始点から到達可能な負閉路が検出されたかを返します。無向辺は二方向に緩和します。 | $O(N(M+1))$ | $O(N)$ |
 
 ### 多始点
 
-`starts` に頂点の列（`std::vector<int>` または `{0, 3}` のような波括弧）を渡すと、全ての始点を距離 $0$ として同時に探索し、各頂点について最も近い始点までの距離を返します。重複した始点は無視します。空の列を渡すと全頂点が到達不能になります。始点の頂点番号は `assert` で検査します。
+`starts` に頂点の列（`std::vector<int>` または `{0, 3}` のような波括弧）を渡すと、全ての始点を距離 $0$ として同時に探索し、各頂点について、各始点からその頂点への最短距離（有向グラフでは辺の向きに沿った距離）の最小値を返します。重複した始点は無視しますが、始点列の長さ $S$ の走査に $O(S)$ かかります。空の列を渡すと全頂点が到達不能になります。始点の頂点番号は `assert` で検査します。
 
 多始点の `prev` は、どの始点から来たかを持ちません。経路は `path(target, prev)` で復元します。この版は `prev` の直前の辺をたどり、直前の辺がない頂点（始点）で止まって、始点側から順の辺列を返します。到達不能な頂点や、始点自身では空です。始点を指定する `path(start, target, prev)` は、単一始点の探索結果に使います。到達不能、または `start == target` なら空です。経路長 $k$ に対して時間・出力空間は $O(k+1)$ です。
 
@@ -210,7 +210,7 @@ std::vector<Edge> path(int target, const std::vector<Edge>& prev) const;
 
 ### 重みの前提
 
-- `BFS01` は全ての辺の重みが $0$ か $1$ であることを `assert` で検査します（`NDEBUG` では検査しません）。
+- `BFS01` は、走査した辺（到達可能な頂点から出る辺）の重みが $0$ か $1$ であることを `assert` で検査します（`NDEBUG` では検査しません）。
 - `Dijkstra` は、走査した辺の重みが負だと `std::invalid_argument` を送出します。検査されるのは、到達可能な頂点から出る辺だけです。
 
 ## 辺数が最短の経路の本数
@@ -221,9 +221,9 @@ std::pair<std::vector<T>, std::vector<Count>> count_shortest_paths(int start) co
 // starts 版（std::vector<int>、std::initializer_list<int>）もある
 ```
 
-辺の重みを無視し、辺数が最小の経路が何本あるかを数えます。戻り値は、`BFS` と同じ距離配列（辺数）と、各頂点までの経路の本数です。始点の本数は $1$、到達不能な頂点は $0$ です。平行辺は別々に数え、多始点では全ての始点からの合計になります。時間 $O(N+M)$、追加空間 $O(N)$ です。
+辺の重みを無視し、辺数が最小の経路が何本あるかを数えます。戻り値は、`BFS` と同じ距離配列（辺数）と、各頂点までの経路の本数です。始点の本数は $1$、到達不能な頂点は $0$ です。平行辺は別々に数えます。多始点では、各頂点への辺数の最短距離を達成する相異なる始点だけについて、その始点からの本数を合算します（最短距離より長くなる始点は数えません）。時間 $O(S+N+M)$、追加空間 $O(N)$ です。
 
-`Count` が整数型で、和が表せる範囲を超えると `std::overflow_error` を送出します（128 bit 整数でこの検査が働くかは、処理系の `std::numeric_limits` の扱いによります）。本数が $2^{63}$ を超えそうなら `count_shortest_paths<__int128_t>(start)` のように `Count` を広げます。
+`Count` が有界な整数型で、和が表せる範囲を超えると `std::overflow_error` を送出します（128 bit 整数でこの検査が働くかは、処理系の `std::numeric_limits` の扱いによります）。本数が $2^{63}$ を超えそうなら `count_shortest_paths<__int128_t>(start)` のように `Count` を広げます。
 
 ```cpp
 #include <iostream>
@@ -279,7 +279,7 @@ int main() {
 std::vector<std::vector<T>> warshall_floyd() const;
 ```
 
-$N\times N$ の距離行列を返します。到達不能は `std::numeric_limits<T>::max()`、`d[v][v]` は通常 $0$ です。時間 $O(N^3)$、空間 $O(N^2)$ です。負閉路があると、閉路上の頂点 `v` で `d[v][v] < 0` になります。負閉路に影響される組の値は保証しません。`T` の最大値以上になる距離は、到達不能と同じ値です。符号付き 64 bit までの整数型で負辺があるときは、途中の値が `T` を超える経路も扱います。平行辺は最小の重みを使い、自己ループの負の重みは `d[v][v]` に反映されます。
+$N\times N$ の距離行列を返します。到達不能は `std::numeric_limits<T>::max()`、`d[v][v]` は通常 $0$ です。時間 $O(N^3+M)$、空間 $O(N^2)$ です。負閉路があると、閉路上の頂点 `v` で `d[v][v] < 0` になります。負閉路に影響される組の値は保証しません。`T` の最大値以上になる距離は、到達不能と同じ値です。符号付き 64 bit までの整数型で負辺があるときは、途中の値が `T` を超える経路も扱います。平行辺は最小の重みを使い、自己ループの負の重みは `d[v][v]` に反映されます。
 
 ## DAG
 
@@ -297,8 +297,8 @@ std::vector<Count> dag_path_count(int start) const;
 - `topological_sort` は、全ての辺で `from` が `to` より前に来る頂点の並びを `order` に返します。`unique` は、取り出せる候補が常に一つだけ（順序が一意）なら真です。`lexicographical` が真なら、候補のうち番号の小さい頂点を先に取り、辞書順最小の順序になります。時間は $O(N+M)$、`lexicographical` が真なら $O(M+N\log(N+2))$ です。
 - 閉路があると `is_dag` と `unique` は偽になり、`order` には取り出せた頂点だけが入ります。無向辺は両方向に入るため、無向辺が一本でもあれば閉路扱いです。
 - 頂点数 $0$ のグラフは DAG で、`order` は空、`unique` は真です。
-- `dag_longest_path(start)` は、辺の重みの和が最大の経路を求めます。負の重みも使えます。`start` を指定すると、`start` から到達可能な頂点の距離が有効で、到達不能な頂点の距離は `std::numeric_limits<T>::lowest()` です。`start = -1`（既定）なら全頂点を始点候補とし、長さ $0$ の経路を認めるので、距離は $0$ 以上です。`path(target, prev)` で辺列を復元します。DAG でないと `std::invalid_argument` を送出します。距離の加算は桁あふれすると `std::overflow_error` です。
-- `dag_path_count(start)` は、`start` から各頂点への経路（辺の列）の本数を返します。`start` 自身は長さ $0$ の経路が一本で $1$、平行辺は別々に数えます。DAG でないと `std::invalid_argument`、`Count` が整数型で桁あふれすると `std::overflow_error` を送出します。
+- `dag_longest_path(start)` は、辺の重みの和が最大の経路を求めます。負の重みも使えます。`start` を指定すると、`start` から到達可能な頂点の距離が有効で、到達不能な頂点の距離は `std::numeric_limits<T>::lowest()` です。`start = -1`（既定）なら全頂点を始点候補とし、長さ $0$ の経路を認めるので、距離は $0$ 以上です。`path(target, prev)` で辺列を復元します。DAG でないと `std::invalid_argument` を送出します。距離の型が有界な整数型で加算が桁あふれすると `std::overflow_error` です。
+- `dag_path_count(start)` は、`start` から各頂点への経路（辺の列）の本数を返します。`start` 自身は長さ $0$ の経路が一本で $1$、平行辺は別々に数えます。DAG でないと `std::invalid_argument`、`Count` が有界な整数型で桁あふれすると `std::overflow_error` を送出します。
 
 ```cpp
 #include <iostream>
@@ -377,7 +377,7 @@ SpanningForest<Sum> minimum_spanning_forest() const;
 
 Kruskal 法で最小全域森を求めます。`cost` は採用した辺の重みの和、`edge_ids` は採用した辺の ID（重みの昇順、同じ重みなら ID の昇順の採用順）、`components` は元のグラフの連結成分数です。採用する辺は $N-\text{components}$ 本で、連結なら全域木になります。非連結でも各成分の最小全域木の和が得られます。
 
-- 重みの和の型 `Sum` の既定値は、`T` が 64 bit 未満の整数型なら `long long`、それ以外は `T` です。`Sum` が整数型で和が範囲を超えると `std::overflow_error` を送出します。
+- 重みの和の型 `Sum` の既定値は、`T` が 64 bit 未満の整数型なら `long long`、それ以外は `T` です。各辺の重みが `Sum` に変換できることが前提です。`Sum` が有界な整数型で和が範囲を超えると `std::overflow_error` を送出します。
 - 無向グラフを想定しています。有向辺も向きを無視して扱います（最小有向全域木ではありません）。負の重みも使えます。
 - 時間 $O(M\log(M+2)+(N+M)\alpha(N))$、空間 $O(N+M)$ です。
 

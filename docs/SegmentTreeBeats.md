@@ -12,7 +12,7 @@ documentation_of: //DataStructure/SegmentTreeBeats.hpp
 | 必要な操作 | 使うもの |
 | --- | --- |
 | `chmin` / `chmax` を含む区間更新と、区間の和・最小・最大 | この `SegmentTreeBeats` |
-| 区間加算・区間代入だけ（和・最小・最大） | [LazySegtree](https://mkr33m.github.io/mkreem_library/DataStructure/LazySegtree.hpp.html) の `RangeAddSetSum`（最悪 $O(\log N)$） |
+| 区間加算・区間代入だけ（和・最小・最大） | [LazySegtree](https://mkr33m.github.io/mkreem_library/DataStructure/LazySegtree.hpp.html) の `RangeAddSetSum` |
 | 一点更新と区間の積 | [Segtree](https://mkr33m.github.io/mkreem_library/DataStructure/Segtree.hpp.html) |
 
 ## 使用例
@@ -64,9 +64,9 @@ $N$ は列の長さです。区間は半開区間 $[l,r)$ で、$0\le l\le r\le 
 | `size()` / `empty()` | 長さ / 長さが $0$ か | $O(1)$ |
 | `chmin(l, r, x)` | 各 $a_i$（$l\le i<r$）を $\min(a_i,x)$ にする | 償却（下記） |
 | `chmax(l, r, x)` | 各 $a_i$ を $\max(a_i,x)$ にする | 償却（下記） |
-| `add(l, r, x)` | 各 $a_i$ に `x` を足す（負でもよい） | 償却（下記） |
-| `assign(l, r, x)` | 各 $a_i$ を `x` にする | 償却（下記） |
-| `set(i, x)` | $a_i$ を `x` にする（`assign(i, i + 1, x)`） | 償却（下記） |
+| `add(l, r, x)` | 各 $a_i$ に `x` を足す（負でもよい） | 単発の最悪 $O(\log(N+2))$ |
+| `assign(l, r, x)` | 各 $a_i$ を `x` にする | 単発の最悪 $O(\log(N+2))$ |
+| `set(i, x)` | $a_i$ を `x` にする（`assign(i, i + 1, x)`） | 単発の最悪 $O(\log(N+2))$ |
 | `get(i)` | $a_i$ を返す | $O(\log(N+2))$ |
 | `prod(l, r)` | 和・最小・最大・長さの `Node` を返す | $O(\log(N+2))$ |
 | `sum(l, r)` / `min(l, r)` / `max(l, r)` | `prod(l, r)` の各フィールド | $O(\log(N+2))$ |
@@ -128,14 +128,14 @@ T max(int l, int r);
 
 ## 計算量と前提
 
-`chmin`、`chmax`、`add`、`assign` の時間は、操作列全体で見て償却されます。一般に知られている Segment Tree Beats の解析では、$N$ 要素の列に対する $Q$ 回の操作は次のとおりです（常数倍はあります）。
+`add`、`assign`、`set` は、完全に被覆した節点で再帰を打ち切るので、単発の最悪時間が $O(\log(N+2))$ です。償却が必要なのは `chmin` と `chmax` で、操作列全体で見て償却されます。一般に知られている Segment Tree Beats の解析では、$N$ 要素の列に対する $Q$ 回の操作は次のとおりです（常数倍はあります）。
 
 | 使う更新 | 全体の時間 |
 | --- | --- |
 | `chmin` / `chmax` と区間の和・最小・最大 | $O((N+Q)\log N)$ |
 | さらに `add` を混ぜる | $O((N+Q)\log^2 N)$ |
 
-- 1 回ごとの最悪時間は $O(\log N)$ では抑えられません。償却は操作全体の合計に対するものです。
+- `chmin` / `chmax` 1 回ごとの最悪時間は $O(\log N)$ では抑えられません。償却は操作全体の合計に対するものです。
 - 表の値は Segment Tree Beats の一般的な解析によるもので、この実装の計算量を個別に証明したものではありません。`assign` と `set` を混ぜたときの償却上界も、個別には確認していません。`assign` を含む操作列の正しさは、`tests/segment_variants.cpp` で素朴な配列との比較により検査しています。
 - 問い合わせ（`get`、`prod`、`sum`、`min`、`max`）は、`chmin` や `chmax` のような再帰を起こさず、最悪 $O(\log(N+2))$ です。
 - 各要素の値は、更新後に常に `T` に収まる必要があります。`add` の結果が `T` の範囲を外れる使い方は保証しません。一方、遅延させた加算と `chmin` / `chmax` を適用する途中で、値が一時的に `T` を超える場合は、内部で広い整数型を使って扱います（`tests/segment_variants.cpp` の極値の検査）。
@@ -145,7 +145,7 @@ T max(int l, int r);
 ## 注意
 
 - 最小値・最大値・和以外の集約（例えば要素の種類数や任意のモノイド積）は扱えません。
-- `chmin` / `chmax` が不要なら、[LazySegtree](https://mkr33m.github.io/mkreem_library/DataStructure/LazySegtree.hpp.html) の `RangeAddSetSum` の方が最悪計算量が小さく、軽く動きます。
+- `chmin` / `chmax` が不要なら、[LazySegtree](https://mkr33m.github.io/mkreem_library/DataStructure/LazySegtree.hpp.html) の `RangeAddSetSum` で足ります。加算・代入の単発の最悪計算量はどちらも $O(\log(N+2))$ で、Lazy の方が保持する値が少なく、軽く動くと考えられます。
 - 区間の第 2 最大値・第 2 最小値などは公開していません。
 
 ## Verify

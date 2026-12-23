@@ -57,7 +57,7 @@ int main() {
 | --- | --- | --- | --- |
 | `for_each_run(a, f)` | `void` | 極大な同じ値の区間 $[l, r)$ ごとに `f(a[l], l, r)` を左から呼ぶ | $O(n)$ |
 | `run_length_encode(a)` | `std::vector<std::pair<A::value_type, int>>` | (値, 長さ) の列 | $O(n)$ |
-| `run_length_decode(runs)` | `std::string` または `std::vector<T>` | 元の列。`run_length_decode<Result>(runs)` で型を指定 | $O(\text{出力の長さ})$ |
+| `run_length_decode(runs)` | `std::string` または `std::vector<T>` | 元の列。`run_length_decode<Result>(runs)` で型を指定 | $O(\text{ラン数}+\text{出力の長さ})$ |
 
 ## 仕様
 
@@ -73,10 +73,10 @@ int main() {
 
 - 引数は `const std::vector<std::pair<T, Count>>&` です。`{ {'a', 3} }` のような初期化子リストを直接渡すと型を推論できないので、`std::vector<std::pair<char, int>>` のように型を書いてから渡します。
 - 戻り値の既定は、`T` が `char` なら `std::string`、それ以外は `std::vector<T>` です。`Result` を指定するときは、`reserve`、`insert(end, count, value)`、`max_size` を持つ型（`std::vector`, `std::string`）にしてください。`std::deque` など `reserve` のない型は使えません。
-- 長さ $0$ のランは何も出力しません。長さが負なら `assert` で止まります（`NDEBUG` では未定義動作です）。出力の長さが `max_size` を超えるときも同様です。
+- 長さ $0$ のランは何も出力しませんが、走査はするので時間には含まれます。長さが負なら `assert` で止まります（`NDEBUG` では未定義動作です）。出力の長さが `max_size` を超えるときも同様です。
 - `Count` は整数型で、`int` より広い型の長さ（`long long` など）も使えます。
-- 隣り合うランが同じ値でも、まとめずにそのまま並べます。`run_length_decode(run_length_encode(a)) == a` は常に成り立ちますが、`run_length_encode(run_length_decode(runs))` は、長さ $0$ のランや値が同じ隣接ランがあると `runs` と一致しません。
+- 隣り合うランが同じ値でも、まとめずにそのまま並べます。`run_length_decode(run_length_encode(a))` は、元の要素列を復元します。ただし `== a` が常に成り立つわけではありません。復元の型は `std::string` や `std::vector<T>` で、`a` が `std::vector<char>` や `std::array` だと型が違うので直接比べられません。また要素に NaN があると `==` は偽になります。要素列として同じかどうかで確かめてください。`run_length_encode(run_length_decode(runs))` は、長さ $0$ のランや値が同じ隣接ランがあると `runs` と一致しません。
 
 ## 計算量
 
-時間はいずれも $O(n)$（`decode` は出力の長さに比例）、追加メモリは結果の大きさに比例します。
+時間は `for_each_run` と `run_length_encode` が $O(n)$、`run_length_decode` が長さ $0$ のランも含めて $O(\text{ラン数}+\text{出力の長さ})$ です。追加メモリは結果の大きさに比例します。

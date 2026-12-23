@@ -7,7 +7,7 @@ documentation_of: //String/Manacher.hpp
 
 文字列（または列）のすべての中心について、最長の回文の半径を $O(n)$ で求めます。次のような用途に使えます。
 
-- 部分列 $[l, r)$ が回文かの判定を $O(1)$ で行う（`is_palindrome`）。
+- 区間 $[l, r)$ が回文かの判定を $O(1)$ で行う（`is_palindrome`）。
 - 最長回文部分文字列（`longest`）、回文部分文字列の個数（`count`）。
 - Library Checker の Enumerate Palindromes のように、中心ごとの最長回文の長さを並べた列を得る（`manacher`, `lengths`）。
 - 中心ごとの半径を直接使う（`odd`, `even`）。回文分解の DP などで使います。
