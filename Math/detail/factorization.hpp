@@ -14,6 +14,17 @@
 namespace factorization_detail {
 using U64 = std::uint64_t;
 
+// x != 0
+inline int trailing_zeros(U64 x) {
+#if defined(__GNUC__) || defined(__clang__)
+    return __builtin_ctzll(x);
+#else
+    int count = 0;
+    while (!(x & 1)) { ++count; x >>= 1; }
+    return count;
+#endif
+}
+
 // 奇数 a の 2^64 を法とする逆元。初期値は mod 8 で正しく、毎回精度が倍になる。
 constexpr U64 inverse_odd(U64 a) {
     U64 x = a;
@@ -48,6 +59,16 @@ struct MontgomeryImpl {
 
     U64 add(U64 a, U64 b) const {
         return a >= n - b ? a - (n - b) : a + b;
+    }
+
+    // ECM の加減算。遅延版の [0,2n) 同士は次の乗算まで [0,4n) のまま扱える。
+    U64 sum(U64 a, U64 b) const {
+        if constexpr (Lazy) return a + b;
+        return add(a, b);
+    }
+    U64 diff(U64 a, U64 b) const {
+        if constexpr (Lazy) return a + 2 * n - b;
+        return a - b + (a < b ? n : 0);
     }
 
     // ab < nR。ab と (ab * inv mod R)n の下位 64 bit は等しい。
@@ -103,12 +124,8 @@ struct MontgomeryImpl {
             for (U64 p = 3; p * p <= n; p += 2) if (n % p == 0) return p;
             return n;
         }
-        U64 d = n - 1;
-        int s = 0;
-        while (!(d & 1)) {
-            d >>= 1;
-            ++s;
-        }
+        const int s = trailing_zeros(n - 1);
+        const U64 d = (n - 1) >> s;
         if (n < (U64(1) << 32)) return test<3>(d, s, {2, 7, 61});
         // 64 bit 用の 7 底 (https://miller-rabin.appspot.com/)。
         if (U64 g = test<1>(d, s, {2}); g != n) return g;
@@ -125,10 +142,6 @@ struct MontgomeryImpl {
             U64 z = (seed ^ (seed >> 30)) * 0xbf58476d1ce4e5b9ULL;
             z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
             return (z ^ (z >> 31)) % (n - 1) + 1;
-        };
-        auto diff = [&](U64 x, U64 y) {
-            if constexpr (Lazy) return x + 2 * n - y;
-            return x < y ? y - x : x - y;
         };
         for (;;) {
             U64 y = random_residue(), c = random_residue();
@@ -180,15 +193,31 @@ struct Splitter {
     static U64 close_factor(U64 n, U64 a) {
         // a は切り上げた平方根。a >= 2^32 でも a^2 - n は 64 bit に収まる。
         if (((a ^ (n >> 1)) & 1) == 0) ++a;
-        U64 t = a * a - n;
-        const int count = n >= (U64(1) << 40) ? 64 : 1;
-        for (int i = 0; i < count; ++i, a += 2) {
-            // 平方剰余 mod 64 のときだけ平方根を調べる。
-            if ((0x202021202030213ULL >> (t & 63)) & 1) {
-                U64 b = U64(std::sqrt(double(t)));
-                if (b * b == t) return a - b;
+        if (n < (U64(1) << 40)) {
+            const U64 t = a * a - n;
+            const U64 b = U64(std::sqrt(double(t)));
+            return b * b == t ? a - b : 0;
+        }
+        // (a + 2i)^2 mod 64 は i について周期 16。平方剰余になる候補だけを調べる。
+        static constexpr auto masks = [] {
+            std::array<std::uint32_t, 32> m{};
+            for (unsigned r = 0; r < 32; ++r) {
+                for (unsigned i = 0; i < 32; ++i) {
+                    const unsigned x = 2 * i + 1 - (r & 1);
+                    const unsigned t = (x * x - (2 * r + 1)) & 63;
+                    if ((0x202021202030213ULL >> t) & 1) m[r] |= std::uint32_t(1) << i;
+                }
             }
-            t += 4 * a + 4;
+            return m;
+        }();
+        const auto bits = masks[(n >> 1) & 31] >> ((a >> 1) & 15);
+        U64 candidates = (bits & 65535) * 0x0001000100010001ULL;
+        while (candidates) {
+            const U64 x = a + 2 * trailing_zeros(candidates);
+            const U64 t = x * x - n;
+            const U64 b = U64(std::sqrt(double(t)));
+            if (b * b == t) return x - b;
+            candidates &= candidates - 1;
         }
         return 0;
     }
@@ -235,12 +264,12 @@ struct Splitter {
         return plan;
     }
 
-    template<class Plan>
-    static U64 paired_factor(const LazyMontgomery& m, const Plan& primes, const U64* baby, const U64* giant) {
+    template<class Mod, class Plan>
+    static U64 paired_factor(const Mod& m, const Plan& primes, const U64* baby, const U64* giant) {
         U64 q[4] = {m.one, m.one, m.one, m.one};
         auto difference = [&](int i) {
             auto [j, r] = primes.pairs[i];
-            return giant[j] + 2 * m.n - baby[r];
+            return m.diff(giant[j], baby[r]);
         };
         const int bulk = (primes.pair_count / 4) * 4;
         for (int i = 0; i < bulk; i += 4) {
@@ -260,23 +289,27 @@ struct Splitter {
     }
 
     // Pollard の p-1 法。第 2 段階は x^((210j)^2) と x^(d^2) の差をまとめる。
-    template<int bound, int limit>
-    static U64 smooth_factor(const LazyMontgomery& m) {
+    template<int bound, int limit, class Mod>
+    static U64 smooth_factor(const Mod& m) {
         static constexpr int giants = (limit + stride / 2) / stride;
         static constexpr auto primes = make_plan<bound, limit>();
         auto power = [&](U64 x, unsigned e) {
             U64 y = x;
+#if defined(__GNUC__) || defined(__clang__)
+            unsigned mask = 1U << (std::numeric_limits<unsigned>::digits - 1 - __builtin_clz(e));
+#else
             unsigned mask = 1;
             while (mask <= e / 2) mask <<= 1;
+#endif
             for (mask >>= 1; mask; mask >>= 1) {
                 y = m.mul(y, y);
                 if (e & mask) y = m.mul(y, x);
             }
             return y;
         };
-        U64 x = 2 * m.one;
+        U64 x = m.sum(m.one, m.one);
         for (int i = 0; i < primes.power_count; ++i) x = power(x, primes.powers[i]);
-        U64 g = std::gcd(x + m.n - m.one, m.n);
+        U64 g = std::gcd(m.diff(x, m.one), m.n);
         if (g > 1) return g < m.n ? g : 0;
         U64 baby[stride / 4 + 1], giant[giants + 1];
         baby[0] = x;
@@ -297,20 +330,20 @@ struct Splitter {
         return g == m.n ? 0 : g;
     }
 
+    template<class Mod>
     struct MontgomeryCurve {
-        const LazyMontgomery& m;
+        const Mod& m;
         U64 numerator, denominator;
         struct Point { U64 x, z; };
-        U64 diff(U64 a, U64 b) const { return a + 2 * m.n - b; }
         U64 sq(U64 a) const { return m.mul(a, a); }
         Point twice(Point p) const {
-            U64 a = sq(p.x + p.z), b = sq(diff(p.x, p.z)), d = diff(a, b);
+            U64 a = sq(m.sum(p.x, p.z)), b = sq(m.diff(p.x, p.z)), d = m.diff(a, b);
             U64 c = m.mul(b, denominator);
-            return {m.mul(a, c), m.mul(d, c + m.mul(numerator, d))};
+            return {m.mul(a, c), m.mul(d, m.sum(c, m.mul(numerator, d)))};
         }
         Point add(Point p, Point q, Point delta) const {
-            U64 a = m.mul(p.x + p.z, diff(q.x, q.z)), b = m.mul(q.x + q.z, diff(p.x, p.z));
-            return {m.mul(delta.z, sq(a + b)), m.mul(delta.x, sq(diff(a, b)))};
+            U64 a = m.mul(m.sum(p.x, p.z), m.diff(q.x, q.z)), b = m.mul(m.sum(q.x, q.z), m.diff(p.x, p.z));
+            return {m.mul(delta.z, sq(m.sum(a, b))), m.mul(delta.x, sq(m.diff(a, b)))};
         }
         static constexpr int bound = 165, limit = 7770;
         // 各素数の最大べき倍を、コンパイル時に決めた加算鎖で計算する。
@@ -388,12 +421,13 @@ struct Splitter {
     };
 
     // n >= 2^45 でのみ使うので、下の曲線パラメータは全て n に収まる。
-    static U64 elliptic_factor(const LazyMontgomery& m) {
-        const MontgomeryCurve first{m, 83521, 57600};
+    template<class Mod>
+    static U64 elliptic_factor(const Mod& m) {
+        const MontgomeryCurve<Mod> first{m, 83521, 57600};
         if (U64 g = first.factor({25, 8})) return g;
         for (U64 sigma = 6; sigma < 36; ++sigma) {
             U64 u = sigma * sigma - 5, v = 4 * sigma, d = u - v;
-            MontgomeryCurve curve{m, m.n - d * d * d * (3 * u + v), 16 * u * u * u * v};
+            MontgomeryCurve<Mod> curve{m, m.n - d * d * d * (3 * u + v), 16 * u * u * u * v};
             if (U64 g = curve.factor({u * u * u, v * v * v})) return g;
         }
         return 0;
@@ -404,11 +438,9 @@ struct Splitter {
     static U64 find_factor(U64 n) {
         MontgomeryImpl<Lazy> m(n);
         if (U64 d = m.classify()) return d;  // 素数なら n
-        if constexpr (Lazy) {
-            if (n >= (U64(1) << 45)) {
-                if (U64 d = smooth_factor<320, 9100>(m)) return d;
-                if (U64 d = elliptic_factor(m)) return d;
-            }
+        if (n >= (U64(1) << 45)) {
+            if (U64 d = smooth_factor<320, 9100>(m)) return d;
+            if (U64 d = elliptic_factor(m)) return d;
         }
         return m.split();
     }
@@ -429,6 +461,18 @@ inline constexpr auto trial_primes = [] {
         if (prime) primes[count++] = {p, inverse_odd(p), std::numeric_limits<U64>::max() / p};
     }
     return primes;
+}();
+
+// 2^16 未満の奇数は最小素因数が 1 バイトに収まる (素数なら 0)。
+inline constexpr auto small_factors = [] {
+    std::array<unsigned char, 1 << 15> t{};
+    auto* data = t.data();
+    for (unsigned p = 3; p < 256; p += 2) {
+        if (data[p >> 1]) continue;
+        for (unsigned j = p * p / 2; j < t.size(); j += p)
+            if (!data[j]) data[j] = static_cast<unsigned char>(p);
+    }
+    return t;
 }();
 
 struct Factors {
@@ -466,12 +510,33 @@ struct Factors {
         collect(n / d, e);
     }
 
+    // 既に取り出した素因数より大きいものだけが残っている奇数 n < 2^16。
+    void append_small(unsigned n) {
+        while (n > 1) {
+            const unsigned p = small_factors[n >> 1];
+            if (!p) {
+                data[size++] = {n, 1};
+                break;
+            }
+            int e = 0;
+            do {
+                ++e;
+                n /= p;
+            } while (n == p || small_factors[n >> 1] == p);
+            data[size++] = {p, e};
+        }
+    }
+
     explicit Factors(U64 n) {
         if (n <= 1) return;
         if (!(n & 1)) {
-            int e = 0;
-            do { ++e; n >>= 1; } while (!(n & 1));
-            insert(2, e);
+            const int e = trailing_zeros(n);
+            n >>= e;
+            data[size++] = {2, e};
+        }
+        if (n < (1 << 16)) {
+            append_small(unsigned(n));
+            return;
         }
         for (const auto& t : trial_primes) {
             if (t.p * t.p > n) break;
@@ -487,9 +552,13 @@ struct Factors {
                 n = q;
                 q = n * t.inverse;
             } while (q <= t.limit);
-            insert(t.p, e);
+            data[size++] = {t.p, e};
+            if (n < (1 << 16)) {
+                append_small(unsigned(n));
+                return;
+            }
         }
-        if (n > 1) insert(n, 1);
+        if (n > 1) data[size++] = {n, 1};
     }
 };
 

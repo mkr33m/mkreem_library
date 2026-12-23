@@ -3,16 +3,20 @@
 // -DREUSE_FACTORS でビルドすると --reuse で出力領域の再利用も測定できる。
 // 64 bit の重いケースは ./bench --large で追加する。
 // 約数列挙だけの比較は ./bench --divisors。旧版のビルド時は -DOLD_DIVISORS_API を追加。
+// Library Checker の公式入力は ./bench --factorize in/big_semiprime_*.in で計測する。
 #include "Math/enum_divisors.hpp"
 #include "Math/osa_k.hpp"
 #include "Math/prime_factorize_map.hpp"
 #include "Math/prime_factorize_vector.hpp"
 #include <algorithm>
 #include <chrono>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <random>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 using U = unsigned long long;
 using Clock = std::chrono::steady_clock;
@@ -51,7 +55,66 @@ void run(const std::string& name, const std::vector<U>& a) {
     measure(name + "-divisors", a, [](U n) { return enum_divisors(n); });
 }
 
+// 入出力は計測外。全ファイルを連結した列も独立に測り、合計時間の中央値を求める。
+bool measure_factorize(const std::string& name, const std::vector<U>& inputs) {
+    constexpr int trials = 31;
+    double ms[trials];
+    U checksum = 0;
+    for (int t = -1; t < trials; ++t) {
+        U sum = 0;
+        const auto start = Clock::now();
+        for (U n : inputs) {
+            const auto factors = prime_factorize_vector(n);
+            sum = sum * 1000003 + factors.size();
+            for (auto [p, e] : factors) sum = (sum * 1000003 + p) * 67 + e;
+        }
+        const auto elapsed = Clock::now() - start;
+        if (t < 0) {
+            checksum = sum;  // ウォームアップ
+        } else {
+            if (sum != checksum) {
+                std::cerr << "Inconsistent checksum: " << name << '\n';
+                return false;
+            }
+            ms[t] = std::chrono::duration<double, std::milli>(elapsed).count();
+        }
+    }
+    std::sort(ms, ms + trials);
+    std::cout << std::quoted(name, '"', '"') << ',' << inputs.size() << ',' << trials << ','
+              << ms[trials / 2] << ',' << checksum << '\n';
+    return true;
+}
+
+int run_factorize(int argc, char** argv) {
+    if (argc < 3) {
+        std::cerr << "usage: " << argv[0] << " --factorize file.in [file.in ...]\n";
+        return 1;
+    }
+    std::cout << "case,n,trials,median_ms,checksum\n";
+    std::vector<U> total;
+    for (int i = 2; i < argc; ++i) {
+        std::ifstream in(argv[i]);
+        int q = 0;
+        in >> q;
+        std::vector<U> inputs;
+        for (int j = 0; j < q; ++j) {
+            U x;
+            if (!(in >> x) || x == 0 || x > 1000000000000000000ULL) break;
+            inputs.push_back(x);
+        }
+        if (q <= 0 || int(inputs.size()) != q || !(in >> std::ws).eof()) {
+            std::cerr << "Invalid Factorize input: " << argv[i] << '\n';
+            return 1;
+        }
+        if (!measure_factorize(argv[i], inputs)) return 1;
+        total.insert(total.end(), inputs.begin(), inputs.end());
+    }
+    if (argc > 3 && !measure_factorize("total", total)) return 1;
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "--factorize") return run_factorize(argc, argv);
     std::cout << "case,n,ns_per_input,checksum\n";
     std::mt19937_64 gen(12345);
     std::vector<U> a(10000);
