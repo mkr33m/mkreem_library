@@ -9,9 +9,11 @@ documentation_of: //DataStructure/WaveletMatrix.hpp
 
 | 型 | 使いどころ |
 | --- | --- |
-| `WaveletMatrix<T>` | 整数列の直接版。値を直接ビットに分けるので、整列も二分探索も要らない。段数は値の幅で決まる（「値の型と段数」を参照）。符号なし整数なら XOR の問い合わせも使える |
-| `CompressedWaveletMatrix<T>` | 座標圧縮版。段数は $\lceil\log_2 m\rceil$（$m$ は異なる値の個数。$m\le1$ なら 0）。値が大きくて疎な整数や、`std::string` など `<` で比較できる型に使う |
-| `RangeDistinct<T>` | 区間の異なる値の個数だけを求める |
+| `WaveletMatrix<T>` | 整数列の直接版。値を直接ビットに分けるので、整列も値の検索も要らない。段数は値の幅で決まる（「値の型と段数」を参照）。符号なし整数なら XOR の問い合わせも使える |
+| `CompressedWaveletMatrix<T>` | 座標圧縮版。段数は $\lceil\log_2 m\rceil$（$m$ は異なる値の個数。$m\le1$ なら 0）。値が大きくて疎な整数や、`std::string` など `<` で比較できる型に使う。構築で値を整列し、値を渡す操作では先に値の位置を検索する。圧縮用の表の分だけメモリが増える |
+| `RangeDistinct<T>` | 区間の異なる値の個数だけを求める（`count`、一括の `count_batch`） |
+
+XOR の問い合わせを除けば、直接版と圧縮版は同じ API で、同じ答えを返します。値の幅（`max - min` のビット数）が小さい整数列は直接版、値が大きくて疎な整数列や整数以外の型は圧縮版を選びます。段数 `levels()` は、直接版が値の幅、圧縮版が異なる値の個数で決まります。
 
 個数・順位・前後の値だけなら、これらで足ります。区間の和が要るとき、列を編集したいときは、次の型を使います。
 
@@ -84,6 +86,7 @@ int main() {
 
 ```cpp
 #include <iostream>
+#include <utility>
 #include <vector>
 #include "DataStructure/WaveletMatrix.hpp"
 
@@ -107,6 +110,15 @@ int main() {
     RangeDistinct<long long> distinct(a);
     std::cout << distinct.count(0, 8) << ' ' << distinct.count(0, 3) << ' '
               << distinct.count(3, 6) << '\n';  // 4 2 2
+
+    // 一括処理。各 [l, r) の異なる値の個数を、入力と同じ順に返す
+    std::vector<std::pair<int, int>> ranges;
+    ranges.emplace_back(0, 8);
+    ranges.emplace_back(0, 3);
+    ranges.emplace_back(3, 6);
+    ranges.emplace_back(5, 5);  // 空の区間は 0
+    for (int c : distinct.count_batch(ranges)) std::cout << c << ' ';  // 4 2 2 0
+    std::cout << '\n';
 }
 ```
 
@@ -151,7 +163,7 @@ class RangeDistinct;
 | `CompressedWaveletMatrix<T> wm(a)`、`wm.build(a)` | 圧縮版。同じように作る |
 | `size()`、`empty()` | 要素数、空か |
 | `levels()` | 段数 $h$。全要素が同じ値のときと、空のときは 0 |
-| `memory_usage()` | ヒープに確保している領域のバイト数（`std::size_t`）。`std::vector` の容量から求める |
+| `memory_usage()` | ヒープに確保している領域のバイト数（`std::size_t`）。各 `std::vector` の容量（`capacity()`）から求める。`T` の要素が別に持つ領域（`std::string` の文字列など）と、`build` 中の一時領域は含まない |
 
 ### 要素と個数
 
@@ -190,9 +202,11 @@ class RangeDistinct;
 
 | 操作 | 内容 |
 | --- | --- |
-| `kth_smallest_batch(queries)` | `queries` は `std::vector<std::tuple<int, int, int>>` で、要素が `(l, r, k)`。`kth_smallest(l, r, k)` を並べた `std::vector<T>` を返す |
-| `count_lt_batch(queries)` | `queries` は `std::vector<std::tuple<int, int, T>>` で、要素が `(l, r, x)`。`count_lt(l, r, x)` を並べた `std::vector<int>` を返す |
-| `count_batch(queries)` | `count_lt_batch` と同じ形の引数。`count(l, r, x)` を並べた `std::vector<int>` を返す |
+| `kth_smallest_batch(queries)` | `queries` は `std::vector<std::tuple<int, int, int>>` で、要素が `(l, r, k)`。`kth_smallest(l, r, k)` を問い合わせの順に並べた `std::vector<T>` を返す |
+| `count_lt_batch(queries)` | `queries` は `std::vector<std::tuple<int, int, T>>` で、要素が `(l, r, x)`。`count_lt(l, r, x)` を問い合わせの順に並べた `std::vector<int>` を返す |
+| `count_batch(queries)` | `count_lt_batch` と同じ形の引数。`count(l, r, x)` を問い合わせの順に並べた `std::vector<int>` を返す |
+
+`queries` が空なら、空の `std::vector` を返します。
 
 ### 区間の分布
 
@@ -215,7 +229,8 @@ class RangeDistinct;
 | 操作 | 内容 |
 | --- | --- |
 | `RangeDistinct<T> d(a)`、`d.build(a)` | `std::vector<T>` の `a` から作る、`a` で作り直す |
-| `d.count(l, r)` | `[l, r)` の異なる値の個数 |
+| `d.count(l, r)` | `[l, r)` の異なる値の個数。空の区間は 0 |
+| `d.count_batch(ranges)` | `ranges` は `std::vector<std::pair<int, int>>` で、要素が `(l, r)`。各 `[l, r)` の異なる値の個数を、入力と同じ順に並べた `std::vector<int>` を返す。`count(l, r)` を 1 問ずつ呼んだ結果と一致する。`ranges` が空なら空の列 |
 | `d.size()`、`d.empty()` | 要素数、空か |
 
 ## 制約・計算量・注意点
@@ -231,8 +246,18 @@ class RangeDistinct;
 ### 値の型と段数
 
 - 直接版 `WaveletMatrix<T>` の `T` は、`bool` 以外の 64 bit 以下の整数型です。符号付きは各値を最小値との差で持ち、段数は `max - min` のビット数です。差は符号なしで計算するので、`INT_MIN` から `INT_MAX` のような広い幅でも溢れません（32 段）。符号なしは全要素に共通する上位ビットだけを取り除き、段数は `min ^ max` のビット数です。XOR した値の順序を保つため、差は使いません。たとえば `7` と `8` は、差が 1 でも `7 ^ 8 = 15` なので 4 段になります。
-- 圧縮版 `CompressedWaveletMatrix<T>` の `T` は、`<` で比較できるコピー可能な型です。値が同じかどうかは、`<` の同値（`!(a < b) && !(b < a)`）で決まります。段数は $\lceil\log_2 m\rceil$（$m$ は異なる値の個数。$m\le1$ なら 0）で、値を引数に取る操作は、先に二分探索で位置を求めます。
+- 圧縮版 `CompressedWaveletMatrix<T>` の `T` は、`<` で比較できるコピー可能な型です。値が同じかどうかは、`<` の同値（`!(a < b) && !(b < a)`）で決まります。段数は $\lceil\log_2 m\rceil$（$m$ は異なる値の個数。$m\le1$ なら 0）で、値を引数に取る操作は、先に値の順位（異なる値を昇順に並べたときの位置）を検索で求めます。
+- 圧縮版の検索と補助表: 値の検索は、`<` による二分探索です。`T` が `bool` 以外の 64 bit 以下の整数型で、異なる値が 256 個以上あるときは、最小値との差の上位ビットで探索範囲を絞る補助表を使います。値が偏っていても、最悪は二分探索の $O(\log(m+1))$ 回の比較です。$m$ が 256 未満のときと、整数以外の型では、補助表を作らずに二分探索だけを使います。
+- 圧縮版の葉の範囲: 段数が 7 以上（異なる値が 65 個以上）のときは、各値について最下段の範囲 `[first, last)`（`int` 2 個）を持ちます。列全体での出現数が 64 以下の値は、段をたどらず、元の添字の表を二分探索して `count`、`rank`、`select`、`count_batch` を処理します。出現数が 65 以上の値は、通常どおり段をたどります。どちらの経路でも結果は同じです。
 - 全要素が同じ値のときと、空のときは、段が 0 です。ただし元の添字の表は常に持つので、0 段でも `select`、`kth_smallest_index`、`kth_largest_index` は使えます。
+
+### 構築と AVX2
+
+構築は、各段で、ビットが 0 の要素と 1 の要素を、順序を保って（安定に）前後に分けます。
+
+- キーが 32 bit のとき（直接版の `int`、`unsigned` など。圧縮版は常に 32 bit）、コンパイル時に AVX2 が有効（`-mavx2`、`-march=native` など）なら、8 要素ずつまとめて分けます。AVX2 が無効のときと、キーが 32 bit でない直接版は、1 要素ずつ分けます。
+- `RangeDistinct` の内部は `WaveletMatrix<int>`（32 bit の直接版）なので、同じ条件で対象になります。
+- どちらでも API、結果、時間 $O(n(h+1))$ は同じです。AVX2 の使用はコンパイル時に決まり、実行時には判定しません。`-mavx2` や `-march=native` を付けた実行ファイルは、AVX2 に対応しない CPU では動きません。実行する CPU が対応しているときだけ指定してください。
 
 ### 添字と順序
 
@@ -246,7 +271,12 @@ class RangeDistinct;
 
 ### 一括処理
 
-`kth_smallest_batch` の問い合わせは `(l, r, k)`、`count_lt_batch` と `count_batch` の問い合わせは `(l, r, x)` の `std::tuple` で、`x` の型は `T` です。`std::vector` の要素の型が違うとコンパイルエラーです。結果は問い合わせと同じ順で、1 問ずつ呼んだ結果と一致します。内部では 256 問ずつ同じ段を続けて進めるので、独立したメモリの読み出しを重ねられます。問い合わせを先にまとめられるときに使います。
+`kth_smallest_batch` の問い合わせは `(l, r, k)`、`count_lt_batch` と `count_batch` の問い合わせは `(l, r, x)` の `std::tuple` で、`x` の型は `T` です。`std::vector` の要素の型が違うとコンパイルエラーです。結果は問い合わせと同じ順で、1 問ずつ呼んだ結果と一致します。
+
+- 内部では 1024 問ずつ区切り、同じ段を続けて進めます。作業領域として、問い合わせ 1024 件分をスタックに取ります。独立したメモリの読み出しを重ねられるので、問い合わせを先にまとめられるときに使います。
+- 問い合わせの区間は、どれも $0\le l\le r\le n$ です。違反は `assert` で検出します。`kth_smallest_batch` の $k$ は $0\le k\lt r-l$ なので、空の区間は渡せません。`count_lt_batch` と `count_batch` は、空の区間や、数列にない `x` でもかまいません。
+- 圧縮版の `count_batch` は、出現数が 64 以下の値の問い合わせを、段をたどらずに処理します（「値の型と段数」の「圧縮版の葉の範囲」）。
+- どの一括処理も、構築済みの数列は変更しません。
 
 ### XOR
 
@@ -265,7 +295,9 @@ $D$ を、対象の区間にある異なる値の個数とします。区間が�
 
 ### RangeDistinct
 
-`count(l, r)` は `[l, r)` の異なる値の個数です。`T` は `<` で比較できる型で、値が同じかどうかは `<` の同値で決まります。内部には、各位置の直前にある同じ値の位置を並べた `WaveletMatrix<int>` だけを持ち、元の数列は保持しません。
+`count(l, r)` は `[l, r)` の異なる値の個数です。`count_batch(ranges)` は、`std::vector<std::pair<int, int>>` の各 `(l, r)` について `count(l, r)` と同じ値を、入力と同じ順に返します。区間は $0\le l\le r\le n$ で、空の区間は 0 です。違反は `assert` で検出します。
+
+`T` は `<` で比較できる型で、値が同じかどうかは `<` の同値で決まります。内部には、各位置の直前にある同じ値の位置を並べた `WaveletMatrix<int>` だけを持ち、元の数列は保持しません。`count_batch` は `WaveletMatrix` の一括処理と同じく、1024 問ずつ同じ段を続けて進めます。どちらも構築済みの内容は変更しません。
 
 ### 計算量とメモリ
 
@@ -277,15 +309,31 @@ $h$ は、空の列と全要素が同じ列で 0 になります。そのとき�
 | --- | --- |
 | 構築（直接版） | $O(n(h+1))$ |
 | 構築（圧縮版） | 値の整列と $O(n(h+1))$。整列は、$n\ge2048$ かつ `T` が `bool` 以外の 64 bit 以下の整数型なら基数整列で $O(n\cdot\mathrm{sizeof}(T))$、それ以外は比較整列で $O(n\log(n+1))$ 回の比較（`std::string` など、整数型でない `T` は常にこちら） |
-| 単発の問い合わせ（`frequencies`、`top_k`、`intersect` 以外） | $O(h+1)$。圧縮版で値を渡す操作は、さらに二分探索の $O(\log(m+1))$ 回の比較 |
+| 単発の問い合わせ（`frequencies`、`top_k`、`intersect` 以外） | $O(h+1)$。圧縮版で値を渡す操作は、さらに値の検索の $O(\log(m+1))$ 回の比較（補助表があっても最悪は同じ）。圧縮版の `count`、`rank`、`select` は、出現数が 64 以下の値なら段をたどらず、検索のあとは元の添字の表の二分探索（高々 64 要素） |
 | `prev_value`、`floor_value`、`next_value`、`higher_value` | $O(h+1)$（個数を数える 1 回と、$k$ 番目を求める 1 回） |
-| 一括処理（$q$ 問） | $O(q(h+1))$ |
+| 一括処理（$q$ 問） | $O(q(h+1))$。圧縮版の `count_lt_batch`、`count_batch` は、さらに検索 $q$ 回（各 $O(\log(m+1))$ 回の比較） |
 | `frequencies` | $O(D(h+1))$。空の区間は $O(1)$ |
 | `top_k` | 最悪 $O(D(h+1)\log(D+1))$。空の区間と $k\le0$ は $O(1)$ |
 | `intersect` | 最悪 $O(\min(D_1,D_2)\,(h+1))$。どちらかの区間が空なら $O(1)$ |
-| `RangeDistinct` の構築、`count` | $O(n\log(n+1))$、$O(\log(n+1))$ |
+| `RangeDistinct` の構築、`count`、`count_batch`（$q$ 問） | $O(n\log(n+1))$、$O(\log(n+1))$、$O(q\log(n+1))$ |
 
-メモリは、1 段あたり約 $n/4$ バイト（64 要素ごとに 16 バイト）と、元の添字の表の $4n$ バイトです。圧縮版には、異なる値を並べた配列が加わります。
+`RangeDistinct` の構築は、値の整列と、直前の位置の列からの `WaveletMatrix<int>` の構築です。整列は、圧縮版と同じく、$n\ge2048$ かつ `T` が `bool` 以外の 64 bit 以下の整数型なら基数整列で、それ以外は比較整列です。直前の位置は $-1$ 以上 $n-2$ 以下なので、段数は $O(\log(n+1))$ です。
+
+#### メモリ
+
+構築後に残るメモリは次のとおりです。$n$ は要素数、$h$ は段数、$m$ は圧縮版の異なる値の個数です。
+
+| 内訳 | バイト数 |
+| --- | --- |
+| 各段のビット列と移動先の表 | 1 段あたり約 $n/4$（64 要素ごとに 16 バイト）。$h$ 段で約 $hn/4$ |
+| 元の添字の表 | $4n$ |
+| 圧縮版の、異なる値を並べた配列 | $m\cdot\mathrm{sizeof}(T)$ |
+| 圧縮版の、値の検索の補助表 | `T` が `bool` 以外の 64 bit 以下の整数型で $m\ge256$ のときだけ。`int` が $m/2+1$ 個以下かつ $2^{16}+1$ 個以下（最大で約 256 KiB） |
+| 圧縮版の、葉の範囲 | $h\ge7$ のときだけ。$8m$（異なる値 1 種類あたり `int` 2 個） |
+
+- `memory_usage()` は、この合計を `std::vector` の `capacity()` から数えます。`T` の要素が別に持つ領域（`std::string` の文字列など）は含みません。`build` で小さい列に作り直しても容量が縮むとは限らないので、`memory_usage()` が減るとは限りません。
+- `build` の途中では、上の表とは別に作業用の領域を一時的に使い、`build` が終わると解放します。おおよそ、直接版で $2n\cdot\mathrm{sizeof}(T)+4n$ バイト（32 bit の整数なら $12n$）、圧縮版で $12n$ バイトです。入力の `a` は別です。
+- `RangeDistinct` は、`WaveletMatrix<int>` 1 つ分のメモリです。
 
 `alphabet_size()`、`lower_id(x)`、`upper_id(x)`（圧縮版のみ）と、`zero_count(d)`、`is_one(d, i)`、`rank_zero(d, i)`、`split(d, l, r)` は、[WaveletMatrixSum](https://mkr33m.github.io/mkreem_library/DataStructure/WaveletMatrixSum.hpp.html) が各段の並びをたどるための公開メンバーです。通常の問い合わせには要りません。
 
@@ -305,6 +353,30 @@ $h$ は、空の列と全要素が同じ列で 0 になります。そのとき�
 
 各段のビット列は 64 bit のワードに区切ります。ワードごとに、その先頭の位置が次の段で移る先を、0 の枝と 1 の枝の両方について持ちます。位置 $i$ の移動先は、その値に、同じワード内で $i$ より前にある、目的の枝に進むビットの個数（`popcount`）を足すだけで求まります。どちらの枝へも、ワードの読み出し 1 回と `popcount` 1 回で移れます。ワードは 16 バイト（ビット列 8 バイトと、移動先の `int` 2 個）です。
 
+### 構築（安定分割）
+
+上の段から順に、その段のビットが 0 の要素を前へ、1 の要素を後ろへ、順序を保って並べ替えます。値と一緒に、元の添字も同じ順に動かします。最後の段まで終わると、値の昇順で、同じ値のなかは元の添字の昇順になります。この並びの元の添字を並べたものが、元の添字の表です。
+
+AVX2 が有効で、キーが 32 bit のときは、8 要素ごとに処理します。各要素のその段のビットを符号ビットへ寄せ、`movemask` で 8 bit の mask を取ります。mask ごとに用意した 256 通りの置換表で、0 の側と 1 の側のキーと元の添字を、順序を保って詰めます。0 の側は読み終えた領域へ書き戻し、1 の側は一時領域へ書きます。どちらも 8 要素ぶん書きますが、使わない分は次の書き込みで上書きされます。ワードの端数（8 要素未満）は、1 要素ずつ処理します。
+
+### 圧縮版の値の検索
+
+圧縮版は、値 $x$ を、異なる値を昇順に並べた配列での位置（`lower_id(x)` は $x$ 以上の最初の位置、`upper_id(x)` は $x$ より大きい最初の位置）に直してから、段をたどります。
+
+整数型で $m\ge256$ のときは、配列の最小値からの差の上位ビットで値域を $2^b$ 個の区間に分け（$b\le16$）、各区間の最初の位置を表に持ちます。$x$ の区間が分かると、探索範囲はその区間だけになります。区間に 8 個以下しか入っていなければ、数えるだけで位置が決まり、それより多ければ、その区間のなかを二分探索します。$x$ が最小値より小さいか最大値より大きければ、表を引かずに 0 か $m$ を返します。値が一点に偏っても、区間の中は二分探索なので、最悪は $O(\log(m+1))$ 回の比較です。
+
+### 圧縮版の葉の範囲
+
+段数が 7 以上の圧縮版は、構築の最後に、各値について、最下段でその値が並ぶ範囲 `[first, last)` を記録します。元の添字の表のこの範囲は、その値が現れる位置を昇順に並べたものです。
+
+- 範囲の長さ（列全体での出現数）が 64 以下なら、`count(l, r, x)` は、この範囲にある $l$ 以上 $r$ 未満の添字の個数です。長さが 1 なら比較だけで、そうでなければ二分探索で求めます。`select(l, r, x, k)` は、範囲のなかで添字が $l$ 以上になる最初の要素から $k$ 個先の、元の添字です。段は 1 つもたどりません。
+- 出現数が 65 以上なら、通常どおり $h$ 段をたどります。
+- `count_lt` や `range_freq` など、値の大小を使う操作は、この範囲を使いません。
+
+### 一括処理
+
+問い合わせを 1024 問ずつの組にして、組のなかの全問を 1 段ずつ進めます。ある段の問い合わせどうしは独立なので、各問のワードの読み出しを重ねられます。結果は問い合わせの順に書き戻します。圧縮版の `count_batch` では、値の検索のあと、出現数が 64 以下の値は、段に入れず、その場で個数を求めます。
+
 ### 分布の列挙
 
 - `frequencies` は、要素のある枝だけを 0、1 の順に下ります。最下段に着いた区間の長さが個数で、値は昇順に並びます。
@@ -313,15 +385,25 @@ $h$ は、空の列と全要素が同じ列で 0 になります。そのとき�
 
 ### RangeDistinct
 
-各位置 $i$ について、同じ値が直前に現れた位置 $p_i$（なければ $-1$）を求め、列 $p$ から `WaveletMatrix<int>` を作ります。区間 $[l,r)$ で値が最初に現れる位置は $p_i\lt l$ を満たす $i$ だけなので、`count_lt(l, r, l)` が異なる値の個数です。
+各位置 $i$ について、同じ値が直前に現れた位置 $p_i$（なければ $-1$）を求め、列 $p$ から `WaveletMatrix<int>` を作ります。区間 $[l,r)$ で値が最初に現れる位置は $p_i\lt l$ を満たす $i$ だけなので、`count_lt(l, r, l)` が異なる値の個数です。`count_batch` は、この `count_lt` の一括処理を、各問の $x$ を $l$ として呼びます。
+
+$p$ は、辞書や連想配列を使わず、値で安定に整列した添字の列から直接求めます。同じ値の要素は、整列後に添字の昇順で隣り合うので、直前の要素が同じ値なら、その添字が $p_i$ です。値が違えば $p_i=-1$ です。
 
 ## Verify
 
 AtCoder の問題は、CI が公開サンプルで検証します。提出が AC になることまでは確認していません。
 
 - [ABC364 D](https://atcoder.jp/contests/abc364/tasks/abc364_d): `CompressedWaveletMatrix<int>` の `range_freq(0, n, b - d, b + d + 1)` を、距離 `d` の二分探索の中で使う（`tests/verify/wavelet_matrix/abc364_d.test.cpp`）
-- [Library Checker Range Kth Smallest](https://judge.yosupo.jp/problem/range_kth_smallest): `kth_smallest_batch`（`tests/verify/wavelet_matrix/range_kth_smallest.test.cpp`）
-- [Library Checker Static Range Count Distinct](https://judge.yosupo.jp/problem/static_range_count_distinct): `RangeDistinct` の `count`（`tests/verify/wavelet_matrix/static_range_count_distinct.test.cpp`）
-- [Library Checker Static Range Frequency](https://judge.yosupo.jp/problem/static_range_frequency): `count_batch`（`tests/verify/wavelet_matrix/static_range_frequency.test.cpp`）
+- [Library Checker Range Kth Smallest](https://judge.yosupo.jp/problem/range_kth_smallest): `CompressedWaveletMatrix<int>` の `kth_smallest_batch`（`tests/verify/wavelet_matrix/range_kth_smallest.test.cpp`）
+- [Library Checker Static Range Count Distinct](https://judge.yosupo.jp/problem/static_range_count_distinct): `RangeDistinct<int>` の `count_batch`（`tests/verify/wavelet_matrix/static_range_count_distinct.test.cpp`）
+- [Library Checker Static Range Frequency](https://judge.yosupo.jp/problem/static_range_frequency): `CompressedWaveletMatrix<int>` の `count_batch`（`tests/verify/wavelet_matrix/static_range_frequency.test.cpp`）
 
-回帰テストの `tests/wavelet_matrix.cpp` は、直接版（`int`、`long long`、`unsigned long long`）、圧縮版（`int`、`std::string` など）、`RangeDistinct` を、愚直な計算と突き合わせます。値が $-1$、0、1 の長さ 4 以下のすべての列、型の境界の値、空と全要素が同じ列、長さ $2^{18}$ の列を含みます。
+Library Checker の 3 問は、同じディレクトリの `fast_io.hpp`（入力は 0 以上 $10^9$ 以下の整数だけを想定した、この Verify 用の高速な入出力）を使います。ライブラリ本体には含まれません。
+
+回帰テストの `tests/wavelet_matrix.cpp` は、直接版（`int`、`long long`、`unsigned long long`）、圧縮版（`int`、`long long`、`std::string` など）、`RangeDistinct` を、愚直な計算と突き合わせます。値が $-1$、0、1 の長さ 4 以下のすべての列、型の境界の値、空と全要素が同じ列、長さ $2^{18}$ の列を含みます。さらに、次を調べます。
+
+- 1024 種類以上の `long long` で、出現数が 64 回と 65 回の値、`LLONG_MIN`、`LLONG_MAX` を含む列。`lower_id`、`upper_id`、`select`、`count`、4097 問の `count_batch`（1024 問の区切りをまたぐ）、513 区間の `RangeDistinct::count_batch`。
+- 一括処理の問い合わせ数が 0、1、8、17、65、257 の場合。
+- 符号付き 64 bit の重複を含む列での、圧縮時の基数整列。
+
+CI は、通常のビルドに加えて、AVX2 に対応した CPU では、`-mavx2` を付けた `tests/wavelet_matrix.cpp` も実行します。
