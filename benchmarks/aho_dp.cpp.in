@@ -1,0 +1,73 @@
+// g++ -I. -x c++ -std=c++17 -O3 -DNDEBUG benchmarks/aho_dp.cpp.in -o aho_dp
+#include "String/AhoCorasick.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <random>
+
+using AC = AhoCorasick<26, 'a'>;
+constexpr int mod = 998244353;
+
+// 旧手法。各部分集合について 26 文字を遷移してから禁止状態をまとめて除く。
+int baseline(const AC& ac, int length) {
+    auto masks = ac.match_masks();
+    std::vector<int> dp(ac.size()), next(ac.size());
+    int answer = 0;
+    for (int b = 0; b < (1 << ac.id_count()); ++b) {
+        std::fill(dp.begin(), dp.end(), 0);
+        dp[0] = 1;
+        for (int t = 0; t < length; ++t) {
+            std::fill(next.begin(), next.end(), 0);
+            for (int v = 0; v < ac.size(); ++v) if (dp[v]) {
+                for (int c = 0; c < 26; ++c) {
+                    int& x = next[ac.to(v, c)];
+                    x += dp[v];
+                    if (x >= mod) x -= mod;
+                }
+            }
+            for (int v = 0; v < ac.size(); ++v) if (masks[v] & b) next[v] = 0;
+            dp.swap(next);
+        }
+        for (int x : dp) {
+            answer += __builtin_parity(unsigned(b)) ? -x : x;
+            if (answer >= mod) answer -= mod;
+            if (answer < 0) answer += mod;
+        }
+    }
+    return answer;
+}
+
+using Clock = std::chrono::steady_clock;
+using Strings = std::vector<std::string>;
+volatile int checksum;
+
+void measure(const char* label, Strings patterns) {
+    AC ac(patterns);
+    int answer = ac.count_containing_all(100);
+    if (baseline(ac, 100) != answer) std::abort();
+    auto median = [](auto call, int repeats) {
+        std::array<double, 7> samples;
+        for (auto& x : samples) {
+            auto start = Clock::now();
+            for (int i = 0; i < repeats; ++i) checksum = call();
+            x = std::chrono::duration<double, std::milli>(Clock::now() - start).count() / repeats;
+        }
+        std::sort(samples.begin(), samples.end());
+        return samples[3];
+    };
+    auto before = median([&] { return baseline(ac, 100); }, 1);
+    auto after = median([&] { return ac.count_containing_all(100); }, 20);
+    std::cout << label << ' ' << ac.size() << ' ' << before << ' ' << after << ' '
+              << before / after << ' ' << answer << '\n';
+}
+
+int main() {
+    std::mt19937 rng(419);
+    Strings random(8, std::string(10, 'a'));
+    for (auto& s : random) for (char& c : s) c += rng() % 26;
+    std::cout << "case states baseline_ms optimized_ms speedup answer\n";
+    measure("random", random);
+    measure("overlap", {"aaaaaaaaaa", "aaaaaaabaa", "aaaaaabaaa", "aaaaabaaaa",
+                        "aaaabaaaaa", "aaabaaaaaa", "aabaaaaaaa", "abaaaaaaaa"});
+    measure("contained", {"a","ba","aba","baba","ababa","bababa","abababa","babababa"});
+}
