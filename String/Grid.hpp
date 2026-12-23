@@ -5,6 +5,11 @@
 #include <array>
 #include <cassert>
 #include <cstdlib>
+#include <deque>
+#include <functional>
+#include <limits>
+#include <queue>
+#include <stdexcept>
 #include <initializer_list>
 #include <iostream>
 #include <iterator>
@@ -18,6 +23,53 @@
 #include "detail/grid_transform.hpp"
 
 template<typename T> class LazyGrid;
+
+// 行優先で保持し、探索中も辺は生成しない。未到達は inf。
+template<class Cost, class Count = long long>
+struct GridPaths {
+    using Coord = std::pair<int, int>;
+    static constexpr Cost inf = std::numeric_limits<Cost>::max();
+    int h, w;
+    std::vector<Cost> dist;
+    std::vector<int> prev;
+    std::vector<Count> ways;
+
+    int index(int i, int j) const {
+        assert(0 <= i && i < h && 0 <= j && j < w);
+        return i * w + j;
+    }
+    Cost operator()(int i, int j) const { return dist[index(i, j)]; }
+    bool reachable(int i, int j) const { return (*this)(i, j) != inf; }
+    Count count(int i, int j) const {
+        assert(!ways.empty());
+        return ways[index(i, j)];
+    }
+    std::vector<Coord> path_to(Coord goal) const {
+        int p = index(goal.first, goal.second);
+        std::vector<Coord> path;
+        if (dist[p] == inf || prev.empty()) return path;
+        for (; p != -1; p = prev[p]) path.emplace_back(p / w, p % w);
+        std::reverse(path.begin(), path.end());
+        return path;
+    }
+};
+
+struct GridComponents {
+    struct Info {
+        int area = 0;
+        long long perimeter = 0;
+        GridRect box;
+    };
+    int h, w;
+    std::vector<int> label;
+    std::vector<Info> info;
+    int size() const { return static_cast<int>(info.size()); }
+    int operator()(int i, int j) const {
+        assert(0 <= i && i < h && 0 <= j && j < w);
+        return label[i * w + j];
+    }
+};
+
 
 template<typename T>
 class Grid {
@@ -233,6 +285,208 @@ public:
     }
     Neighbors<4> neighbors4(int i, int j) const { return neighbors(i, j, dirs4); }
     Neighbors<8> neighbors8(int i, int j) const { return neighbors(i, j, dirs8); }
+
+private:
+    int search_size() const {
+        if (size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+            throw std::length_error("Grid search: too many cells");
+        return static_cast<int>(size());
+    }
+
+    // 値なら壁、述語なら通行可能条件。座標を受ける版も使える。
+    template<class Pass>
+    bool passable(Pass& pass, int i, int j) const {
+        if constexpr (std::is_invocable_v<Pass&, int, int>) return pass(i, j);
+        else if constexpr (std::is_invocable_v<Pass&, const_reference>) return pass(grid_[i][j]);
+        else return !(grid_[i][j] == pass);
+    }
+
+    enum class Search { Unit, Binary, Weighted };
+
+    template<Search Mode, bool Counting, class Cost, class Count, class Starts,
+             class Rule, class Directions>
+    GridPaths<Cost, Count> search(const Starts& starts, Rule& rule, const Directions& dirs,
+                                  bool trace) const {
+        using Result = GridPaths<Cost, Count>;
+        static_assert(std::numeric_limits<Cost>::is_signed, "Grid costs must be signed");
+        using Item = std::pair<Cost, int>;
+        const int n = search_size(), h = height(), w = width();
+        Result out{h, w, std::vector<Cost>(n, Result::inf), {}, {}};
+        if (trace) out.prev.assign(n, -1);
+        if constexpr (Counting) out.ways.assign(n, Count{});
+        // 使用するキューだけを構築する。
+        using Queue = std::conditional_t<Mode == Search::Unit, std::vector<int>,
+            std::conditional_t<Mode == Search::Binary, std::deque<Item>,
+                std::priority_queue<Item, std::vector<Item>, std::greater<Item>>>>;
+        Queue q;
+        std::size_t head = 0;
+        if constexpr (Mode == Search::Unit) q.reserve(n);
+        auto push = [&](int v, Cost d, Cost cost) {
+            if constexpr (Mode == Search::Unit) q.push_back(v);
+            else if constexpr (Mode == Search::Binary) {
+                if (cost == 0) q.emplace_front(d, v);
+                else q.emplace_back(d, v);
+            } else q.emplace(d, v);
+        };
+        for (auto [i, j] : starts) {
+            assert(in_bounds(i, j));
+            const int p = i * w + j;
+            if (out.dist[p] == 0) continue;
+            if constexpr (Mode == Search::Unit) if (!passable(rule, i, j)) continue;
+            out.dist[p] = 0;
+            if constexpr (Counting) out.ways[p] = Count(1);
+            push(p, 0, 0);
+        }
+        while (head < q.size()) {
+            int v;
+            if constexpr (Mode == Search::Unit) v = q[head++];
+            else {
+                Item item;
+                if constexpr (Mode == Search::Binary) {
+                    item = q.front();
+                    q.pop_front();
+                } else {
+                    item = q.top();
+                    q.pop();
+                }
+                v = item.second;
+                if (out.dist[v] != item.first) continue;
+            }
+            const int i = v / w, j = v % w;
+            const Cost d = out.dist[v];
+            for (auto [di, dj] : dirs) {
+                long long y = 1LL * i + di, x = 1LL * j + dj;
+                if (y < 0 || y >= h || x < 0 || x >= w) continue;
+                const int to = static_cast<int>(y) * w + static_cast<int>(x);
+                Cost cost = 1;
+                if constexpr (Mode == Search::Unit) {
+                    if (out.dist[to] != Result::inf) {
+                        if constexpr (Counting) {
+                            if (out.dist[to] == d + 1) {
+                                if constexpr (std::numeric_limits<Count>::is_integer &&
+                                              std::numeric_limits<Count>::is_bounded) {
+                                    if (out.ways[to] > std::numeric_limits<Count>::max() - out.ways[v])
+                                        throw std::overflow_error("Grid: path count overflow");
+                                }
+                                out.ways[to] += out.ways[v];
+                            }
+                        }
+                        continue;
+                    }
+                    if (!passable(rule, int(y), int(x))) continue;
+                } else {
+                    if (out.dist[to] <= d) continue;
+                    cost = rule(Coord{i, j}, Coord{int(y), int(x)});
+                    if (cost < 0) continue;
+                    if constexpr (Mode == Search::Binary) assert(cost == 0 || cost == 1);
+                    if (cost >= Result::inf - d || out.dist[to] <= d + cost) continue;
+                }
+                out.dist[to] = d + cost;
+                if constexpr (Counting) out.ways[to] = out.ways[v];
+                if (trace) out.prev[to] = v;
+                push(to, d + cost, cost);
+            }
+        }
+        return out;
+    }
+
+public:
+    template<class Pass, class Directions = std::array<Coord, 4>>
+    GridPaths<int> bfs(const std::vector<Coord>& starts, Pass pass,
+                       const Directions& dirs = dirs4, bool trace = true) const {
+        return search<Search::Unit, false, int, long long>(starts, pass, dirs, trace);
+    }
+    template<class Pass, class Directions = std::array<Coord, 4>>
+    GridPaths<int> bfs(Coord start, Pass pass, const Directions& dirs = dirs4,
+                       bool trace = true) const {
+        return search<Search::Unit, false, int, long long>(std::array<Coord, 1>{start}, pass, dirs, trace);
+    }
+    template<class Count = long long, class Pass, class Directions = std::array<Coord, 4>>
+    auto count_shortest_paths(const std::vector<Coord>& starts, Pass pass,
+                              const Directions& dirs = dirs4, bool trace = true) const {
+        return search<Search::Unit, true, int, Count>(starts, pass, dirs, trace);
+    }
+    template<class Count = long long, class Pass, class Directions = std::array<Coord, 4>>
+    auto count_shortest_paths(Coord start, Pass pass, const Directions& dirs = dirs4,
+                              bool trace = true) const {
+        return search<Search::Unit, true, int, Count>(std::array<Coord, 1>{start}, pass, dirs, trace);
+    }
+    // cost(from, to) が負なら移動不可。始点はすべて通行可能とみなす。
+    template<class Weight, class Directions = std::array<Coord, 4>>
+    auto bfs01(const std::vector<Coord>& starts, Weight cost,
+               const Directions& dirs = dirs4, bool trace = true) const {
+        return search<Search::Binary, false, int, long long>(starts, cost, dirs, trace);
+    }
+    template<class Weight, class Directions = std::array<Coord, 4>>
+    auto bfs01(Coord start, Weight cost, const Directions& dirs = dirs4, bool trace = true) const {
+        return search<Search::Binary, false, int, long long>(std::array<Coord, 1>{start}, cost, dirs, trace);
+    }
+    template<class Cost = long long, class Weight, class Directions = std::array<Coord, 4>>
+    auto dijkstra(const std::vector<Coord>& starts, Weight cost,
+                  const Directions& dirs = dirs4, bool trace = true) const {
+        return search<Search::Weighted, false, Cost, long long>(starts, cost, dirs, trace);
+    }
+    template<class Cost = long long, class Weight, class Directions = std::array<Coord, 4>>
+    auto dijkstra(Coord start, Weight cost, const Directions& dirs = dirs4, bool trace = true) const {
+        return search<Search::Weighted, false, Cost, long long>(std::array<Coord, 1>{start}, cost, dirs, trace);
+    }
+
+    // 8 近傍で成分をまとめる場合にも、周長は上下左右の露出した辺で数える。
+    template<class Pass>
+    GridComponents components(Pass pass, bool diagonal = false) const {
+        const int n = search_size(), h = height(), w = width();
+        GridComponents result{h, w, std::vector<int>(n), {}};
+        for (int i = 0; i < h; ++i) for (int j = 0; j < w; ++j)
+            result.label[i * w + j] = passable(pass, i, j) ? -2 : -1;
+        std::vector<int> q;
+        for (int start = 0; start < n; ++start) {
+            if (result.label[start] != -2) continue;
+            const int c = result.size();
+            result.label[start] = c;
+            GridComponents::Info info{0, 0, {h, 0, w, 0}};
+            q.clear();
+            q.push_back(start);
+            for (std::size_t k = 0; k < q.size(); ++k) {
+                int i = q[k] / w, j = q[k] % w;
+                ++info.area;
+                info.box.top = std::min(info.box.top, i);
+                info.box.bottom = std::max(info.box.bottom, i + 1);
+                info.box.left = std::min(info.box.left, j);
+                info.box.right = std::max(info.box.right, j + 1);
+                for (int d = 0; d < (diagonal ? 8 : 4); ++d) {
+                    int y = i + dirs8[d].first, x = j + dirs8[d].second;
+                    if (!in_bounds(y, x) || result.label[y * w + x] == -1) {
+                        if (d < 4) ++info.perimeter;
+                    } else if (result.label[y * w + x] == -2) {
+                        result.label[y * w + x] = c;
+                        q.push_back(y * w + x);
+                    }
+                }
+            }
+            result.info.push_back(info);
+        }
+        return result;
+    }
+    int flood_fill(Coord start, T value, bool diagonal = false) {
+        search_size();
+        auto [si, sj] = start;
+        assert(in_bounds(si, sj));
+        const T original = grid_[si][sj];
+        if (original == value) return 0;
+        grid_[si][sj] = value;
+        std::vector<Coord> q{start};
+        for (std::size_t k = 0; k < q.size(); ++k) {
+            auto [i, j] = q[k];
+            for (int d = 0; d < (diagonal ? 8 : 4); ++d) {
+                int y = i + dirs8[d].first, x = j + dirs8[d].second;
+                if (in_bounds(y, x) && grid_[y][x] == original) {
+                    grid_[y][x] = value;
+                    q.emplace_back(y, x);
+                }
+            }
+        }
+        return static_cast<int>(q.size());
+    }
 
     Coord original_to_current(int i, int j) const { return transform_.original_to_current(i, j); }
     Coord current_to_original(int i, int j) const { return transform_.current_to_original(i, j); }
