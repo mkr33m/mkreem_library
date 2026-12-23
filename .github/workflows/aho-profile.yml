@@ -13,15 +13,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/checkout@v6
-        with:
-          repository: yosupo06/library-checker-problems
-          ref: 3fa0e478c1440b8cf2c0c119a49c3bca70b1cfb8
-          persist-credentials: false
-          path: lc
-          sparse-checkout: |
-            string/aho_corasick
-            common
       - name: Compare full outputs and elapsed times
         run: |
           set -euo pipefail
@@ -31,50 +22,26 @@ jobs:
           for file in AhoCorasick SparseAhoCorasick; do
             git show 484c3d931dba41afd2834566afc104034a124b9a:String/$file.hpp > old/String/$file.hpp
           done
-          g++ -O2 -std=c++17 -DNDEBUG tests/verify/aho_corasick/aho_corasick.test.cpp -o fast
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('tests/verify/aho_corasick/aho_corasick.test.cpp')
-          s=p.read_text().replace('../../../String','old/String')
-          s=s[:s.index('    auto links')] + '''
-              AhoCorasick<26,'a'> ac(n);
-              ac.reserve_nodes(1000001);
-              for (int i=0;i<n;++i) ac.add(patterns[i],i);
-              ac.build();
-          ''' + s[s.index('    int states'):].replace('int(links.parent.size())','ac.size()').replace('links.parent[v]','ac.parent(v)').replace('links.fail[v]','ac.failure_link(v)').replace('links.terminal[i]','ac.getID(i)')
-          Path('prev.cpp').write_text(s)
-          PY
-          g++ -O2 -std=c++17 -DNDEBUG prev.cpp -o prev
-          pushd lc/string/aho_corasick
-          printf '#define MIN_N 1LL\n#define MAX_N 1000000LL\n#define MIN_S_SUM 1LL\n#define MAX_S_SUM 1000000LL\n' > params.h
-          mkdir -p in
-          cp gen/*.in in/
-          for g in gen/*.cpp sol/correct.cpp;do g++ -O2 -std=c++17 -DNDEBUG -I../../common "$g" -o "${g%.cpp}";done
+          for variant in old new; do
+            for sparse in "" "-DAC_SPARSE"; do
+              g++ -std=c++17 -O3 -DNDEBUG -I$variant -I. $sparse -x c++ benchmarks/aho_corasick.cpp.in -o $variant$sparse.bin &
+            done
+            wait
+          done
           python3 -u - <<'PY'
-          import tomllib, json, hashlib, subprocess, statistics, time
-          from pathlib import Path
-          hashes=json.load(open('hash.json'))
-          times=[[],[],[]]
-          for desc in tomllib.load(open('info.toml','rb'))['tests']:
-              name=desc['name']
-              for i in range(desc['number']):
-                  stem=f"{name.split('.')[0]}_{i:02}"
-                  b=subprocess.check_output(['gen/'+name[:-4], str(i)]) if name.endswith('cpp') else Path('in/'+stem+'.in').read_bytes()
-                  assert hashlib.sha256(b).hexdigest()==hashes[stem+'.in']
-                  row=[]
-                  Path('in/'+stem+'.in').write_bytes(b)
-                  for j,cmd in enumerate(['../../../fast','../../../prev','sol/correct']):
-                      with open('in/'+stem+'.in','rb') as inp, open('out.txt','wb') as out:
-                          t=time.perf_counter()
-                          subprocess.run(cmd,stdin=inp,stdout=out,check=True)
-                          ms=(time.perf_counter()-t)*1000
-                      assert hashlib.sha256(Path('out.txt').read_bytes()).hexdigest()==hashes[stem+'.out'], (stem,cmd)
-                      times[j].append(ms)
-                      row.append(round(ms,2))
-                  print('LC',stem,*row)
-          for col in times: print('TOTAL',len(col),sum(col),statistics.median(col),max(col))
+          import statistics as st, subprocess
+          for sparse in ["", "-DAC_SPARSE"]:
+              for sigma in ([26,256] if sparse else [2,4,26,256]):
+                  target=500000 if sigma!=256 else 100000
+                  rows=[[],[]]
+                  for i in range(3):
+                      for j,label in enumerate(["old","new"]):
+                          row=subprocess.check_output(["./"+label+sparse+".bin",str(sigma),str(target),"1500000","1"]).splitlines()[-1]
+                          rows[j].append(list(map(float,row.split())))
+                  assert len(set(r[-1] for col in rows for r in col))==1
+                  for label,col in zip(["old","new"],rows):
+                      print('DATA',label,sparse,sigma,*[round(st.median(c),2) for c in list(zip(*col))[4:]])
           PY
-          popd
           g++ -std=c++17 -O3 -DNDEBUG -I. -x c++ benchmarks/aho_dp.cpp.in -o dp
           ./dp
           g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/aho_corasick.cpp -o testac

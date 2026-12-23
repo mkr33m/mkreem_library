@@ -1,6 +1,7 @@
 #ifndef SparseAhoCorasick_HPP
 #define SparseAhoCorasick_HPP
 
+#include <functional>
 #include <map>
 #include "AhoCorasick.hpp"
 
@@ -17,24 +18,47 @@ struct AsKey {
 template<class Key>
 struct Sparse {
     using Symbol = Key;
-    struct Row {
-        std::map<Key, int> next;
-        int count = 0;
-    };
+    static constexpr bool dense = false;
+    // slot は子なしなら 0、子が 1 個ならその頂点番号、分岐なら map の添字の補数。
+    struct Row { int slot = 0, count = 0; };
     std::vector<Row> rows{1};
+    std::vector<Key> incoming;
+    std::vector<std::map<Key, int>> forks;
 
+    void reserve(int n) {
+        rows.reserve(n);
+        incoming.reserve(n);
+    }
     static bool valid(const Key&) { return true; }
-
+    bool same(int u, const Key& c) const {
+        const auto& x = incoming[u - 1];
+        std::less<Key> lt;
+        return !lt(c, x) && !lt(x, c);
+    }
     int edge(int v, const Key& c) const {
-        const auto& row = rows[v].next;
+        const int k = rows[v].slot;
+        if (k >= 0) return k && same(k, c) ? k : -1;
+        const auto& row = forks[~k];
         auto it = row.find(c);
         return it == row.end() ? -1 : it->second;
     }
     int insert(int v, const Key& c) {
         if (rows.size() == INT_MAX) throw std::length_error("SparseAhoCorasick states");
         const int u = int(rows.size());
-        auto result = rows[v].next.emplace(c, u);
-        if (!result.second) return result.first->second;
+        int& k = rows[v].slot;
+        if (k == 0) {
+            k = u;
+        } else {
+            if (k > 0) {
+                if (same(k, c)) return k;
+                forks.emplace_back();
+                forks.back().emplace(incoming[k - 1], k);
+                k = ~int(forks.size() - 1);
+            }
+            auto result = forks[~k].try_emplace(c, u);
+            if (!result.second) return result.first->second;
+        }
+        incoming.push_back(c);
         rows.emplace_back();
         return u;
     }
@@ -48,14 +72,16 @@ struct Sparse {
         }
     }
     void complete(int v, std::vector<int>& fail, std::vector<int>& order) {
-        for (const auto& [c, u] : rows[v].next) {
-            fail[u] = v ? go(fail[v], c, fail) : 0;
+        neighbors(v, [&](int u) {
+            fail[u] = v ? go(fail[v], incoming[u - 1], fail) : 0;
             order.push_back(u);
-        }
+        });
     }
     template<class F>
     void neighbors(int v, F f) const {
-        for (const auto& e : rows[v].next) f(e.second);
+        int k = rows[v].slot;
+        if (k > 0) f(k);
+        if (k < 0) for (const auto& e : forks[~k]) f(e.second);
     }
 };
 } // namespace aho_corasick_detail

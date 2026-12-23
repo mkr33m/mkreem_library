@@ -486,9 +486,43 @@ void containing_all() {
     catch (const std::length_error&) { too_many = true; }
     check(too_many);
 }
+
+void split_scan() {
+    for (int n : {1023, 1024, 1025, 1055, 1056, 2051}) {
+        for (int k : {n / 32, n / 32 + 1}) {
+            std::string word(k, '\1');
+            word[k - 2] = '\0';
+            word.back() = '\2';
+            Strings p{"", word, word.substr(1), word, std::string(1, '\0'), "\1\1"};
+            AhoCorasick<4, 0> ac(p);
+            std::string text(n, '\1');
+            for (int j = 1; j < 8; ++j) {
+                int cut = n * j / 8;
+                text.replace(cut - k + 1, k, word);
+                text[cut + 1] = '#';
+                if (j % 3 == 0) text[cut - 3] = '#';
+            }
+            std::vector<long long> freq(p.size());
+            long long total = 0;
+            for (int i = 0; i < int(p.size()); ++i) {
+                for (std::size_t j = 0; (j = text.find(p[i], j)) != std::string::npos; ++j) {
+                    ++freq[i];
+                    ++total;
+                }
+            }
+            check(ac.count(text) == total && ac.count_each(text) == freq);
+            check(ac.count(std::string_view(text)) == total);
+        }
+    }
+    AhoCorasick<4, 0> empty(Strings{"", ""});
+    std::string zeros(1025, '\0');
+    check(empty.count(zeros) == 2052);
+    check(empty.count_each(zeros) == std::vector<long long>({1026, 1026}));
+}
 } // namespace
 
 int main() {
+    split_scan();
     boundaries();
     random_dictionaries();
     updates();

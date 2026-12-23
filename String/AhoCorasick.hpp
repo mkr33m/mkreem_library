@@ -57,6 +57,10 @@ struct Offset {
     }
 };
 
+template<class T> inline constexpr bool is_offset = false;
+template<int Sigma, int Base>
+inline constexpr bool is_offset<Offset<Sigma, Base>> = true;
+
 // 子が 1 個までは辺を直接置き、分岐した頂点だけ配列を持つ。
 template<int Sigma>
 struct Branches {
@@ -96,6 +100,7 @@ template<int Sigma>
 struct Dense {
     static_assert(Sigma > 0);
     using Symbol = int;
+    static constexpr bool dense = true;
     struct Row {
         std::array<int, Sigma> next;
         int count = 0;
@@ -103,6 +108,14 @@ struct Dense {
     };
     std::vector<Row> rows{1};
 
+    // 大きな行なら、子が高々 1 個のときに分岐を繰り返さず行全体をコピーする。
+    using Label = std::conditional_t<(Sigma < 255), unsigned char, unsigned>;
+    static constexpr bool hint = Sigma >= 8;
+    std::vector<Label> only;
+    void reserve(int n) {
+        rows.reserve(n);
+        if constexpr (hint) only.reserve(n);
+    }
     static bool valid(int c) { return 0 <= c && c < Sigma; }
     int edge(int v, int c) const { return rows[v].next[c]; }
     int insert(int v, int c) {
@@ -112,6 +125,13 @@ struct Dense {
         u = int(rows.size());
         rows.emplace_back();
         rows[v].next[c] = u;
+        if constexpr (hint) {
+            only.push_back(Sigma);
+            if (v) {
+                auto& label = only[v - 1];
+                label = label == Sigma ? unsigned(c) : Sigma + 1U;
+            }
+        }
         return u;
     }
     int go(int v, int c, const std::vector<int>&) const {
@@ -122,6 +142,21 @@ struct Dense {
     void complete(int v, std::vector<int>& fail, std::vector<int>& order) {
         auto& row = rows[v].next;
         const auto& fallback = rows[fail[v]].next;
+        if constexpr (hint) {
+            if (v && only[v - 1] <= Sigma) {
+                const int c = int(only[v - 1]);
+                if (c == Sigma) {
+                    row = fallback;
+                } else {
+                    const int u = row[c];
+                    row = fallback;
+                    row[c] = u;
+                    fail[u] = fallback[c];
+                    order.push_back(u);
+                }
+                return;
+            }
+        }
         for (int i = 0; i < Sigma; ++i) {
             const int u = row[i];
             if (u == -1) {
@@ -146,7 +181,7 @@ class Automaton {
     Mapper encode;
     std::vector<int> ids, fail, order;
     std::vector<Registration> entries;
-    int unused = 0;
+    int unused = 0, max_length = 0;
     bool built = false;
     // 従来の get_idxes 用。Store=false では頂点ごとの vector を作らない。
     std::vector<std::vector<int>> lists;
@@ -170,6 +205,7 @@ class Automaton {
         if (id >= id_count()) ids.resize(id + 1, -1);
         ids[id] = v;
         entries.push_back({v, id, len});
+        max_length = std::max(max_length, len);
         ++count_ref(v);
         if constexpr (Store) {
             lists.resize(size());
@@ -214,6 +250,43 @@ class Automaton {
             for (int j = first[u]; j != -1; j = next_entry[j]) f(entries[j]);
     }
 
+    // 各位置での一致は直前 max_length 文字だけで決まる。長い本文では区間を
+    // 少し重ね、独立な遷移を交互に進める。順序に依存しない集計専用。
+    template<class S, class F>
+    void tally(const S& s, F f) const {
+        assert(built);
+        f(0);
+        if constexpr (Edges::dense && is_offset<Mapper> && std::is_convertible_v<const S&, std::string_view>) {
+            const std::string_view text(s);
+            const std::size_t n = text.size();
+            if (n >= 1024 && std::size_t(max_length) <= n / 32) {
+                constexpr int lanes = 8;
+                const std::size_t width = n / lanes;
+                int state[lanes]{};
+                for (int j = 1; j < lanes; ++j)
+                    for (std::size_t i = j * width - max_length; i < j * width; ++i)
+                        state[j] = step(state[j], text[i]);
+                for (std::size_t i = 0; i < width; ++i) {
+                    for (int j = 0; j < lanes; ++j) {
+                        state[j] = step(state[j], text[j * width + i]);
+                        f(state[j]);
+                    }
+                }
+                int v = state[lanes - 1];
+                for (std::size_t i = lanes * width; i < n; ++i) {
+                    v = step(v, text[i]);
+                    f(v);
+                }
+                return;
+            }
+        }
+        int v = 0;
+        for (auto x : sequence(s)) {
+            v = step(v, x);
+            f(v);
+        }
+    }
+
     template<class S, class F>
     void scan(const S& s, F f) const {
         assert(built);
@@ -245,7 +318,7 @@ public:
     }
     void reserve_nodes(int n) {
         assert(n >= 0);
-        edges.rows.reserve(n);
+        edges.reserve(n);
         if constexpr (Store) lists.reserve(n);
     }
     int size() const { return int(edges.rows.size()); }
@@ -302,7 +375,8 @@ public:
     // to は変換済みの文字番号を受け取る。構築前は Trie の辺（存在しなければ -1）。
     int to(int pos, Symbol i) const {
         assert(Edges::valid(i));
-        return built ? edges.go(pos, i, fail) : edges.edge(pos, i);
+        if constexpr (Edges::dense) return edges.edge(pos, i);
+        else return built ? edges.go(pos, i, fail) : edges.edge(pos, i);
     }
     template<class T>
     int step(int v, T x) const {
@@ -384,25 +458,14 @@ public:
     }
     template<class S>
     long long count(const S& s) const {
-        assert(built);
-        int v = 0;
-        long long sum = get_cnt(0);
-        for (auto x : sequence(s)) {
-            v = step(v, x);
-            sum += get_cnt(v);
-        }
+        long long sum = 0;
+        tally(s, [&](int v) { sum += get_cnt(v); });
         return sum;
     }
     template<class S>
     std::vector<long long> count_each(const S& s) const {
-        assert(built);
         std::vector<long long> hits(size()), result(id_count());
-        int v = 0;
-        hits[0] = 1;
-        for (auto x : sequence(s)) {
-            v = step(v, x);
-            ++hits[v];
-        }
+        tally(s, [&](int v) { ++hits[v]; });
         for (int i = size() - 1; i > 0; --i) hits[fail[order[i]]] += hits[order[i]];
         for (auto a : entries) result[a.id] += hits[a.state];
         return result;
