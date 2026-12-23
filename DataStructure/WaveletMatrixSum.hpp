@@ -205,6 +205,9 @@ class WaveletMatrixSum {
             } else {
                 skipped += subtotal(d + 1, a, b);
                 k -= b - a;
+                if constexpr (Descending) {
+                    if (!k) return {total - skipped, -1};
+                }
                 l = z + (l - a);
                 r = z + (r - b);
             }

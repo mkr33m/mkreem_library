@@ -10,7 +10,7 @@ int main() {
     io.read(n, q);
     std::vector<int> a(n);
     for (int& x : a) io.read(x);
-    CompressedWaveletMatrix<int> wm(a);
+    WaveletMatrix<int> wm(a);
     std::vector<std::tuple<int, int, int>> queries(q);
     for (auto& [l, r, k] : queries) io.read(l, r, k);
     for (int x : wm.kth_smallest_batch(queries)) io.write(x);

@@ -5,12 +5,11 @@ documentation_of: //Others/macros.hpp
 
 ## 概要
 
-ループ、境界探索、最大・最小値の更新などを短く書けます。よく使う `rep`、`lwb`、`upb`、`chmin`、`chmax` の挙動を次の例で確認できます。
+ループ、境界探索、最大・最小値の更新などを短く書けます。よく使う `rep`、`lwb`、`upb`、`chmin`、`chmax` の挙動を次の例で確認できます。このヘッダーは単独で `#include` でき、使う標準ヘッダーは内部で読み込みます。
 
 ## 使用例
 
 ```cpp
-#include <algorithm>
 #include "Others/macros.hpp"
 
 std::vector<int> a{2, 4, 4, 7};
@@ -21,6 +20,15 @@ rep(i, 0, right) {
     chmax(best, a[i]);
 }
 // best == 4。
+
+int x = 12;               // 0b1100
+int t = tbit(x, 2);       // 1。下位から 2 番目のビット。
+ll m = bit(x, 2);         // 4。同じビットだけを残した値。
+bool in = inr(0, x, 12);  // false。0 <= 12 < 12 ではない。
+bool ein = einr(0, x, 12);  // true。0 <= 12 <= 12。
+
+VVC(grid, int, 2, 3, -1);  // 2 行 3 列で、すべて -1。
+// grid.size() == 2, grid[1].size() == 3, grid[1][2] == -1
 ```
 
 部分集合の列挙は `0b101`（$5$）を例にすると、次の順に値が出ます。
@@ -56,25 +64,28 @@ using minpq = std::priority_queue<T, std::vector<T>, std::greater<T>>;
 
 `maxpq` は最大値、`minpq` は最小値を先頭に置く優先度付きキューです。
 
-`lwb`、`upb`、`UNIQUE` は `std::sort` や `std::lower_bound` を使うため、`<algorithm>` を先にインクルードしてください。`minpq` の `std::greater` には `<functional>`、`IMAX` 等には `<climits>` が必要になる場合があります（`<bits/stdc++.h>` なら不要）。`inr`、`einr`、`tbit`、`bit` は引数を括弧で囲まないため、`&`、`|`、`?:` など、比較やシフトより優先順位の低い演算子を含む式は括弧を付けて渡してください。
+`<algorithm>`、`<cassert>`、`<functional>`、`<climits>`、`<cmath>`、`<queue>`、`<vector>` はヘッダー内で読み込むため、先にインクルードする必要はありません。
 
-| マクロ | 展開の意味 |
+`tbit`、`bit`、`inr`、`einr` は関数テンプレートです。引数は一度だけ評価され、`inr(0, i++, 1)` のような式や、`tbit(1 | 0, 1)` のように優先順位の低い演算子を含む式も、括弧なしで渡せます。`bit` を `FenwickTree<long long> bit(2);` のようにローカル変数名に使うこともできます（その変数のスコープでは関数を呼べません）。
+
+| 名前 | 展開・意味 |
 | --- | --- |
-| `newl`, `REF` | 改行文字、`const auto&`。 |
-| `INF`, `LLINF` | それぞれ $1000390039$、$1000000039000000039$ の番兵定数。 |
-| `IMAX`, `IMIN`, `LLMAX`, `LLMIN` | `INT_MAX`, `INT_MIN`, `LONG_LONG_MAX`, `LONG_LONG_MIN` への別名。使用環境で参照先を定義するヘッダーが必要です。 |
-| `BIT(i)`, `tbit(n, k)`, `bit(n, k)` | `1LL << i`、下位から $k$ 番目のビットの $0/1$、同じビットを残したマスク値。添字は $0$ 始まりで、左シフトの添字は通常 $0$ から $62$ までを使用します。 |
+| `newl`, `REF` | 改行文字、`const auto&`（マクロ）。 |
+| `INF`, `LLINF` | それぞれ $1000390039$、$1000000039000000039$ の番兵定数（マクロ）。 |
+| `IMAX`, `IMIN`, `LLMAX`, `LLMIN` | `INT_MAX`, `INT_MIN`, `LLONG_MAX`, `LLONG_MIN` への別名。 |
+| `BIT(i)` | `1LL << (i)`。`i` は $0$ から $62$ までを使用します。 |
+| `tbit(n, k)`, `bit(n, k)` | 関数。下位から $k$ 番目のビットの $0/1$（`(n >> k) & 1`）、同じビットだけを残したマスク値（`n & (1LL << k)`）。戻り値の型は式の算術変換に従い、`int` の `n` なら `bit` は `long long` です。添字は $0$ 始まりで、`bit` の $k$ は $0$ から $62$ までを使用します。`tbit` は、整数昇格後の `n` の型の幅未満の非負の $k$ が必要です。 |
 | `pcnt(x)`, `llpcnt(x)` | GNU 組み込み関数で `unsigned int`、`unsigned long long` に変換した値の立っているビットを数えます。 |
 | `PI` | `acosl(-1)` で $\pi$ を求めます。 |
-| `inr(l, x, r)`, `einr(l, x, r)` | それぞれ $l\le x<r$、$l\le x\le r$ の比較です。 |
+| `inr(l, x, r)`, `einr(l, x, r)` | 関数。それぞれ $l\le x<r$、$l\le x\le r$ の比較で、戻り値は `bool`。引数の型が異なる場合は通常の算術変換で比較します。 |
 | `rep(i, a, b)`, `erep(i, a, b)`, `rrep(i, a, b)` | `int` のループで、昇順 $[a,b)$、昇順 $[a,b]$、降順で $a$ から $b$ まで。`repl`, `erepl`, `rrepl` は `long long` 版。 |
 | `all(x)`, `rall(x)` | 通常または逆順の始端・終端イテレータの二引数。 |
 | `for_subset(sub, mask)` | 非負の `ll` マスク `mask` の部分集合を、`mask` 自身から $0$ まで降順に列挙します（両端を含む）。立っているビットが $k$ 個なら $2^k$ 回です。 |
 | `for_nonempty_subset(sub, mask)` | `for_subset` から $0$ だけを除きます。$2^k-1$ 回です。 |
 | `for_proper_subset(sub, mask)` | `for_subset` から `mask` 自身だけを除きます。$2^k-1$ 回です。 |
-| `UNIQUE(v)` | `v` をソートして隣接する重複を消去します。$N$ 要素で時間 $O(N\log(N+1))$。 |
+| `UNIQUE(v)` | `v` をソートして隣接する重複を消去します。`v` は複数回展開されるため副作用のない式にします。$N$ 要素で時間 $O(N\log(N+1))$。 |
 
-`VC(name, type, ...)`, `VVC(name, type, a, ...)`, `VVVC(name, type, a, b, ...)`, `VVVVC(name, type, a, b, c, ...)`, `VVVVVC(name, type, a, b, c, d, ...)`, `VVVVVVC(name, type, a, b, c, d, e, ...)` は $1$ から $6$ 次元のベクトルを宣言します。`...` は最内側の `vector` のコンストラクタ引数、他のサイズ引数は外側から順です。`vector` を非修飾名で使うため、利用スコープに `std::vector` を導入してください。各次元は非負で、中間値とループ更新が型の範囲に収まる必要があります。これらのマクロの引数は複数回評価され得るため、副作用のない式を使ってください。なお、次節の部分集合のマクロの `mask` は一度だけ評価されます。
+`VC(name, type, ...)`, `VVC(name, type, a, ...)`, `VVVC(name, type, a, b, ...)`, `VVVVC(name, type, a, b, c, ...)`, `VVVVVC(name, type, a, b, c, d, ...)`, `VVVVVVC(name, type, a, b, c, d, e, ...)` は $1$ から $6$ 次元のベクトルを宣言します。`...` は最内側の `vector` のコンストラクタ引数、他のサイズ引数は外側から順です。`std::vector` を修飾名で展開するため、`using namespace std;` などがなくても使えます。各次元は非負で、中間値とループ更新が型の範囲に収まる必要があります。各引数は展開結果に一度ずつ現れますが、評価順は未規定なので、副作用のない式を使ってください。次節の部分集合のマクロの `mask` は一度だけ評価されます。
 
 ## 部分集合の列挙
 
@@ -116,7 +127,7 @@ constexpr void for_each_subset(ll mask, F&& f);
 
 ### 注意
 
-- 部分集合のマクロの `mask` は開始時に一度しか評価されません。引数が複数回評価され得る `VC` 系や、引数を括弧で囲まない `inr` などの注意は、これらには当てはまりません。
+- 部分集合のマクロの `mask` は開始時に一度しか評価されません。評価順が未規定な `VC` 系の注意は、これらには当てはまりません。
 - 各 `for` の終了後なら、使用例のように同じループ変数名（`s` など）を再利用できます。
 - ループ変数 `s` ごとに内部変数 `mkreem_mask_s` が宣言されます。`for_subset(s, mask)` の `mask` 式の中で、この名前（`mkreem_mask_s`）の変数を使わないでください。
 - 入れ子にするときは、外側と内側で区別しやすい変数名を使ってください（例: `s` と `t`）。
@@ -125,10 +136,10 @@ constexpr void for_each_subset(ll mask, F&& f);
 ## 配列と値の操作
 
 ```cpp
-template <typename T>
-int lwb(const std::vector<T>& vec, const T& x);
-template <typename T>
-int upb(const std::vector<T>& vec, const T& x);
+template <typename T, typename U = T>
+int lwb(const std::vector<T>& vec, const U& x);
+template <typename T, typename U = T>
+int upb(const std::vector<T>& vec, const U& x);
 template <typename T>
 T max(const std::vector<T>& vec);
 template <typename T>
@@ -139,7 +150,7 @@ template <typename T1, typename T2>
 bool chmin(T1 &a, const T2& b);
 ```
 
-- `lwb`, `upb` は昇順配列で最初の $x$ 以上、最初の $x$ より大きい値の添字を返します。存在しなければ配列長です。添字は `int` に収めます。時間 $O(\log(N+1))$。
+- `lwb`, `upb` は昇順配列で最初の $x$ 以上、最初の $x$ より大きい値の添字を返します。存在しなければ配列長です。添字は `int` に収めます。`x` の型は `vector` の要素型と異なってもよく、`std::vector<long long>` に `lwb(v, 4)` と `int` を渡せます（比較できる型に限る）。時間 $O(\log(N+1))$。
 - `max`, `min` は非空ベクトルの最大値、最小値を返します。時間 $O(N)$。
 - `chmax`, `chmin` は `b` が `a` より厳密に大きい、小さい場合にそれぞれ `a` を更新して真を返し、それ以外は偽を返します。比較と代入が $O(1)$ なら時間 $O(1)$ です。
 

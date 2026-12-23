@@ -104,7 +104,8 @@ inline constexpr auto shuffle_indices = [] {
 }();
 
 inline __m256i permutation(int mask) {
-    return _mm256_cvtepu8_epi32(_mm_cvtsi64_si128(shuffle_indices.lane[mask]));
+    const auto* p = reinterpret_cast<const __m128i*>(&shuffle_indices.lane[mask]);
+    return _mm256_cvtepu8_epi32(_mm_loadl_epi64(p));
 }
 #endif
 
@@ -314,6 +315,80 @@ class WaveletMatrix {
         for (const Layer& a : layers_) kth_step(s, a);
         return original_[Descending ? s.r - 1 - s.k : s.l + s.k];
     }
+
+#if defined(__AVX2__)
+    // 件数が多い場合だけ、現在の段の rank を一時展開して 8 問をまとめて進める。
+    std::vector<T> wide_kth(const std::vector<std::tuple<int, int, int>>& queries) const {
+        static constexpr auto zeros = [] {
+            struct Table { int count[256][8]{}; } t;
+            for (int b = 0; b < 256; ++b) {
+                int n = 0;
+                for (int j = 0; j < 8; ++j) {
+                    n += 1 - ((b >> j) & 1);
+                    t.count[b][j] = n;
+                }
+            }
+            return t;
+        }();
+        struct Pack { __m256i l, r, k, result; };
+        std::vector<Pack> work((queries.size() + 7) / 8);
+        for (std::size_t i = 0; i < work.size(); ++i) {
+            int left[8]{}, right[8]{}, order[8]{};
+            for (int j = 0; j < 8 && 8 * i + j < queries.size(); ++j) {
+                const auto& [l, r, k] = queries[8 * i + j];
+                check(l, r);
+                assert(0 <= k && k < r - l);
+                left[j] = l;
+                right[j] = r;
+                order[j] = k;
+            }
+            work[i] = {_mm256_loadu_si256(reinterpret_cast<const __m256i*>(left)),
+                       _mm256_loadu_si256(reinterpret_cast<const __m256i*>(right)),
+                       _mm256_loadu_si256(reinterpret_cast<const __m256i*>(order)),
+                       _mm256_setzero_si256()};
+        }
+        // rank[0] は常に 0。末尾の最大 7 要素はベクトル書き込み用の余白。
+        std::vector<int> rank(std::size_t(size()) + 8);
+        for (const Layer& a : layers_) {
+            for (int i = 0; i <= (size() >> 6); ++i) {
+                const Word& word = a.words[i];
+                int base = word.prefix[0];
+                for (int b = 0; b < 64 && i * 64 + b < size(); b += 8) {
+                    const int* p = zeros.count[(word.bits >> b) & 255];
+                    const auto x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
+                    const auto val = _mm256_add_epi32(x, _mm256_set1_epi32(base));
+                    _mm256_storeu_si256(reinterpret_cast<__m256i*>(rank.data() + i * 64 + b + 1), val);
+                    if (b < 56) base += p[7];
+                }
+            }
+            const auto z = _mm256_set1_epi32(a.zeros);
+            for (Pack& w : work) {
+                const auto l0 = _mm256_i32gather_epi32(rank.data(), w.l, 4);
+                const auto r0 = _mm256_i32gather_epi32(rank.data(), w.r, 4);
+                const auto count = _mm256_sub_epi32(r0, l0);
+                const auto low = _mm256_cmpgt_epi32(count, w.k);
+                const auto l1 = _mm256_add_epi32(z, _mm256_sub_epi32(w.l, l0));
+                const auto r1 = _mm256_add_epi32(z, _mm256_sub_epi32(w.r, r0));
+                w.l = _mm256_blendv_epi8(l1, l0, low);
+                w.r = _mm256_blendv_epi8(r1, r0, low);
+                w.k = _mm256_sub_epi32(w.k, _mm256_andnot_si256(low, count));
+                // 上側を選んだレーンだけ、反転したマスク (-1) を引く。
+                w.result = _mm256_sub_epi32(_mm256_add_epi32(w.result, w.result),
+                                             _mm256_xor_si256(low, _mm256_set1_epi32(-1)));
+            }
+        }
+        std::vector<T> out;
+        out.reserve(queries.size());
+        for (const Pack& w : work) {
+            unsigned keys[8];
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(keys), w.result);
+            for (unsigned key : keys) {
+                if (out.size() < queries.size()) out.push_back(value(key));
+            }
+        }
+        return out;
+    }
+#endif
 
     // 複数問を同じ段で進め、独立した rank の読み出しを並行させる。
     enum class Op { Kth, Less, Equal };
@@ -596,6 +671,13 @@ public:
     }
 
     std::vector<T> kth_smallest_batch(const std::vector<std::tuple<int, int, int>>& v) const {
+#if defined(__AVX2__)
+        if constexpr (sizeof(U) <= 4) {
+            // rank 表が大きすぎる場合や少数のクエリでは、元のビット列を直接参照する。
+            if (levels() >= 6 && size() <= (1 << 19) && v.size() >= 2048 &&
+                v.size() >= original_.size() / 2) return wide_kth(v);
+        }
+#endif
         return batch<Op::Kth, T>(v);
     }
     std::vector<int> count_lt_batch(const std::vector<std::tuple<int, int, T>>& v) const {

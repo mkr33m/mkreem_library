@@ -197,6 +197,31 @@ void compare(const std::vector<T>& a, const std::vector<T>& probes) {
     CHECK(wm.kth_largest_index(2, 5, 1) == 3);
 }
 
+static void wide_queries() {
+    for (int n : {1, 7, 8, 9, 63, 64, 65, 255, 256, 257, 4097}) {
+        std::vector<int> a(n);
+        for (int i = 0; i < n; ++i) a[i] = int(rng());
+        a[0] = INT_MIN;
+        if (n > 1) a[n - 1] = INT_MAX;
+        WaveletMatrix<int> direct(a);
+        CompressedWaveletMatrix<int> compressed(a);
+        std::vector<std::tuple<int, int, int>> qs;
+        std::vector<int> expected;
+        for (int q : {2047, 2048, 2055}) {
+            while (int(qs.size()) < q) {
+                int l = pick(n), r = pick(2) ? n : l + 1 + pick(n - l);
+                const int k = pick(r - l);
+                qs.emplace_back(l, r, k);
+                std::vector<int> b(a.begin() + l, a.begin() + r);
+                std::nth_element(b.begin(), b.begin() + k, b.end());
+                expected.push_back(b[k]);
+            }
+            CHECK(direct.kth_smallest_batch(qs) == expected);
+            CHECK(compressed.kth_smallest_batch(qs) == expected);
+        }
+    }
+}
+
 static void indexed_queries() {
     std::vector<long long> a;
     for (int i = 0; i < 1024; ++i) {
@@ -275,6 +300,7 @@ static void large_boundaries() {
 }
 
 int main() {
+    wide_queries();
     indexed_queries();
     large_boundaries();
     const std::vector<int> probes{INT_MIN, -2, -1, 0, 1, 2, INT_MAX};
