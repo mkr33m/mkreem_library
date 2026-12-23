@@ -46,9 +46,62 @@ void convert(std::vector<T>& f) {
     else walsh_hadamard_transform(f);
 }
 
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(MKREEM_ZETA_PORTABLE)
+// p = 998244353, 1000000007 専用。z = xy, m = floor(2^61/p) とおく。
+// q = floor(floor(z/2^29) m / 2^32) は真の商と高々 1 しか違わない。
+// 丸め前の過小評価は 2^29/p + p^2/2^61 < 1。従って 0 <= z-qp < 2p。
+template <typename T>
+__attribute__((target("avx2")))
+void multiply(T* a, const T* b, size_t n) {
+    const auto p = _mm256_set1_epi32(T::mod());
+    const auto m = _mm256_set1_epi32(int((1ULL << 61) / T::mod()));
+    for (size_t i = 0; i < n; i += 8) {
+        const auto x = Avx<T>::load(a + i), y = Avx<T>::load(b + i);
+        const auto even = _mm256_mul_epu32(x, y);
+        const auto odd = _mm256_mul_epu32(_mm256_srli_epi64(x, 32), _mm256_srli_epi64(y, 32));
+        const auto qe = _mm256_mul_epu32(_mm256_srli_epi64(even, 29), m);
+        const auto qo = _mm256_mul_epu32(_mm256_srli_epi64(odd, 29), m);
+        const auto q = _mm256_blend_epi32(_mm256_srli_epi64(qe, 32), qo, 0xaa);
+        const auto z = _mm256_blend_epi32(even, _mm256_slli_epi64(odd, 32), 0xaa);
+        const auto r = _mm256_sub_epi32(z, _mm256_mullo_epi32(q, p));
+        Avx<T>::store(a + i, _mm256_min_epu32(r, _mm256_sub_epi32(r, p)));
+    }
+}
+
+// 異なるビットの変換は可換。上位を先に確定し、下位の順変換・積・逆変換を
+// 2 本の配列がキャッシュに収まる範囲で完結させる。
+template <Kind K, typename T>
+__attribute__((target("avx2")))
+void convolve_blocks(T* a, T* b, size_t n) {
+    const size_t block = std::min<size_t>(4096, n);
+    if (block < n) {
+        Avx<T>::template fused<K, false>(a, n, block);
+        Avx<T>::template fused<K, false>(b, n, block);
+    }
+    for (size_t i = 0; i < n; i += block) {
+        Avx<T>::template fused<K, false>(a + i, block, 1);
+        Avx<T>::template fused<K, false>(b + i, block, 1);
+        multiply(a + i, b + i, block);
+        Avx<T>::template fused<K, true>(a + i, block, 1);
+    }
+    if (block < n) Avx<T>::template fused<K, true>(a, n, block);
+}
+#endif
+
 template <Kind K, typename T>
 std::vector<T> convolve(std::vector<T> a, std::vector<T> b) {
     if (a.size() != b.size()) throw std::invalid_argument("different lengths");
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(MKREEM_ZETA_PORTABLE)
+    if constexpr (K != Kind::Hadamard && is_mint<T> && sizeof(T) == 4) {
+        if constexpr (T::mod() == 998244353 || T::mod() == 1000000007) {
+            if (a.size() >= 64 && __builtin_cpu_supports("avx2")) {
+                check_size(a.size());
+                convolve_blocks<K>(a.data(), b.data(), a.size());
+                return a;
+            }
+        }
+    }
+#endif
     convert<K, false>(a);
     convert<K, false>(b);
     for (size_t i = 0; i < a.size(); ++i) a[i] = a[i] * b[i];
