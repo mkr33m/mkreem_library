@@ -1,6 +1,6 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/aho_corasick
 #include "../../../String/AhoCorasick.hpp"
-#include <cstring>
+#include <charconv>
 #include <cstdio>
 #include <string_view>
 #include <vector>
@@ -10,7 +10,6 @@ namespace {
 constexpr int capacity = 1 << 16;
 char input[capacity], output[capacity];
 int wi = 0;
-char digits[10000][4];
 
 void flush() {
     std::fwrite(output, 1, wi, stdout);
@@ -18,24 +17,12 @@ void flush() {
 }
 void write_int(int x, char end) {
     if (wi + 12 > capacity) flush();
-    // 頂点番号は 0..10^6。下 4 桁をまとめて出力する。
-    int hi = x >= 10000 ? x / 10000 : x;
-    int skip = (hi < 1000) + (hi < 100) + (hi < 10);
-    std::memcpy(output + wi, digits[hi] + skip, 4 - skip);
-    wi += 4 - skip;
-    if (x >= 10000) {
-        std::memcpy(output + wi, digits[x % 10000], 4);
-        wi += 4;
-    }
+    wi = int(std::to_chars(output + wi, output + capacity, x).ptr - output);
     output[wi++] = end;
 }
 }
 
 int main() {
-    for (int i = 0; i < 10000; ++i) {
-        int x = i;
-        for (int j = 3; j >= 0; --j, x /= 10) digits[i][j] = char('0' + x % 10);
-    }
     std::string data;
     data.reserve(2000032);
     while (auto n = std::fread(input, 1, capacity, stdin)) data.append(input, n);
