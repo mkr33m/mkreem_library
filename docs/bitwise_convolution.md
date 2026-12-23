@@ -59,6 +59,24 @@ $a,b$ は同じ長さ $N=2^n$ の `std::vector<T>`、`k` は非負の `long long
 - 符号付き整数では各段で和と差を 2 で割ります。割り切れないときは `std::domain_error` を送出し、配列は途中まで更新される場合があります。符号なし整数での逆変換は `static_assert` によりコンパイルエラーになるため、`xor_convolution` と `xor_convolution_pow` も使えません。OR・AND の畳み込みと順変換は使えます。
 - 変換と通常の畳み込みは時間 $O(1+nN)$、累乗は $O(N(1+n+\log(k+1)))$ です。変換の追加空間は $O(1)$、畳み込みと累乗の作業空間は引数のコピーを含めて $O(N)$ です。
 
+## 高速化と入力の渡し方
+
+`and_convolution` と `or_convolution` は、次の条件をすべて満たすとき専用の処理を使います。公開 API、必要な代数的性質、計算量、例外は変わりません。
+
+- 要素型が ACL の `static_modint` で、法が $998244353$ または $1000000007$ です。
+- 長さが $64$ 以上で、x86-64 の GCC / Clang 上の AVX2 環境です。
+- マクロ `MKREEM_ZETA_PORTABLE` が定義されていません。定義すると、この専用処理は無効になります。
+
+このとき上位ビットを先に処理し、最大 4096 要素ずつ順変換、点ごとの積、逆変換を行います。条件を満たさない場合や XOR、累乗には、この専用処理はありません。変換の内部処理は [ゼータ変換・メビウス変換](zeta_mobius.hpp.html) も参照してください。
+
+畳み込みは引数を値で受け取ります。呼び出し後に入力が不要なら `std::move` で渡すと、コピーを避けられます。
+
+```cpp
+auto c = and_convolution(std::move(a), std::move(b));  // a, b は以後使わない
+```
+
+動作確認には `tests/zeta_mobius.cpp`、`tests/verify/zeta/bitwise_and_convolution.test.cpp`、`tests/verify/zeta/or_via_and.test.cpp` があります。
+
 ## 原理
 
 OR は部分集合方向、AND は上位集合方向の [ゼータ変換](zeta_mobius.hpp.html) で点ごとの積に移ります。XOR は和と差を取る Walsh–Hadamard 変換で同様に処理します。累乗は一度変換し、各要素を二分累乗してから逆変換します。
