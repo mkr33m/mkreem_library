@@ -92,4 +92,4 @@ $l$ = `prev_smaller(a)[i]`、$r$ = `next_smaller(a)[i]` とすると、$a_i$ は
 
 ## 例: 左側の最大を使う DP
 
-`prev_greater` の結果を $p_i$ とすると、$\mathrm{dp}_{i+1} = \sum_{j \le i} \max(h_j, \dots, h_i)$ は $\mathrm{dp}_{i+1} = \mathrm{dp}_{p_i + 1} + (i - p_i) \cdot h_i$（$\mathrm{dp}_0 = 0$）で求まります。$j$ が $p_i$ より右なら最大値は $h_i$、$p_i$ 以左なら最大値は $\max(h_j, \dots, h_{p_i})$ になるためです。ABC359 E の検証コードがこの形です。
+`prev_greater` の結果の `p[i]` を使うと、`dp[i+1]` を「位置 `i` で終わる各区間の最大値の総和」と定めたとき、`dp[i+1] = dp[p[i]+1] + (i - p[i]) * h[i]`（`dp[0] = 0`）で求まります。区間の左端が `p[i]` より右にあれば最大値は `h[i]` で、その個数が `i - p[i]` です。左端が `p[i]` 以左なら最大値は `p[i]` で終わる区間の最大値と同じになるため、その分の総和は `dp[p[i]+1]` です。ABC359 E の検証コードがこの形です。

@@ -94,7 +94,7 @@ int main() {
 | `max_right(l, f)` | `f(prod(l, r))` が真となる最大の `r`（$l\le r\le N$）。 | $O(\log N)$ |
 | `min_left(r, f)` | `f(prod(l, r))` が真となる最小の `l`（$0\le l\le r$）。 | $O(\log N)$ |
 
-`Node` は集計値をまとめた構造体です。`f` は `Node` を受け取る述語で、`f(Node{})` が真で、区間を広げると真から偽へ高々一度だけ変わる（単調な）ものにします。`f(Node{})` は `assert` で検査します。`[](const auto& x) { return x.len <= k; }`（$k\ge0$）のような `len` だけを使う述語は、3 種類のどれにも使えます。`x.sum <= K` のように `sum` を使う述語は、`sum` を持つ `RangeAddSetSum` と `RangeAffineSum` で、要素が非負の整数列のときだけ単調になります（`RangeFlip` の `Node` に `sum` はありません）。
+`Node` は集計値をまとめた構造体です。`f` は `Node` を受け取る述語で、`f(Node{})` が真で、区間を広げると真から偽へ高々一度だけ変わる（単調な）ものにします。`f(Node{})` は `assert` で検査します。`[k](const auto& x) { return x.len <= k; }`（実行時の変数 `k` を取り込み、$k\ge0$）のような `len` だけを使う述語は、3 種類のどれにも使えます。`x.sum <= K` のように `sum` を使う述語は、`sum` を持つ `RangeAddSetSum` と `RangeAffineSum` で、要素が非負の整数列で `K` も非負のときだけ単調になります（`RangeFlip` の `Node` に `sum` はありません）。
 
 構築は $O(N)$ 時間です。長さは $0\le N\le2^{30}$ で、範囲外（負の数を含む）は `std::length_error` を送出します。区間は $0\le l\le r\le N$、点の添字は $0\le i<N$ で、違反は `assert` で検出されます（`NDEBUG` 下では検査されません）。空区間を渡すと、更新は何もせず、集計は単位元（空の `Node`）を返します。
 

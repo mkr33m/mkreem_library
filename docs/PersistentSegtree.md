@@ -15,7 +15,7 @@ documentation_of: //DataStructure/PersistentSegtree.hpp
 | 版は不要で、巨大な座標の点更新・区間積だけ | [DynamicSegtree](https://mkr33m.github.io/mkreem_library/DataStructure/DynamicSegtree.hpp.html) |
 | 版も座標の疎さも不要な点更新・区間積 | [Segtree](https://mkr33m.github.io/mkreem_library/DataStructure/Segtree.hpp.html) |
 | 区間加算・区間代入など区間への更新 | [LazySegtree](https://mkr33m.github.io/mkreem_library/DataStructure/LazySegtree.hpp.html) |
-| 更新のない配列の区間 $k$ 番目 | [WaveletMatrix](https://mkr33m.github.io/mkreem_library/DataStructure/WaveletMatrix.hpp.html)。更新や分岐が要るなら本ページ |
+| 静的な列の区間 $k$ 番目 | [WaveletMatrix](https://mkr33m.github.io/mkreem_library/DataStructure/WaveletMatrix.hpp.html)も選択肢。本ページの版を並べる方法でも求められる |
 
 ## 使用例
 
@@ -47,7 +47,7 @@ int main() {
 }
 ```
 
-区間の $k$ 番目に小さい値は、値を座標圧縮して、先頭から 1 つずつ個数を足していきます。版 $i$ は先頭 $i$ 個を足した状態なので、配列の区間 $[l,r)$ の個数は「版 $r$ − 版 $l$」です。この例は更新のない静的な列が対象です。あとから途中の版を更新すると、それ以降の版を作り直さない限り、後続の版の個数と区間 $k$ 番目の答えに影響します。
+区間の $k$ 番目に小さい値は、値を座標圧縮して、先頭から 1 つずつ個数を足していきます。版 $i$ は先頭 $i$ 個を足した状態なので、配列の区間 $[l,r)$ の個数は「版 $r$ − 版 $l$」です。この例は更新のない静的な列が対象です。過去の版から分岐しても既存の後続版は変わらない。変更後の列で同じ方法を使うには、変更位置以降の累積版を作り直す必要がある。
 
 ```cpp
 #include <algorithm>
