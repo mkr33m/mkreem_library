@@ -5,7 +5,7 @@ documentation_of: //Graph/Graph.hpp
 
 ## 概要
 
-辺を追加して隣接リストのグラフを作り、最短路、DAG の処理、閉路の復元、最小全域森などを求めます。頂点は $0$ 始まりの整数、`T` は辺の重みと距離の型です。C++17 以降で使えます。
+辺を追加して隣接リストのグラフを作り、最短路、DAG の処理、強連結成分分解、閉路の復元、最小全域森などを求めます。頂点は $0$ 始まりの整数、`T` は辺の重みと距離の型です。C++17 以降で使えます。
 
 最短路は、辺の重みで API を選びます。
 
@@ -112,6 +112,9 @@ $N$ は頂点数、$M$ は `add_edge` と `add_directed_edge` で追加した辺
 | `dag_longest_path(start)` | DAG の最長路（重みの和が最大） | $O(N+M)$ |
 | `dag_path_count(start)` | DAG の `start` からの経路数 | $O(N+M)$ |
 | `find_cycle(directed)` | 閉路を一つ辺列で返す | $O(N+M)$ |
+| `scc_ids()` | 強連結成分の個数と、頂点ごとの成分番号（辺の向きに沿ったトポロジカル順） | $O(N+M)$ |
+| `scc(deduplicate)` | 成分番号、成分ごとの頂点列、成分を縮約した DAG、閉路の有無 | $O(N+M)$ |
+| `SCC::can_reach_cycle()` | 各成分から有向閉路へ到達できるか（自身を含む） | $O(N+M)$ |
 | `connected_components()` | （弱）連結成分 | $O((N+M)\alpha(N))$ |
 | `bipartite_coloring()` | 二部グラフの $0/1$ 彩色 | $O(N+M)$ |
 | `minimum_spanning_forest()` | 最小全域森（Kruskal 法） | $O(M\log(M+2)+(N+M)\alpha(N))$ |
@@ -162,6 +165,7 @@ Graph reversed() const;
 
 - `Graph(N)` は $N\ge0$ 頂点で辺のないグラフを作ります。時間・空間 $O(N+1)$。デフォルト構築では頂点数 $0$ のグラフを作ります。
 - `add_edge` は無向辺、`add_directed_edge` は有向辺を追加します。追加は償却 $O(1)$ 時間です。無向辺は両端の隣接リストに同じ ID で入ります。自己ループを `add_edge` で追加すると、同じ頂点の隣接リストに二本入ります。
+- `add_edge` の引数に、隣接リストの要素（`g[v][i].to` など）を渡しても安全です。端点は、隣接リストが再確保される前に読み取ります。ただし、追加すると `g[v]` への参照やイテレータは使えなくなることがあります。
 - `read` は標準入力から `M` 本の辺を追加します。各行を `u v` または `weighted` が真なら `u v w` として読み、両端から `padding` を引きます。`directed` が真なら有向辺として追加します。償却 $O(M+1)$ 時間です。
 - `size` は頂点数、`edge_count` は辺数、`operator[]` は隣接リストへの参照を $O(1)$ 時間で返します。直接変更する場合は端点と辺 ID の整合性を保つ必要があります。
 - `edges` は辺 ID 順に一辺につき一要素を返します。無向辺では端点の大きい方から出る向きが残ります。全隣接リストを走査するため時間 $O(N+M+1)$、返り値の空間 $O(M+1)$ です。
@@ -350,6 +354,67 @@ int main() {
 }
 ```
 
+## 強連結成分分解
+
+```cpp
+std::pair<int, std::vector<int>> scc_ids() const;
+
+struct SCC {
+    std::vector<int> id;
+    std::vector<std::vector<int>> groups, dag;
+    std::vector<bool> has_cycle;
+
+    int size() const;
+    bool same(int u, int v) const;
+    std::vector<bool> can_reach_cycle() const;
+};
+SCC scc(bool deduplicate = true) const;
+```
+
+互いに行き来できる頂点どうしを一つの成分にまとめます。辺の重みは使いません。無向辺は両方向の有向辺とみなすので、無向辺の両端は同じ成分に入ります。反復版の Tarjan 法で、再帰を使いません。時間・空間とも $O(N+M)$ です。
+
+- `scc_ids()` は、成分の個数 `k` と、頂点ごとの成分番号 `ids`（各値は $[0,k)$）を返します。成分の数だけが要るときや、縮約した DAG が不要なときは、余分な割り当てをしないこちらを使います。
+- `scc(deduplicate)` は次を持つ `Graph<T>::SCC` を返します。
+    - `id`: `scc_ids()` の `ids` と同じです。
+    - `groups[c]`: 成分 `c` の頂点を昇順に並べた列です。`groups` を番号順にそのまま出力すると、トポロジカル順の強連結成分の一覧になります。
+    - `dag[c]`: 成分 `c` から出る辺の行き先の成分番号です。成分の内側の辺（自己ループも含む）は入りません。`deduplicate` が真（既定）なら同じ行き先は一度だけで、多重辺は一本にまとまります。偽なら元の辺一本につき一要素で、多重辺はそのまま残ります。
+    - `has_cycle[c]`: 成分 `c` の中に有向閉路があるかです。頂点が二つ以上の成分、または自己ループのある一頂点の成分で真です。自己ループのない一頂点の成分は偽です。
+    - `size()` は成分の個数、`same(u, v)` は `u` と `v` が同じ成分かです。
+    - `can_reach_cycle()` は、各成分から有向閉路へ到達できるかを返します。その成分自身に閉路があれば真です。`dag` をたどって `has_cycle` が真の成分に着けるときも真です。時間 $O(N+M)$ です。
+
+成分番号の向きは、成分をまたぐ辺 $u\to v$（`id[u] != id[v]`）で必ず `id[u] < id[v]` です。つまり、辺の始点側の成分ほど小さい番号です。`dag[c]` の行き先は全て `c` より大きいので、番号の昇順に走査すれば先行する成分から、降順なら後続する成分から DP できます。互いに到達できない成分どうしの番号の大小は決まっていません。
+
+`can_reach_cycle` は、この番号の向きに頼っています。`scc()` が返した値をそのまま使ってください。
+
+```cpp
+#include <iostream>
+#include "Graph/Graph.hpp"
+
+int main() {
+    Graph<> g(5);
+    g.add_directed_edge(0, 1);
+    g.add_directed_edge(1, 2);
+    g.add_directed_edge(2, 1);  // 1 と 2 は互いに行き来できる
+    g.add_directed_edge(2, 3);
+    g.add_directed_edge(3, 3);  // 自己ループ
+    g.add_directed_edge(3, 4);
+    g.add_directed_edge(0, 3);
+    g.add_directed_edge(0, 3);  // 多重辺
+
+    auto [k, ids] = g.scc_ids();
+    // k == 4、ids == {0, 1, 1, 2, 3}。成分をまたぐ辺 u → v では ids[u] < ids[v]
+
+    auto s = g.scc();
+    // s.groups == { {0}, {1, 2}, {3}, {4} }
+    // s.dag[0] == {1, 2}。頂点 0 から成分 2（頂点 3）への辺は 2 本あるが 1 本にまとまる
+    // g.scc(false).dag[0] == {1, 2, 2}
+    // s.has_cycle == {false, true, true, false}。{1, 2} は大きさ 2、{3} は自己ループ
+    auto reach = s.can_reach_cycle();
+    // reach == {true, true, true, false}。成分 3（頂点 4）だけが閉路に着けない
+    std::cout << k << ' ' << s.same(1, 2) << ' ' << int(reach[3]) << '\n';  // 4 1 0
+}
+```
+
 ## 連結成分と二部グラフ
 
 ```cpp
@@ -403,10 +468,11 @@ int main() {
 - 辺 ID は `add_edge`、`add_directed_edge`、`read` で追加した順に $0$ から振られます。無向辺は一本で一つの ID です。
 - `connected_components` と `minimum_spanning_forest` は内部で [UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/UnionFind.hpp.html) を使うため、`Graph/Graph.hpp` は `DataStructure/UnionFind.hpp` を include します。
 - 橋、関節点、二重辺連結成分は [Lowlink](https://mkr33m.github.io/mkreem_library/Graph/Lowlink.hpp.html)、二部グラフの最大マッチングと最小点被覆は [BipartiteMatching](https://mkr33m.github.io/mkreem_library/Graph/BipartiteMatching.hpp.html) を使います。
-- 実装の確認は `tests/graph_extensions.cpp` で、全探索などの別実装と比較しています。
+- 実装の確認は `tests/graph_extensions.cpp` で、全探索などの別実装と比較しています。強連結成分分解は `tests/connectivity_geometry.cpp` で、乱数で作った有向グラフの到達可能性と、`scc`、`scc_ids`、`can_reach_cycle` の結果を比べます。成分番号の向き、自己ループ、多重辺、隣接リストの要素を渡した `add_edge` も確認します。頂点数 $2\times10^5$ の一本道とその閉路でも動きます。
 
 ## Verify
 
+- 強連結成分分解: Library Checker Strongly Connected Components（`tests/verify/connectivity_geometry/scc.test.cpp`）。`read(m, false, true, 0)` で有向辺を読み、`scc()` の成分数と `groups` をそのまま出力します。
 - 最短路: Library Checker Shortest Path（`tests/verify/graph_extensions/shortest_path.test.cpp`）
 - 有向閉路の復元: Library Checker Cycle Detection（`tests/verify/graph_extensions/cycle_detection.test.cpp`）
 - 無向閉路の復元: Library Checker Cycle Detection (Undirected)（`tests/verify/graph_extensions/cycle_detection_undirected.test.cpp`）

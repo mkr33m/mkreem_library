@@ -20,6 +20,21 @@ VI(a, int, n);
 // n == 3、x == 10、a == {7, 8, 9}
 ```
 
+`__int128_t` も `READ` や `input::read` で読めます。
+
+```cpp
+#include "Others/Input.hpp"
+
+int main() {
+    // 入力例
+    // abc 170141183460469231731687303715884105727
+    STRING(s);
+    __int128_t x;
+    input::read(x);
+    std::cout << s << ' ' << x << '\n'; // abc 170141183460469231731687303715884105727
+}
+```
+
 ## 読み込み関数
 
 ```cpp
@@ -31,7 +46,7 @@ namespace input {
 }
 ```
 
-各引数を左から順に `std::cin >>` で読み、渡した変数へ格納します。`__int128_t` を `READ` や `input::read` で読むには、[INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) を先にインクルードします。入力の成功は個別には返さないため、必要なら `std::cin` の状態を確認します。$k$ 引数なら $k$ 回の抽出を行います。
+各引数を左から順に `std::cin >>` で読み、渡した変数へ格納します。`Input.hpp` は内部で [INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) をインクルードするため、`__int128_t` を `READ` や `input::read` で読むときに別途インクルードする必要はありません。`__int128_t` は空白区切りの 10 進整数（符号付き 128 bit の範囲内）として読み、形式が不正または範囲外なら `std::cin` に `failbit` が立ちます。入力の成功は個別には返さないため、必要なら `std::cin` の状態を確認します。$k$ 引数なら $k$ 回の抽出を行います。
 
 ## マクロ
 
