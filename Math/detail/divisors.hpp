@@ -13,6 +13,7 @@ namespace divisors_detail {
 // work[i] * work[n-1-i] == M なので、両端の組を除算なしで同時に書ける。
 template<class T>
 void double_block(T* a, const T* work, std::size_t n, T scale) {
+    std::size_t i = 0;
     // 長い列は前半 n 個をさらに 2 分し、2 か所のマージを並行して進める。
     // 最初の half 個に含まれる元の列の個数を二分探索する。
     if (n >= 128) {
@@ -30,7 +31,7 @@ void double_block(T* a, const T* work, std::size_t n, T scale) {
             i += x < y;
             j += x > y;
         };
-        std::size_t i = 0, j = 0, u = lo, v = half - lo;
+        std::size_t j = 0, u = lo, v = half - lo;
         for (std::size_t k = 0; k < half; ++k) {
             merge_one(k, i, j);
             merge_one(half + k, u, v);
@@ -38,7 +39,6 @@ void double_block(T* a, const T* work, std::size_t n, T scale) {
         if (n % 2) merge_one(n - 1, u, v);
         return;
     }
-    std::size_t i = 0;
     T* right = a + 2 * n;
     for (std::size_t j = 0; a != right; ++j) {
         const T x = work[j] * scale;

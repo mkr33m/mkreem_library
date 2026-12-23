@@ -21,17 +21,6 @@ constexpr U64 inverse_odd(U64 a) {
     return x;
 }
 
-// x != 0
-inline int trailing_zeros(U64 x) {
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(MKREEM_FACTORIZATION_PORTABLE)
-    return __builtin_ctzll(x);
-#else
-    int s = 0;
-    while (!(x & 1)) { x >>= 1; ++s; }
-    return s;
-#endif
-}
-
 inline U64 high_product(U64 a, U64 b) {
 #if defined(__SIZEOF_INT128__) && !defined(MKREEM_FACTORIZATION_PORTABLE)
     return static_cast<U64>((__uint128_t(a) * b) >> 64);
@@ -114,8 +103,12 @@ struct MontgomeryImpl {
             for (U64 p = 3; p * p <= n; p += 2) if (n % p == 0) return p;
             return n;
         }
-        const int s = trailing_zeros(n - 1);
-        const U64 d = (n - 1) >> s;
+        U64 d = n - 1;
+        int s = 0;
+        while (!(d & 1)) {
+            d >>= 1;
+            ++s;
+        }
         if (n < (U64(1) << 32)) return test<3>(d, s, {2, 7, 61});
         // 64 bit 用の 7 底 (https://miller-rabin.appspot.com/)。
         if (U64 g = test<1>(d, s, {2}); g != n) return g;
@@ -202,7 +195,21 @@ struct Splitter {
 
     // p-1 法と ECM で共用。第 2 段階の素数を 210j ± d で組にしておく。
     static constexpr int stride = 210;
+    // 作成時の上限ではなく、使用する要素だけを実行ファイルに残す。
     template<int bound, int limit, bool curve = false>
+    static constexpr auto make_plan() {
+        constexpr auto source = build_plan<bound, limit, curve>();
+        struct Plan {
+            int pair_count, power_count;
+            unsigned short powers[source.power_count]{};
+            typename decltype(source)::Pair pairs[source.pair_count]{};
+        } plan{source.pair_count, source.power_count};
+        for (int i = 0; i < plan.power_count; ++i) plan.powers[i] = source.powers[i];
+        for (int i = 0; i < plan.pair_count; ++i) plan.pairs[i] = source.pairs[i];
+        return plan;
+    }
+
+    template<int bound, int limit, bool curve>
     static constexpr auto build_plan() {
         static_assert(bound > stride / 2 && bound < limit && (limit + stride / 2) / stride < 256);
         struct Plan {
@@ -225,20 +232,6 @@ struct Splitter {
                 plan.pairs[plan.pair_count++] = {std::uint8_t(j), std::uint8_t(d / (curve ? 3 : 2))};
             }
         }
-        return plan;
-    }
-
-    // 作成時の上限ではなく、使用する要素だけを実行ファイルに残す。
-    template<int bound, int limit, bool curve = false>
-    static constexpr auto make_plan() {
-        constexpr auto source = build_plan<bound, limit, curve>();
-        struct Plan {
-            int pair_count, power_count;
-            unsigned short powers[source.power_count]{};
-            typename decltype(source)::Pair pairs[source.pair_count]{};
-        } plan{source.pair_count, source.power_count};
-        for (int i = 0; i < plan.power_count; ++i) plan.powers[i] = source.powers[i];
-        for (int i = 0; i < plan.pair_count; ++i) plan.pairs[i] = source.pairs[i];
         return plan;
     }
 
@@ -266,46 +259,34 @@ struct Splitter {
         return m.n;
     }
 
-    static constexpr unsigned first_mask(unsigned e) {
-        unsigned mask = 1;
-        while (mask <= e / 2) mask <<= 1;
-        return mask >> 1;
-    }
-
     // Pollard の p-1 法。第 2 段階は x^((210j)^2) と x^(d^2) の差をまとめる。
     template<int bound, int limit>
     static U64 smooth_factor(const LazyMontgomery& m) {
         static constexpr int giants = (limit + stride / 2) / stride;
         static constexpr auto primes = make_plan<bound, limit>();
-        auto power = [&](U64 x, unsigned e, unsigned mask) {
+        auto power = [&](U64 x, unsigned e) {
             U64 y = x;
-            for (; mask; mask >>= 1) {
+            unsigned mask = 1;
+            while (mask <= e / 2) mask <<= 1;
+            for (mask >>= 1; mask; mask >>= 1) {
                 y = m.mul(y, y);
                 if (e & mask) y = m.mul(y, x);
             }
             return y;
         };
-        // 固定の各指数について先頭ビットの探索をコンパイル時に済ませる。
-        static constexpr auto bits = [] {
-            std::array<unsigned short, primes.power_count> masks{};
-            for (int i = 0; i < primes.power_count; ++i)
-                masks[i] = first_mask(primes.powers[i]);
-            return masks;
-        }();
         U64 x = 2 * m.one;
-        for (int i = 0; i < primes.power_count; ++i)
-            x = power(x, primes.powers[i], bits[i]);
+        for (int i = 0; i < primes.power_count; ++i) x = power(x, primes.powers[i]);
         U64 g = std::gcd(x + m.n - m.one, m.n);
         if (g > 1) return g < m.n ? g : 0;
         U64 baby[stride / 4 + 1], giant[giants + 1];
         baby[0] = x;
-        U64 step = power(x, 8, first_mask(8)), delta = step;
+        U64 step = power(x, 8), delta = step;
         for (int i = 1; i <= stride / 4; ++i) {
             baby[i] = m.mul(baby[i - 1], delta);
             delta = m.mul(delta, step);
         }
         giant[0] = m.one;
-        step = power(x, stride * stride, first_mask(stride * stride));
+        step = power(x, stride * stride);
         delta = step;
         step = m.mul(step, step);
         for (int i = 1; i <= giants; ++i) {
@@ -488,43 +469,27 @@ struct Factors {
     explicit Factors(U64 n) {
         if (n <= 1) return;
         if (!(n & 1)) {
-            const int e = trailing_zeros(n);
-            n >>= e;
-            data[size++] = {2, e};
+            int e = 0;
+            do { ++e; n >>= 1; } while (!(n & 1));
+            insert(2, e);
         }
-        // 試し割りで得る素因数は昇順で重複しないため、末尾へ直接書き込む。
-        auto divide = [&](const TrialPrime& t) {
+        for (const auto& t : trial_primes) {
+            if (t.p * t.p > n) break;
+            if (t.p > 127 && n >= (1 << 20)) {
+                collect(n, 1);
+                return;
+            }
             U64 q = n * t.inverse;
-            if (q > t.limit) return;
+            if (q > t.limit) continue;
             int e = 0;
             do {
                 ++e;
                 n = q;
                 q = n * t.inverse;
             } while (q <= t.limit);
-            data[size++] = {t.p, e};
-        };
-        // 127 までの共通部分と、小さい入力だけで続ける区間を分ける。
-        constexpr int common = 30;
-        static_assert(trial_primes[common - 1].p == 127 && trial_primes[common].p == 131);
-        for (int i = 0; i < common; ++i) {
-            const auto& t = trial_primes[i];
-            if (t.p * t.p > n) {
-                if (n > 1) data[size++] = {n, 1};
-                return;
-            }
-            divide(t);
+            insert(t.p, e);
         }
-        if (n >= (1 << 20)) {
-            collect(n, 1);
-            return;
-        }
-        for (std::size_t i = common; i < trial_primes.size(); ++i) {
-            const auto& t = trial_primes[i];
-            if (t.p * t.p > n) break;
-            divide(t);
-        }
-        if (n > 1) data[size++] = {n, 1};
+        if (n > 1) insert(n, 1);
     }
 };
 
