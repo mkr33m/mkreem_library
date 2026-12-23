@@ -57,10 +57,50 @@ struct Offset {
     }
 };
 
+template<class T> inline constexpr bool is_offset = false;
+template<int Sigma, int Base>
+inline constexpr bool is_offset<Offset<Sigma, Base>> = true;
+
+// 子が 1 個までは辺を直接置き、分岐した頂点だけ配列を持つ。
+template<int Sigma>
+struct Branches {
+    struct Node {
+        int label = -1, child = 0;
+    };
+    std::vector<Node> nodes{Node{}};
+    std::vector<std::array<int, Sigma>> forks;
+
+    // 根には入辺がないので 0 を「子なし」に使える。
+    int lookup(int v, int c) const {
+        const Node a = nodes[v];
+        if (a.label == c) return a.child;
+        return a.label == -2 ? forks[a.child][c] : 0;
+    }
+    int insert(int v, int c) {
+        if (int u = lookup(v, c)) return u;
+        if (nodes.size() == INT_MAX) throw std::length_error("AhoCorasick states");
+        int u = int(nodes.size());
+        auto& a = nodes[v];
+        if (a.label == -1) {
+            a = {c, u};
+        } else {
+            if (a.label != -2) {
+                forks.emplace_back();
+                forks.back()[a.label] = a.child;
+                a = {-2, int(forks.size()) - 1};
+            }
+            forks[a.child][c] = u;
+        }
+        nodes.emplace_back();
+        return u;
+    }
+};
+
 template<int Sigma>
 struct Dense {
     static_assert(Sigma > 0);
     using Symbol = int;
+    static constexpr bool dense = true;
     struct Row {
         std::array<int, Sigma> next;
         int count = 0;
@@ -68,6 +108,14 @@ struct Dense {
     };
     std::vector<Row> rows{1};
 
+    // 大きな行なら、子が高々 1 個のときに分岐を繰り返さず行全体をコピーする。
+    using Label = std::conditional_t<(Sigma < 255), unsigned char, unsigned>;
+    static constexpr bool hint = Sigma >= 8;
+    std::vector<Label> only;
+    void reserve(int n) {
+        rows.reserve(n);
+        if constexpr (hint) only.reserve(n);
+    }
     static bool valid(int c) { return 0 <= c && c < Sigma; }
     int edge(int v, int c) const { return rows[v].next[c]; }
     int insert(int v, int c) {
@@ -77,6 +125,13 @@ struct Dense {
         u = int(rows.size());
         rows.emplace_back();
         rows[v].next[c] = u;
+        if constexpr (hint) {
+            only.push_back(Sigma);
+            if (v) {
+                auto& label = only[v - 1];
+                label = label == Sigma ? unsigned(c) : Sigma + 1U;
+            }
+        }
         return u;
     }
     int go(int v, int c, const std::vector<int>&) const {
@@ -87,6 +142,21 @@ struct Dense {
     void complete(int v, std::vector<int>& fail, std::vector<int>& order) {
         auto& row = rows[v].next;
         const auto& fallback = rows[fail[v]].next;
+        if constexpr (hint) {
+            if (v && only[v - 1] <= Sigma) {
+                const int c = int(only[v - 1]);
+                if (c == Sigma) {
+                    row = fallback;
+                } else {
+                    const int u = row[c];
+                    row = fallback;
+                    row[c] = u;
+                    fail[u] = fallback[c];
+                    order.push_back(u);
+                }
+                return;
+            }
+        }
         for (int i = 0; i < Sigma; ++i) {
             const int u = row[i];
             if (u == -1) {
@@ -111,7 +181,7 @@ class Automaton {
     Mapper encode;
     std::vector<int> ids, fail, order;
     std::vector<Registration> entries;
-    int unused = 0;
+    int unused = 0, max_length = 0;
     bool built = false;
     // 従来の get_idxes 用。Store=false では頂点ごとの vector を作らない。
     std::vector<std::vector<int>> lists;
@@ -135,6 +205,7 @@ class Automaton {
         if (id >= id_count()) ids.resize(id + 1, -1);
         ids[id] = v;
         entries.push_back({v, id, len});
+        max_length = std::max(max_length, len);
         ++count_ref(v);
         if constexpr (Store) {
             lists.resize(size());
@@ -179,6 +250,43 @@ class Automaton {
             for (int j = first[u]; j != -1; j = next_entry[j]) f(entries[j]);
     }
 
+    // 各位置での一致は直前 max_length 文字だけで決まる。長い本文では区間を
+    // 少し重ね、独立な遷移を交互に進める。順序に依存しない集計専用。
+    template<class S, class F>
+    void tally(const S& s, F f) const {
+        assert(built);
+        f(0);
+        if constexpr (Edges::dense && is_offset<Mapper> && std::is_convertible_v<const S&, std::string_view>) {
+            const std::string_view text(s);
+            const std::size_t n = text.size();
+            if (n >= 1024 && std::size_t(max_length) <= n / 32) {
+                constexpr int lanes = 8;
+                const std::size_t width = n / lanes;
+                int state[lanes]{};
+                for (int j = 1; j < lanes; ++j)
+                    for (std::size_t i = j * width - max_length; i < j * width; ++i)
+                        state[j] = step(state[j], text[i]);
+                for (std::size_t i = 0; i < width; ++i) {
+                    for (int j = 0; j < lanes; ++j) {
+                        state[j] = step(state[j], text[j * width + i]);
+                        f(state[j]);
+                    }
+                }
+                int v = state[lanes - 1];
+                for (std::size_t i = lanes * width; i < n; ++i) {
+                    v = step(v, text[i]);
+                    f(v);
+                }
+                return;
+            }
+        }
+        int v = 0;
+        for (auto x : sequence(s)) {
+            v = step(v, x);
+            f(v);
+        }
+    }
+
     template<class S, class F>
     void scan(const S& s, F f) const {
         assert(built);
@@ -210,7 +318,7 @@ public:
     }
     void reserve_nodes(int n) {
         assert(n >= 0);
-        edges.rows.reserve(n);
+        edges.reserve(n);
         if constexpr (Store) lists.reserve(n);
     }
     int size() const { return int(edges.rows.size()); }
@@ -237,6 +345,7 @@ public:
     }
     void build() {
         assert(!built);
+        if constexpr (!Edges::dense) edges.prepare();
         fail.resize(size());
         order.reserve(size());
         order.push_back(0);
@@ -261,13 +370,15 @@ public:
             }
             edges.complete(v, fail, order);
         }
+        if constexpr (Edges::dense) edges.only.clear();
         built = true;
     }
 
     // to は変換済みの文字番号を受け取る。構築前は Trie の辺（存在しなければ -1）。
     int to(int pos, Symbol i) const {
         assert(Edges::valid(i));
-        return built ? edges.go(pos, i, fail) : edges.edge(pos, i);
+        if constexpr (Edges::dense) return edges.edge(pos, i);
+        else return built ? edges.go(pos, i, fail) : edges.edge(pos, i);
     }
     template<class T>
     int step(int v, T x) const {
@@ -349,33 +460,28 @@ public:
     }
     template<class S>
     long long count(const S& s) const {
-        assert(built);
-        int v = 0;
-        long long sum = get_cnt(0);
-        for (auto x : sequence(s)) {
-            v = step(v, x);
-            sum += get_cnt(v);
-        }
+        long long sum = 0;
+        tally(s, [&](int v) { sum += get_cnt(v); });
         return sum;
     }
     template<class S>
     std::vector<long long> count_each(const S& s) const {
-        assert(built);
         std::vector<long long> hits(size()), result(id_count());
-        int v = 0;
-        hits[0] = 1;
-        for (auto x : sequence(s)) {
-            v = step(v, x);
-            ++hits[v];
-        }
+        tally(s, [&](int v) { ++hits[v]; });
         for (int i = size() - 1; i > 0; --i) hits[fail[order[i]]] += hits[order[i]];
         for (auto a : entries) result[a.id] += hits[a.state];
         return result;
     }
     template<class S>
     int count_distinct(const S& s) const {
+        std::vector<unsigned char> seen(size()), found(id_count());
+        tally(s, [&](int v) { seen[v] = 1; });
+        for (int i = size() - 1; i > 0; --i) seen[fail[order[i]]] |= seen[order[i]];
         int n = 0;
-        for (auto x : count_each(s)) n += x != 0;
+        for (auto a : entries) if (seen[a.state] && !found[a.id]) {
+            found[a.id] = 1;
+            ++n;
+        }
         return n;
     }
 
@@ -454,6 +560,204 @@ template<int siz, int base, bool store_matches = false,
 struct AhoCorasick : aho_corasick_detail::Automaton<aho_corasick_detail::Dense<siz>, store_matches, Mapper> {
     using Base = aho_corasick_detail::Automaton<aho_corasick_detail::Dense<siz>, store_matches, Mapper>;
     using Base::Base;
+
+    struct Links {
+        std::vector<int> parent, fail, terminal;
+    };
+
+    // 走査用の完全遷移表を必要としないとき、登録順の頂点番号のまま計算する。
+    template<class S>
+    static Links build_links(const std::vector<S>& patterns, Mapper mapper = Mapper()) {
+        using namespace aho_corasick_detail;
+        if (patterns.size() > INT_MAX) throw std::length_error("AhoCorasick patterns");
+        std::size_t bound = 1;
+        for (const auto& s : patterns) {
+            auto n = sequence(s).size();
+            if (n > INT_MAX - bound) { bound = 1; break; }
+            bound += n;
+        }
+        Branches<siz> trie;
+        Links result;
+        using Code = std::conditional_t<(siz <= 256), unsigned char, int>;
+        std::vector<Code> letter;
+        trie.nodes.reserve(bound);
+        letter.reserve(bound);
+        letter.push_back(0);
+        result.parent.reserve(bound);
+        result.parent.push_back(-1);
+        result.terminal.reserve(patterns.size());
+        for (const auto& s : patterns) {
+            int v = 0;
+            bool fresh = false;
+            for (auto x : sequence(s)) {
+                const int c = mapper(x);
+                if (unsigned(c) >= unsigned(siz)) throw std::out_of_range("AhoCorasick symbol");
+                if (!fresh) {
+                    const int u = trie.insert(v, c);
+                    if (u < int(letter.size())) {
+                        v = u;
+                        continue;
+                    }
+                    fresh = true;
+                } else {
+                    // 新しい辺の先は全て未登録。探索なしで 1 本の鎖を伸ばす。
+                    if (letter.size() == INT_MAX) throw std::length_error("AhoCorasick states");
+                    trie.nodes.back() = {c, int(letter.size())};
+                    trie.nodes.emplace_back();
+                }
+                result.parent.push_back(v);
+                v = int(letter.size());
+                letter.push_back(Code(c));
+            }
+            result.terminal.push_back(v);
+        }
+
+        // 遷移に必要な失敗リンクだけを先に解決する。未確定なら (頂点, 再開位置)
+        // を退避。依存先は真に浅いので循環しない。長い 1 本鎖でも再帰は不要。
+        auto& fail = result.fail;
+        fail.assign(letter.size(), -1);
+        fail[0] = 0;
+        std::vector<std::pair<int, int>> pending;
+        for (int i = 1; i < int(letter.size()); ++i) {
+            if (fail[i] >= 0) continue;
+            int v = i, p = result.parent[i];
+            for (;;) {
+                int u = 0;
+                while (p) {
+                    if (fail[p] < 0) {
+                        pending.emplace_back(v, p);
+                        v = p;
+                        p = result.parent[v];
+                        continue;
+                    }
+                    p = fail[p];
+                    u = trie.lookup(p, letter[v]);
+                    if (u) break;
+                }
+                fail[v] = u;
+                if (pending.empty()) break;
+                v = pending.back().first;
+                p = pending.back().second;
+                pending.pop_back();
+            }
+        }
+        return result;
+    }
+
+    // 登録した全てのパターンを部分文字列に持つ長さ length の文字番号列を数える。
+    // 必要なパターンが少ない場合用。空文字列、重複、他の登録に含まれるものを省く。
+    template<int Mod = 998244353>
+    int count_containing_all(int length) const {
+        static_assert(Mod > 0);
+        if (length < 0) throw std::invalid_argument("AhoCorasick length");
+        using U = std::uint64_t;
+        const auto& bfs = this->bfs_order();
+        std::vector<int> words;
+        std::vector<bool> contained(this->size());
+        // 末尾を削る操作と接尾辞への移動を組み合わせると、全ての部分文字列を拾える。
+        for (int i = this->size() - 1; i > 0; --i) {
+            const int v = bfs[i];
+            if (!contained[v] && !this->is_accept(v)) continue;
+            if (!contained[v]) words.push_back(v);
+            contained[this->parent(v)] = contained[this->failure_link(v)] = true;
+        }
+        const int k = int(words.size());
+        if (k >= 64) throw std::length_error("AhoCorasick essential patterns");
+        if (Mod == 1 || k > length) return 0;
+        const int longest = k ? this->depth(words[0]) : 0;
+        if (longest > length) return 0;
+        if (longest && longest == length) return k == 1;
+        auto power = [length](U a) {
+            U r = 1;
+            for (int e = length; e; e >>= 1) {
+                if (e & 1) r = r * a % Mod;
+                a = a * a % Mod;
+            }
+            return r;
+        };
+        if (longest <= 1) {
+            // 1 文字のパターンだけなら、禁止する文字数が等しい部分集合はまとめられる。
+            std::array<U, 64> choose{};
+            choose[0] = 1;
+            for (int i = 1; i <= k; ++i)
+                for (int j = i; j > 0; --j) choose[j] += choose[j - 1];
+            U ans = 0;
+            for (int i = 0; i <= k; ++i) {
+                U x = choose[i] % Mod * power(siz - i) % Mod;
+                ans += (i & 1) ? Mod - x : x;
+            }
+            return int(ans % Mod);
+        }
+
+        // suffix[v] の j ビットは、v が j 番目のパターンの真の接尾辞なら 1。
+        std::vector<U> suffix(this->size());
+        for (int j = 0; j < k; ++j)
+            for (int v = this->failure_link(words[j]); v; v = this->failure_link(v))
+                suffix[v] |= U(1) << j;
+
+        // 1 行に「禁止語なし」と「末尾の各禁止語で初違反」を並べた巡回バッファ。
+        const std::size_t stride = k + 1;
+        const std::size_t rows = std::size_t(longest) + 1;
+        if (rows > std::vector<unsigned>().max_size() / stride)
+            throw std::length_error("AhoCorasick DP");
+        struct Pattern {
+            std::size_t offset;
+            std::vector<std::size_t> overlap;
+        };
+        std::vector<Pattern> patterns(k);
+        long long minimum = 0;
+        for (int i = 0; i < k; ++i) {
+            const int n = this->depth(words[i]);
+            int need = n;
+            patterns[i].offset = n * stride;
+            for (int v = this->parent(words[i]); v; v = this->parent(v)) {
+                if (!suffix[v]) continue;
+                const int extra = n - this->depth(v);
+                if (suffix[v] & ~(U(1) << i)) need = std::min(need, extra);
+                const auto back = extra * stride;
+                for (int j = 0; j < k; ++j) if ((suffix[v] >> j) & 1)
+                    patterns[i].overlap.push_back(back - (j + 1));
+            }
+            // 極大な語の出現を終点順に選ぶと、各語は少なくとも need 文字を追加する。
+            minimum += need;
+        }
+        if (minimum > length) return 0;
+
+        std::vector<unsigned> dp(rows * stride);
+        U ans = power(siz);
+        for (U mask = 1; mask < (U(1) << k); ++mask) {
+            std::array<int, 64> active;
+            int cnt = 0;
+            for (int i = 0; i < k; ++i) if ((mask >> i) & 1) active[cnt++] = i;
+            std::fill(dp.begin(), dp.end(), 0);
+            dp[0] = 1;
+            std::size_t pos = 0;
+            auto read_back = [&](std::size_t d) {
+                return dp[pos >= d ? pos - d : pos - d + dp.size()];
+            };
+            for (int t = 0; t < length; ++t) {
+                // 各減数は Mod 未満。最後の 1 回だけ剰余を取ればよい。
+                U ways = U(siz) * dp[pos] + U(Mod) * cnt;
+                pos += stride;
+                if (pos == dp.size()) pos = 0;
+                for (int a = 0; a < cnt; ++a) {
+                    const int i = active[a];
+                    // 正しい列の末尾に i を追加し、その途中で初違反した分を引く。
+                    unsigned x = read_back(patterns[i].offset);
+                    for (auto d : patterns[i].overlap) {
+                        x -= read_back(d);
+                        if (x >= Mod) x += Mod;
+                    }
+                    dp[pos + i + 1] = x;
+                    ways -= x;
+                }
+                dp[pos] = unsigned(ways % Mod);
+            }
+            ans += (cnt & 1) ? Mod - dp[pos] : dp[pos];
+            if (ans >= Mod) ans -= Mod;
+        }
+        return int(ans);
+    }
 
     struct SafeTransitions {
         std::vector<int> states, index;
