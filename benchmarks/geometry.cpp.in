@@ -1,0 +1,122 @@
+// g++ -std=c++17 -O2 -DNDEBUG -I. -x c++ benchmarks/geometry.cpp.in -o bench
+// 旧版も同じ入力で比較するには、下記で取り出したヘッダーを -I. の代わりに -I"$old" で指定する。
+// old=$(mktemp -d) && git archive 484c3d9 Geometry | tar -x -C "$old"
+#include "Geometry/geometry_integer.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <random>
+
+namespace {
+namespace gi = geom_int;
+using I = std::int64_t;
+using U = std::uint64_t;
+constexpr I radius = I{1} << 29;
+constexpr unsigned seed = 424242;
+
+// 最初の 1 回を除いた中央値。入力生成・検算・出力は時間に含めない。
+template <class Run, class Digest>
+double measure(Run run, Digest digest, U& checksum) {
+    using Clock = std::chrono::steady_clock;
+    std::array<double, 7> times;
+    const U expected = digest(run(seed));
+    for (unsigned i = 0; i < times.size(); ++i) {
+        const auto start = Clock::now();
+        const auto result = run(seed + 1 + i);
+        const auto stop = Clock::now();
+        if (digest(result) != expected) std::abort();
+        times[i] = std::chrono::duration<double, std::milli>(stop - start).count();
+    }
+    std::sort(times.begin(), times.end());
+    checksum = checksum * 1000003 + expected;
+    return times[times.size() / 2];
+}
+
+void bench(const char* name, const gi::Polygon& p) {
+    U checksum = 0;
+    const auto hull = measure([&](unsigned) { return gi::convex_hull(p); }, [](const gi::Polygon& h) {
+        U hash = h.size();
+        for (auto [x, y] : h) hash = (hash * 1000003 + U(x)) * 1000003 + U(y);
+        return hash;
+    }, checksum);
+    // 同距離の点対や同一円の支持点は一意でないため、距離と円周上の点で比較する。
+    auto distance = [&](auto result) {
+        auto [a, b] = result.value();
+        if (a == b) std::abort();
+        const auto d = gi::distance_squared(p.at(a), p.at(b));
+        return U(d) ^ U(d >> 64);
+    };
+    const auto closest = measure([&](unsigned) { return gi::closest_pair(p); }, distance, checksum);
+    const auto farthest = measure([&](unsigned) { return gi::farthest_pair(p); }, distance, checksum);
+    std::cout << name << ',' << p.size() << ',' << hull << ',' << closest << ',' << farthest << ',';
+    if (std::all_of(p.begin(), p.end(), [](gi::Point a) {
+        return -radius <= a.x && a.x <= radius && -radius <= a.y && a.y <= radius;
+    })) {
+        std::cout << measure([&](unsigned s) { return gi::minimum_enclosing_circle(p, s); },
+            [&](const auto& result) {
+                U hash = 0;
+                for (auto a : p) {
+                    const auto side = gi::contains(result.value(), a);
+                    if (side == gi::OUTSIDE) std::abort();
+                    hash = hash * 1000003 + (side == gi::BOUNDARY);
+                }
+                return hash;
+            }, checksum);
+    }
+    std::cout << ',' << checksum << std::endl;
+}
+} // namespace
+
+int main() {
+    std::cout << "case,n,convex_hull_ms,closest_pair_ms,farthest_pair_ms,minimum_enclosing_circle_ms,checksum\n"
+              << std::fixed << std::setprecision(3);
+    constexpr int n = 200000;
+    std::mt19937_64 rng(seed);
+    gi::Polygon p(n);
+    auto fill_square = [&](I limit) {
+        std::uniform_int_distribution<I> coord(-limit, limit);
+        for (auto& a : p) a = {coord(rng), coord(rng)};
+    };
+    auto shuffled = [&](const char* name) {
+        std::shuffle(p.begin(), p.end(), rng);
+        bench(name, p);
+    };
+    fill_square(radius);
+    bench("uniform", p);
+    std::sort(p.begin(), p.end());
+    bench("sorted", p);
+    fill_square(1000000000);
+    bench("uniform_1e9", p);
+    fill_square(I{1} << 61);
+    bench("uniform_wide", p);
+    fill_square(10000000);
+    p[0] = {radius, 0};
+    p[1] = {-radius / 2, radius / 2};
+    p[2] = {-radius / 2, -radius / 2};
+    shuffled("cluster_outliers");
+    for (int i = 0; i < n; ++i) p[i] = {-radius, i - n / 2};
+    shuffled("vertical");
+    for (int i = 0; i < n; ++i) p[i] = {i % 500 - 250, i / 500 - 200};
+    shuffled("grid");
+    for (int i = 1024; i < n; ++i) p[i] = p[i % 1024];
+    shuffled("duplicates");
+    // ほぼ同一円周上。浮動小数点の丸めが変わっても整数の平方根にそろえる。
+    for (I i = 0; i < n; ++i) {
+        const I x = radius * (2 * (i / 2) + 1 - n / 2) / (n / 2);
+        const I y2 = radius * radius - x * x;
+        I y = static_cast<I>(std::sqrt(y2));
+        while (y * y > y2) --y;
+        while ((y + 1) * (y + 1) <= y2) ++y;
+        p[i] = {x, i % 2 ? y : -y};
+    }
+    shuffled("near_circle");
+    p.clear();
+    for (I x = -20000; x <= 20000; ++x) p.push_back({x, x * x});
+    shuffled("all_on_hull");
+}
