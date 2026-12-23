@@ -1,0 +1,142 @@
+// 旧版のヘッダーを用意する手順は benchmarks/mobius.md を参照。
+#include "Math/bitwise_convolution.hpp"
+#include <atcoder/modint>
+#include <chrono>
+#include <iomanip>
+#include <iostream>
+#include <random>
+#include <stdexcept>
+
+namespace before {
+#undef ZETA_MOBIUS_HPP
+#undef BITWISE_CONVOLUTION_HPP
+#include "before.inc"
+}
+
+// Bitwise And Convolution の比較用。長さをコンパイル時定数にして自動ベクトル化を促す。
+// 方式の参考 https://codeforces.com/blog/entry/151162
+// 同じ入出力型での再実装であり、公開提出そのものではない。
+#include <algorithm>
+#include <atcoder/modint>
+#include <cstddef>
+#include <stdexcept>
+#include <vector>
+
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+#define BENCH_AND_TARGET __attribute__((target("avx2")))
+#else
+#define BENCH_AND_TARGET
+#endif
+
+namespace recursive_and_detail {
+using Mint = atcoder::modint998244353;
+
+template <std::size_t N, bool Inverse>
+BENCH_AND_TARGET void visit(Mint* f) {
+    if constexpr (N > 1) {
+        constexpr unsigned mod = Mint::mod();
+        constexpr std::size_t w = N / 2;
+        visit<w, Inverse>(f);
+        visit<w, Inverse>(f + w);
+        for (std::size_t i = 0; i < w; ++i) {
+            const unsigned x = f[i].val(), y = f[w + i].val();
+            const unsigned r = Inverse ? x - y : x + y;
+            f[i] = Mint::raw(std::min(r, Inverse ? r + mod : r - mod));
+        }
+    }
+}
+
+template <std::size_t N>
+BENCH_AND_TARGET void run(Mint* a, Mint* b, std::size_t len) {
+    if (len == N) {
+        visit<N, false>(a);
+        visit<N, false>(b);
+        for (std::size_t i = 0; i < N; ++i) a[i] *= b[i];
+        visit<N, true>(a);
+    } else if constexpr (N > 1) {
+        run<N / 2>(a, b, len);
+    } else {
+        throw std::invalid_argument("expected a power of two up to 2^22");
+    }
+}
+} // namespace recursive_and_detail
+
+inline std::vector<atcoder::modint998244353> recursive_and_convolution(
+        std::vector<atcoder::modint998244353> a, std::vector<atcoder::modint998244353> b) {
+    if (a.size() != b.size()) throw std::invalid_argument("different lengths");
+    recursive_and_detail::run<1u << 22>(a.data(), b.data(), a.size());
+    return a;
+}
+
+#undef BENCH_AND_TARGET
+
+using Mint = atcoder::modint998244353;
+using Clock = std::chrono::steady_clock;
+std::mt19937 rng(20261223);
+
+template <typename T, class Func>
+void measure(const char* type, int bits, const char* op, Func run, bool pair = false) {
+    std::vector<T> a(1 << bits), b(pair ? a.size() : 0);
+    for (auto* v : {&a, &b}) {
+        for (auto& x : *v) {
+            if constexpr (std::is_same_v<T, Mint>) x = rng();
+            else x = int(rng() % 101) - 50;
+        }
+    }
+    auto expected = a;
+    auto other = b;
+    run(0, expected, other);
+    const int count = pair ? 3 : 2;
+    std::vector<double> samples[3];
+    auto x = a, y = b;
+    for (int round = 0; round <= 11; ++round) {
+        for (int i = 0; i < count; ++i) {
+            const int current = (i + round) % count;
+            x = a;
+            y = b;
+            const auto start = Clock::now();
+            run(current, x, y);
+            const auto stop = Clock::now();
+            if (x != expected) throw std::runtime_error("different results");
+            if (round) samples[current].push_back(std::chrono::duration<double, std::milli>(stop - start).count());
+        }
+    }
+    for (auto& s : samples) std::sort(s.begin(), s.end());
+    const double old = samples[0][5], now = samples[1][5];
+    std::cout << type << ',' << bits << ',' << op << ',' << old << ',' << now << ',' << old / now << ',';
+    if (pair) std::cout << samples[2][5];
+    std::cout << std::endl;
+}
+
+template <typename T>
+void compare(const char* type, int bits) {
+    measure<T>(type, bits, "subset_mobius", [](bool now, auto& a, auto&) {
+        if (now) subset_mobius_transform(a);
+        else before::subset_mobius_transform(a);
+    });
+    measure<T>(type, bits, "superset_mobius", [](bool now, auto& a, auto&) {
+        if (now) superset_mobius_transform(a);
+        else before::superset_mobius_transform(a);
+    });
+}
+
+int main() {
+    std::cout << "type,n,operation,before_ms,after_ms,speedup,recursive_ms\n" << std::fixed << std::setprecision(6);
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+    if (!__builtin_cpu_supports("avx2")) return 1;
+#endif
+    for (int bits : {12, 16, 20, 22}) {
+        compare<int>("int", bits);
+        compare<long long>("long_long", bits);
+        compare<Mint>("mod998244353", bits);
+        measure<Mint>("mod998244353", bits, "superset_zeta", [](bool now, auto& a, auto&) {
+            if (now) superset_zeta_transform(a);
+            else before::superset_zeta_transform(a);
+        });
+        measure<Mint>("mod998244353", bits, "AND", [](int now, auto& a, auto& b) {
+            if (now == 2) a = recursive_and_convolution(std::move(a), std::move(b));
+            else if (now) a = and_convolution(std::move(a), std::move(b));
+            else a = before::and_convolution(std::move(a), std::move(b));
+        }, true);
+    }
+}

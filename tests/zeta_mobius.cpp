@@ -93,6 +93,56 @@ void check_large() {
     assert(b == a && c == a);
 }
 
+// 下位ビットからの段融合と独立に、上位ビットから 1 段ずつ計算する。
+// ゼータ変換を通さない入力でもメビウス変換を直接照合する。
+template <typename T>
+void check_blocks(int n) {
+    auto a = random_vector<T>(n);
+    if constexpr (std::is_unsigned_v<T> || zeta_detail::is_mint<T>) {
+        for (auto& x : a) {
+            const auto hi = rng();
+            x = T((static_cast<unsigned long long>(hi) << 32) | rng());
+        }
+        a.front() = 0;
+        a.back() = T(-1);
+    } else if constexpr (sizeof(T) == 8) {
+        for (auto& x : a) x *= (1LL << 33) + 1;
+    }
+    for (bool upper : {false, true}) {
+        for (bool inverse : {false, true}) {
+            auto actual = a, expected = a;
+            for (int h = n / 2; h; h /= 2) {
+                for (int i = 0; i < n; ++i) {
+                    if (bool(i & h) == upper) continue;
+                    if (inverse) expected[i] -= expected[i ^ h];
+                    else expected[i] += expected[i ^ h];
+                }
+            }
+            if (upper) {
+                if (inverse) superset_mobius_transform(actual);
+                else superset_zeta_transform(actual);
+            } else {
+                if (inverse) subset_mobius_transform(actual);
+                else subset_zeta_transform(actual);
+            }
+            assert(actual == expected);
+        }
+    }
+
+    // 一方を疎にすればブロックをまたぐ畳み込みも線形時間で直接検算できる。
+    Vec<T> b(n), by_or(n), by_and(n);
+    for (int j : {0, n / 3, n / 2, n - 1}) {
+        if constexpr (zeta_detail::is_mint<T>) b[j] = T(rng());
+        else b[j] = j & 1 ? T(-3) : T(2);
+        for (int i = 0; i < n; ++i) {
+            by_or[i | j] += a[i] * b[j];
+            by_and[i & j] += a[i] * b[j];
+        }
+    }
+    assert(or_convolution(a, b) == by_or);
+    assert(and_convolution(a, b) == by_and);
+}
+
 template <typename T, typename Combine>
 Vec<T> naive(const Vec<T>& a, const Vec<T>& b, Combine combine) {
     int n = int(a.size());
@@ -216,6 +266,9 @@ void check_edges() {
     rejects<std::invalid_argument>([&] { superset_mobius_transform(bad); });
     rejects<std::invalid_argument>([&] { subset_convolution(c, odd); });
     rejects<std::invalid_argument>([&] { and_convolution(c, odd); });
+    rejects<std::invalid_argument>([&] { and_convolution(empty, empty); });
+    rejects<std::invalid_argument>([&] { or_convolution(bad, bad); });
+    rejects<std::invalid_argument>([] { and_convolution(Vec<Mint>(65), Vec<Mint>(65)); });
     rejects<std::invalid_argument>([&] { or_convolution_pow(c, -1); });
     rejects<std::invalid_argument>([&] { lcm_convolution(c, odd); });
     rejects<std::invalid_argument>([] { ranked_mobius_transform<int>({Vec<int>(2), Vec<int>(1)}); });
@@ -230,8 +283,31 @@ void check_edges() {
     rejects<std::domain_error>([] { set_power_series_inv(Vec<atcoder::static_modint<6>>{2}); });
 }
 
+// 逆変換で入力を作り、ゼータ変換後のすべての点で積を直接照合する。
+template <typename M>
+void check_products() {
+    Vec<M> a(1 << 15), b(a.size());
+    for (int i = 0; i < int(a.size()); ++i) {
+        a[i] = rng();
+        b[i] = rng();
+    }
+    for (int i = 0; i < 64; ++i) {
+        a[i] = M(-1 - i / 8);
+        b[i] = M(-1 - i % 8);
+    }
+    auto expected = a;
+    for (int i = 0; i < int(a.size()); ++i) expected[i] *= b[i];
+    superset_mobius_transform(a);
+    superset_mobius_transform(b);
+    auto c = and_convolution(a, b);
+    superset_zeta_transform(c);
+    assert(c == expected);
+}
+
 int main() {
     check_edges();
+    check_products<Mint>();
+    check_products<atcoder::modint1000000007>();
     for (int n = 1; n <= 128; n *= 2) {
         for (int t = 0; t < 12; ++t) {
             check_transforms<int>(n);
@@ -254,6 +330,17 @@ int main() {
     check_large<atcoder::static_modint<1>>();
     check_large<double>();
     check_convolutions<atcoder::static_modint<2147483647>>(256);
+    for (int bits = 5; bits <= 15; ++bits) {
+        check_blocks<int>(1 << bits);
+        check_blocks<long long>(1 << bits);
+        check_blocks<Mint>(1 << bits);
+    }
+    check_blocks<unsigned long long>(1 << 15);
+    check_blocks<atcoder::static_modint<2147483647>>(1 << 14);
+    check_blocks<atcoder::modint1000000007>(1 << 16);
+    check_blocks<Mint>(1 << 16);
+    check_blocks<long long>(1 << 17);
+    check_blocks<Mint>(1 << 18);
     Vec<Mint> f(1 << 10, 1);
     auto product = subset_convolution(f, f);
     for (int i = 0; i < int(f.size()); ++i) assert(product[i] == (1 << __builtin_popcount(i)));
