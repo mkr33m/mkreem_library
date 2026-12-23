@@ -1,5 +1,6 @@
 // 同じファイルを旧版・新版それぞれの -I でビルドし、ns/入力の中央値を比較する。
 // g++ -std=c++17 -O2 -I. -x c++ benchmarks/factorization.cpp.in -o bench
+// -DREUSE_FACTORS でビルドすると --reuse で出力領域の再利用も測定できる。
 // 64 bit の重いケースは ./bench --large で追加する。
 // 約数列挙だけの比較は ./bench --divisors。旧版のビルド時は -DOLD_DIVISORS_API を追加。
 // Library Checker の公式入力は ./bench --factorize in/big_semiprime_*.in で計測する。
@@ -31,10 +32,10 @@ void measure(const std::string& name, const std::vector<U>& inputs, F f) {
         do {
             checksum = 0;
             for (U n : inputs) {
-                auto v = f(n);
+                auto&& v = f(n);
                 checksum += v.size();
                 if (v.empty()) continue;
-                if constexpr (std::is_integral_v<typename decltype(v)::value_type>)
+                if constexpr (std::is_integral_v<typename std::decay_t<decltype(v)>::value_type>)
                     checksum += v[v.size() / 2];
                 else
                     checksum += v.begin()->first;
@@ -119,6 +120,35 @@ int main(int argc, char** argv) {
     std::vector<U> a(10000);
     for (U& x : a) x = 1 + gen() % 1000000;
     osa_k table(1000000);
+#ifdef REUSE_FACTORS
+    if (argc > 1 && std::string(argv[1]) == "--reuse") {
+        std::vector<std::pair<U, int>> pf;
+        std::vector<U> d;
+        std::vector<std::pair<long long, long long>> sieve_pf;
+        std::vector<long long> sieve_d;
+        measure("1e6-vector", a, [&](U n) -> const auto& {
+            prime_factorize_into(n, pf);
+            return pf;
+        });
+        measure("1e6-divisors", a, [&](U n) -> const auto& {
+            enum_divisors_into(n, d);
+            return d;
+        });
+        measure("osa_k-factorize", a, [&](U n) -> const auto& {
+            table.prime_factorize_into(n, sieve_pf);
+            return sieve_pf;
+        });
+        measure("osa_k-divisors", a, [&](U n) -> const auto& {
+            table.enum_divisors_into(n, sieve_d);
+            return sieve_d;
+        });
+        measure("osa_k-unsorted", a, [&](U n) -> const auto& {
+            table.enum_divisors_unsorted_into(n, sieve_d);
+            return sieve_d;
+        });
+        return 0;
+    }
+#endif
     if (argc > 1 && std::string(argv[1]) == "--divisors") {
         auto single = [](U n) { return enum_divisors(n); };
         auto unordered = [&](U n) {

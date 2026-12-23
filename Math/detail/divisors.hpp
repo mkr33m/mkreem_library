@@ -13,32 +13,55 @@ namespace divisors_detail {
 // work[i] * work[n-1-i] == M なので、両端の組を除算なしで同時に書ける。
 template<class T>
 void double_block(T* a, const T* work, std::size_t n, T scale) {
-    if (n >= 2048) {
-        // 出力の前半 n 個に含まれる work の個数を求める。
-        // work[i] と、その対になる work[n-1-i] * scale の大小が境界で入れ替わる。
-        std::size_t lo = n / 2, hi = n;
-        while (lo < hi) {
-            const std::size_t mid = (lo + hi) / 2;
-            if (work[mid] < work[n - 1 - mid] * scale) lo = mid + 1;
-            else hi = mid;
-        }
-        // scale 倍の列を出力の中央に置き、以降の比較から乗算を外す。
-        // i, j の上限は lo, n - lo。従って k = i+j <= lo+j かつ
-        // 2n-1-k >= lo+n-1-i で、両端から書いても未読部分は上書きしない。
-        T* scaled = a + lo;
-        for (std::size_t t = 0; t < n; ++t) scaled[t] = work[t] * scale;
-        std::size_t i = 0;
-        for (std::size_t k = 0; k < n; ++k) {
-            const std::size_t j = k - i;
-            const T x = work[i], y = scaled[j];
-            const T u = scaled[n - 1 - i], v = work[n - 1 - j];
-            a[k] = x < y ? x : y;
-            a[2 * n - 1 - k] = x < y ? u : v;
+    std::size_t i = 0;
+    // 前半 n 個を等分し、マージの開始位置を二分探索で求める。
+    // 各区間は独立しているので、同じループで並行して進める。
+    if (n >= 128) {
+        // 先頭 k 個に含まれる元の列の要素数を返す。
+        auto split = [&](std::size_t k) {
+            std::size_t lo = k / 2, hi = k;
+            while (lo < hi) {
+                const std::size_t mid = (lo + hi) / 2;
+                if (work[mid] < work[k - 1 - mid] * scale) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        };
+        auto merge_one = [&](std::size_t k, std::size_t& i, std::size_t& j) {
+            const T x = work[i], y = work[j] * scale;
+            a[k] = std::min(x, y);
+            a[2 * n - 1 - k] = std::max(T(work[n - 1 - i] * scale), work[n - 1 - j]);
             i += x < y;
+            j += x > y;
+        };
+        if (n < 2048) {
+            const std::size_t half = n / 2;
+            std::size_t j = 0, u = split(half), v = half - u;
+            for (std::size_t k = 0; k < half; ++k) {
+                merge_one(k, i, j);
+                merge_one(half + k, u, v);
+            }
+            if (n % 2) merge_one(n - 1, u, v);
+            return;
         }
+        constexpr int parts = 4;
+        const std::size_t width = n / parts;
+        std::size_t left[parts]{}, right[parts]{};
+        for (int j = 1; j < parts; ++j) {
+            left[j] = split(width * j);
+            right[j] = width * j - left[j];
+        }
+        for (std::size_t k = 0; k < width; ++k) {
+#if defined(__GNUC__) && __GNUC__ >= 8
+#pragma GCC unroll 4
+#endif
+            for (int j = 0; j < parts; ++j) merge_one(k + width * j, left[j], right[j]);
+        }
+        // 4 等分の余りは最後の区間の続きとして処理する。
+        for (std::size_t k = width * parts; k < n; ++k)
+            merge_one(k, left[parts - 1], right[parts - 1]);
         return;
     }
-    std::size_t i = 0;
     T* right = a + 2 * n;
     for (std::size_t j = 0; a != right; ++j) {
         const T x = work[j] * scale;
@@ -61,18 +84,20 @@ T expand_powers(T* a, T* work, std::size_t width, T p, int m) {
         double_block(a, work, width, p);
         return p;
     }
-    const int k = m % 2 ? m - 1 : m / 2;
-    std::size_t i = width * k;
-    if (m % 2) std::copy_n(work, width, a + i);
-    const T prev = expand_powers(a, work, width, p, k);
-    const T scale = prev * p;
     if (m % 2 == 0) {
-        std::copy_n(a, i, work);
-        double_block(a, work, i, scale);
+        // 展開後の width * (m / 2) 個のコピーを避け、元の width 個だけを移す。
+        std::copy_n(work, width, a);
+        const T prev = expand_powers(work, a, width, p, m / 2);
+        const T scale = prev * p;
+        double_block(a, work, width * (m / 2), scale);
         return scale * prev;
     }
-    // 奇数個なら末尾に退避した元の列の p^(m-1) 倍を追加する。
-    std::copy_n(a + i, width, work);
+    // 奇数個なら元の列の p^(m-1) 倍を末尾から挿入する。
+    // m == 3 では double_block が work を変更しないので退避不要。
+    std::size_t i = width * (m - 1);
+    if (m != 3) std::copy_n(work, width, a + i);
+    const T scale = expand_powers(a, work, width, p, m - 1) * p;
+    if (m != 3) std::copy_n(a + i, width, work);
     for (std::size_t j = width; j; --j) {
         const T x = work[j - 1] * scale;
         // a[0] == 1 < x なので i は 0 にならない。
@@ -86,34 +111,49 @@ T expand_powers(T* a, T* work, std::size_t width, T p, int m) {
 }
 
 // 素数の昇順に並んだ (素数, 正の指数) のランダムアクセス範囲を受け取る。
+// res は上書きし、確保済みの容量を再利用する。
 template<class T, class It>
-std::vector<T> sorted_divisors(It first, It last) {
+void sorted_divisors_into(It first, It last, std::vector<T>& res) {
     std::size_t count = 1;
     for (auto it = first; it != last; ++it) {
         const auto [p, e] = *it;
         count *= e + 1;
     }
-    if (count == 1) return {1};
+    if (count == 1) { res.assign(1, T(1)); return; }
     const auto [prime0, e0] = *first;
     const T p0 = prime0;
-    if (count == 2) return {1, p0};
+    if (count == 2) { res.assign({1, p0}); return; }
     if (count == 4 && e0 == 1) {
         const auto [q, f] = first[1];
-        return {1, p0, T(q), T(p0 * T(q))};
+        res.assign({1, p0, T(q), T(p0 * T(q))});
+        return;
+    }
+    if (count == 6 && last - first == 2) {
+        const auto [prime, f] = first[1];
+        const T q = prime, pq = p0 * q;
+        if (e0 == 1) {
+            res.assign({1, p0, q, pq, T(q * q), T(pq * q)});
+        } else {
+            const T pp = p0 * p0;
+            res.assign({1, p0, std::min(pp, q), std::max(pp, q), pq, T(pp * q)});
+        }
+        return;
     }
     if (count == 8 && last - first == 3) {
         // 異なる素数 3 個の積では中央の 2 要素だけ比較が必要。
         const auto [q, f] = first[1];
         const auto [r, g] = first[2];
         const T pq = p0 * T(q);
-        return {1, p0, T(q), std::min(pq, T(r)), std::max(pq, T(r)),
-                T(p0 * T(r)), T(T(q) * T(r)), T(pq * T(r))};
+        res.assign({1, p0, T(q), std::min(pq, T(r)), std::max(pq, T(r)),
+                    T(p0 * T(r)), T(T(q) * T(r)), T(pq * T(r))});
+        return;
     }
 
     // 最後の書き込み先が res になるよう交互に使う。
     // 各段で長さが 2 倍以上になるため、作業領域は count / 2 個で足りる。
-    std::vector<T> res(count);
-    constexpr std::size_t capacity = 128;
+    if (res.capacity() < count) std::vector<T>(count).swap(res);
+    else res.resize(count);
+    constexpr std::size_t capacity = sizeof(T) <= 4 ? 512 : 256;
     T small[capacity];
     std::unique_ptr<T[]> large(count / 2 > capacity ? new T[count / 2] : nullptr);
     T* work = large ? large.get() : small;
@@ -141,6 +181,12 @@ std::vector<T> sorted_divisors(It first, It last) {
         }
         size *= e + 1;
     }
+}
+
+template<class T, class It>
+std::vector<T> sorted_divisors(It first, It last) {
+    std::vector<T> res;
+    sorted_divisors_into(first, last, res);
     return res;
 }
 
