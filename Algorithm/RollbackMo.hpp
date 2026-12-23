@@ -5,16 +5,101 @@
 
 enum class RollbackMode { Add, Delete };
 
-// Add は空集合、Delete は全体集合から始める。各ブロックと各回答後に状態を戻す。
+// Add は空集合、Delete は全体集合から始める。同じ右端の回答をまとめて一時変更を戻す。
 template<class Change, class Save, class Rollback>
 class RollbackMo {
-    struct Query { int l, r, id; };
+    struct Query { int l, r; };
     int n_, width_ = 0;
     Change change_;
     Save save_;
     Rollback rollback_;
     RollbackMode mode_;
     std::vector<Query> queries_;
+
+    template<bool Batch, bool Reverse>
+    void change_range(int l, int r) {
+        if (l >= r) return;
+        if constexpr (Batch) change_(l, r);
+        else mo_detail::apply<8, Reverse>(change_, l, r);
+    }
+
+    // 右端が等しいなら、左側の一時変更を積み増せる順に並べる。
+    template<bool Add>
+    std::vector<int> order(int first, int width) const {
+        using mo_detail::U64;
+        const int depth = mo_detail::bits(n_);
+        const int extra = std::min(depth, mo_detail::bits(width - 1));
+        const unsigned mask = (1u << extra) - 1;
+        auto key = [&](Query q) {
+            const int b = (q.l - first) / width;
+            const int y = Add ? q.r : n_ - q.r;
+            const unsigned offset = q.l - first - b * width;
+            return (((U64(b) << depth) | unsigned(y)) << extra) | (Add ? mask - offset : offset);
+        };
+        std::vector<int> ids(size());
+        mo_detail::sort_ids(ids, depth, [&](int i) { return key(queries_[i]); });
+        return ids;
+    }
+
+    template<bool Batch, bool Add, class Out>
+    void run(Out& output) {
+        if (empty()) return;
+        int first = n_, last = 0, max_length = 0;
+        for (auto q : queries_) {
+            first = std::min(first, q.l);
+            last = std::max(last, q.l);
+            max_length = std::max(max_length, Add ? q.r - q.l : n_ - q.r);
+        }
+        // 左端の分布が狭い場合や短い区間に適応する。通常の幅を上限とする。
+        const double area = std::min(double(n_) * n_, 2.0 * (last - first) * max_length);
+        const int width = width_ ? width_ : std::max(1, int(std::sqrt(area / size())));
+        const auto ids = order<Add>(first, width);
+        int i = 0, left = 0;
+        auto current = [&] { return queries_[ids[i]]; };
+        auto process = [&] {
+            while (i < size()) {
+                const int block = (current().l - first) / width;
+                const int begin = first + block * width;
+                const int end = begin + std::min(width - 1, n_ - begin);
+                if constexpr (!Add) {
+                    // 以前のブロックで削除した左側を使い回す。
+                    change_range<Batch, false>(left, begin);
+                    left = begin;
+                }
+                auto initial = save_();
+                int right = Add ? end : n_;
+                do {
+                    const int r = current().r;
+                    if constexpr (Add) {
+                        if (right < r) {
+                            change_range<Batch, false>(right, r);
+                            right = r;
+                        }
+                    } else {
+                        change_range<Batch, true>(r, right);
+                        right = r;
+                    }
+                    auto snapshot = save_();
+                    int x = Add ? std::min(end, r) : begin;
+                    do {
+                        int l = current().l;
+                        if constexpr (Add) change_range<Batch, true>(l, x);
+                        else change_range<Batch, false>(x, l);
+                        x = l;
+                        output(ids[i++]);
+                    } while (i < size() && current().l <= end && current().r == r);
+                    rollback_(std::move(snapshot));
+                } while (i < size() && current().l <= end);
+                rollback_(std::move(initial));
+            }
+        };
+        if constexpr (Add) process();
+        else {
+            auto full = save_();
+            process();
+            rollback_(std::move(full));
+        }
+    }
 
 public:
     RollbackMo(int n, Change change, Save save, Rollback rollback,
@@ -30,51 +115,19 @@ public:
 
     void add_query(int l, int r) {
         assert(0 <= l && l <= r && r <= n_ && size() < std::numeric_limits<int>::max());
-        queries_.push_back({l, r, size()});
+        queries_.push_back({l, r});
     }
 
     template<class Out>
     void solve(Out&& output) {
-        if (empty()) return;
-        const int width = width_ ? width_ : std::max(1, int(n_ / std::sqrt(size())));
-        const bool add = mode_ == RollbackMode::Add;
-        std::vector<mo_detail::Entry> keys;
-        keys.reserve(size());
-        for (auto q : queries_) {
-            auto block = mo_detail::U64(q.l / width);
-            keys.push_back({(block << 32) | unsigned(add ? q.r : n_ - q.r), q.id});
-        }
-        mo_detail::sort_keys(keys);
+        if (mode_ == RollbackMode::Add) run<false, true>(output);
+        else run<false, false>(output);
+    }
 
-        int i = 0;
-        while (i < size()) {
-            const int block = int(keys[i].key >> 32);
-            const int begin = block * width;
-            const int end = begin + std::min(width, n_ - begin);
-            auto initial = save_();
-            int right = add ? end : n_;
-            if (!add) {
-                for (int j = 0; j < begin; ++j) change_(j);
-            }
-            while (i < size() && int(keys[i].key >> 32) == block) {
-                auto q = queries_[keys[i++].id];
-                // Add のブロック内クエリは、右側の常設部分が空の間に処理する。
-                if (add) {
-                    while (right < q.r) change_(right++);
-                } else {
-                    while (right > q.r) change_(--right);
-                }
-                auto snapshot = save_();
-                if (add) {
-                    for (int j = std::min(end, q.r); j > q.l;) change_(--j);
-                } else {
-                    for (int j = begin; j < q.l; ++j) change_(j);
-                }
-                output(q.id);
-                rollback_(std::move(snapshot));
-            }
-            rollback_(std::move(initial));
-        }
+    template<class Out>
+    void solve_batch(Out&& output) {
+        if (mode_ == RollbackMode::Add) run<true, true>(output);
+        else run<true, false>(output);
     }
 
     template<class Get>

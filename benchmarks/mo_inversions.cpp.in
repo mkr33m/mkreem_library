@@ -1,0 +1,141 @@
+// g++ -std=c++17 -O2 -DNDEBUG -I. -x c++ benchmarks/mo_inversions.cpp.in -o invbench
+// ./invbench max_00.in max_01.in max_02.in
+// 484c3d93 の通常版 Mo と比較する場合は old/Algorithm/Mo.hpp を用意して -DMO_OLD を追加。
+#include <algorithm>
+#include <ctime>
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <vector>
+#include "DataStructure/FenwickTree.hpp"
+#ifdef MO_OLD
+#define mo_detail old_mo_detail
+#define MoOrder OldMoOrder
+#define Mo OldMo
+#include "old/Algorithm/Mo.hpp"
+#undef Mo
+#undef MoOrder
+#undef mo_detail
+#undef Mo_HPP
+#endif
+#include "Algorithm/Mo.hpp"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+namespace {
+using Queries = std::vector<std::pair<int, int>>;
+using Answers = std::vector<long long>;
+
+double now() {
+#ifdef _WIN32
+    ULONG64 cycles;
+    if (!QueryThreadCycleTime(GetCurrentThread(), &cycles)) std::abort();
+    return cycles / 1e6;
+#else
+    return 1e3 * std::clock() / CLOCKS_PER_SEC;
+#endif
+}
+
+// 同値は添字の小さい順に並べる。右端の追加では大きい値、左端の追加では小さい値を数える。
+Answers fenwick(const std::vector<int>& a, const Queries& queries) {
+    const int n = int(a.size());
+    std::vector<std::pair<int, int>> keys(n);
+    std::vector<int> rank(n);
+    for (int i = 0; i < n; ++i) keys[i] = {a[i], i};
+    std::sort(keys.begin(), keys.end());
+    for (int i = 0; i < n; ++i) rank[keys[i].second] = i;
+
+    FenwickTree<int> freq(n);
+    int length = 0;
+    long long inversions = 0;
+#ifdef MO_OLD
+    OldMo mo(n,
+#else
+    Mo mo(n,
+#endif
+    [&](int i) {
+        inversions += freq.sum(rank[i]);
+        freq.add(rank[i], 1);
+        ++length;
+    }, [&](int i) {
+        inversions += length - freq.sum(rank[i]);
+        freq.add(rank[i], 1);
+        ++length;
+    }, [&](int i) {
+        freq.add(rank[i], -1);
+        --length;
+        inversions -= freq.sum(rank[i]);
+    }, [&](int i) {
+        freq.add(rank[i], -1);
+        --length;
+        inversions -= length - freq.sum(rank[i]);
+    });
+    mo.reserve(int(queries.size()));
+    for (auto [l, r] : queries) mo.add_query(l, r);
+    return mo.solve_all([&] { return inversions; });
+}
+
+bool bench(std::istream& in) {
+    int n, q;
+    if (!(in >> n >> q) || n < 0 || q < 0) return false;
+    std::vector<int> a(n);
+    Queries queries(q);
+    for (int& x : a) if (!(in >> x)) return false;
+    for (auto& [l, r] : queries) if (!(in >> l >> r) || l < 0 || l > r || r > n) return false;
+
+    // 入力を除き、順位付け・前処理・集計・解の格納まで。各回で全ての答えを比較する。
+    std::vector<double> times[2];
+    Answers answers[2];
+    constexpr int rounds = 3;
+    for (int i = 0; i <= rounds; ++i) {
+        for (int j = 0; j < 2; ++j) {
+            const int k = (i + j) & 1;
+            const double start = now();
+            Answers out = k ? mo_range_inversions(a, queries) : fenwick(a, queries);
+            const double elapsed = now() - start;
+            answers[k].swap(out);
+            if (i) times[k].push_back(elapsed);
+        }
+        for (int j = 0; j < q; ++j) {
+            if (answers[0][j] != answers[1][j]) {
+                std::cerr << "Mismatch at query " << j << ": " << answers[0][j]
+                          << " != " << answers[1][j] << '\n';
+                return false;
+            }
+        }
+    }
+    for (auto& v : times) std::sort(v.begin(), v.end());
+    double before = times[0][rounds / 2], after = times[1][rounds / 2];
+    std::cout << "N=" << n << " Q=" << q << " Mo+Fenwick=" << before
+              << " mo_range_inversions=" << after;
+    if (after > 0) std::cout << " speedup=" << before / after;
+    std::cout << std::endl;
+    return true;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+    std::cout << std::fixed << std::setprecision(3);
+#ifdef _WIN32
+    std::cout << "Median of 3, million thread cycles\n";
+#else
+    std::cout << "Median of 3, CPU milliseconds\n";
+#endif
+    if (argc == 1) return bench(std::cin) ? 0 : 1;
+    for (int i = 1; i < argc; ++i) {
+        std::ifstream in(argv[i]);
+        std::cout << argv[i] << ' ' << std::flush;
+        if (!bench(in)) return 1;
+    }
+}
