@@ -1,18 +1,17 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/static_range_frequency
-#include <iostream>
+#include "fast_io.hpp"
 #include <tuple>
 #include <vector>
 #include "../../../DataStructure/WaveletMatrix.hpp"
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
+    WaveletIO io;
     int n, q;
-    std::cin >> n >> q;
+    io.read(n, q);
     std::vector<int> a(n);
-    for (int& x : a) std::cin >> x;
-    WaveletMatrix<int> wm(a);
+    for (int& x : a) io.read(x);
+    CompressedWaveletMatrix<int> wm(a);
     std::vector<std::tuple<int, int, int>> queries(q);
-    for (auto& [l, r, x] : queries) std::cin >> l >> r >> x;
-    for (int count : wm.count_batch(queries)) std::cout << count << '\n';
+    for (auto& [l, r, x] : queries) io.read(l, r, x);
+    for (int count : wm.count_batch(queries)) io.write(count);
 }

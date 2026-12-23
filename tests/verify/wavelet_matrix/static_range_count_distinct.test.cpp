@@ -1,19 +1,17 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/static_range_count_distinct
-#include <iostream>
+#include "fast_io.hpp"
+#include <utility>
 #include <vector>
 #include "../../../DataStructure/WaveletMatrix.hpp"
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
+    WaveletIO io;
     int n, q;
-    std::cin >> n >> q;
+    io.read(n, q);
     std::vector<int> a(n);
-    for (int& x : a) std::cin >> x;
+    for (int& x : a) io.read(x);
     RangeDistinct<int> distinct(a);
-    while (q--) {
-        int l, r;
-        std::cin >> l >> r;
-        std::cout << distinct.count(l, r) << '\n';
-    }
+    std::vector<std::pair<int, int>> queries(q);
+    for (auto& [l, r] : queries) io.read(l, r);
+    for (int x : distinct.count_batch(queries)) io.write(x);
 }
