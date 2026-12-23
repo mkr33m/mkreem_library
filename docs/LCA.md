@@ -29,6 +29,10 @@ int middle = lca.median(0, 2, 3);         // 1
 auto path = lca.get_path(2, 3);           // 2, 1, 3 の順。
 auto common = lca.path_intersection(2, 3, 0, 3); // {1, 3}
 int subtree = lca.get_subtree_size(1, 2);  // 頂点 0, 1, 3 の 3 個。
+
+bool anc = lca.is_ancestor(1, 3);         // true
+bool on = lca.is_on_path(2, 3, 1);        // true
+bool off = lca.is_on_path(2, 3, 0);       // false
 ```
 
 ## 操作早見表
@@ -42,7 +46,7 @@ int subtree = lca.get_subtree_size(1, 2);  // 頂点 0, 1, 3 の 3 個。
 | `get_weighted_dist(u, v)` | 単純パス上の辺の重みの和。祖先から各頂点までの重みの差とその和が型 `T` に収まる必要があります。 |
 | `is_on_path(u, v, p)` | `p` が両端を含む単純パス上にあるか。 |
 | `kth_ancestor(v, k)` | `v` から上へ $k$ 辺進んだ頂点。$k$ が負、または `v` の深さを超える場合は $-1$。 |
-| `is_ancestor(u, v)` | `u` が `v` 自身またはその祖先か。 |
+| `is_ancestor(u, v)` | `u` が `v` 自身またはその祖先か。$O(1)$ 時間。 |
 | `jump(u, v, k)` | `u` から `v` への単純パス上で `u` から $k$ 辺進んだ頂点。$k\ge0$ とし、経路長を超えたら $-1$。 |
 | `get_path(u, v)` | 両端を含む単純パスの頂点列を `u` から `v` への順に返す。`u == v` なら 1 頂点。 |
 | `path_intersection(u, v, x, y)` | `u`–`v` と `x`–`y` の単純パスの共通部分の両端を `u` から `v` への順に返す。共通部分が 1 頂点 `a` なら `{a, a}`、空なら `{-1, -1}`。 |
@@ -61,7 +65,7 @@ struct LCA;
 LCA(const Tree<T>& tree);
 ```
 
-`tree` は `build()` または `read()` で構築済みの非空の根付き木とします。親と深さを利用するため構築後に木を変更せず、`LCA` の生存中は参照先の木を保持してください。頂点数 $N$ に対して構築時間・空間は $O(N\log(N+1))$ です。
+`tree` は `build()` または `read()` で構築済みの非空の根付き木で、全頂点が根から到達できるものとします。親・深さ・部分木の区間を利用するため構築後に木を変更せず、`LCA` の生存中は参照先の木を保持してください。頂点数を $N$、根から最も深い頂点までの辺数（木の高さ）を $H$ として、構築時間・空間は $O(N\log(H+1))$ です。ダブリング表の段数が高さで決まるため、パスに近い木では $O(N\log N)$、浅い木ではそれより小さくなります。
 
 ## 操作
 
@@ -80,6 +84,6 @@ std::pair<int, int> path_intersection(int u, int v, int x, int y);
 int get_subtree_size(int v, int r);
 ```
 
-頂点番号は $[0,N)$ とします。`get_path` は返す頂点数を $K$ として $O(\log(N+1)+K)$ 時間、出力を含めて $O(K)$ の追加空間を使います。他の操作は $O(\log(N+1))$ 時間、$O(1)$ の追加空間です。
+頂点番号は $[0,N)$ とします。`is_ancestor` は $O(1)$ 時間です。`get_path` は返す頂点数を $K$ として $O(\log(H+1)+K)$ 時間、出力を含めて $O(K)$ の追加空間を使います。他の操作は最悪 $O(\log(H+1))$ 時間、$O(1)$ の追加空間です。`is_on_path` は祖先判定だけで決まる場合は $O(1)$ で、そうでない場合に $O(\log(H+1))$ かかります。
 
 `lca(u, v, r)` と `get_subtree_size(v, r)` の根 `r` はその呼び出しにだけ適用されます。`median`、`get_path`、`path_intersection` は根や辺の重みに依存しません。
