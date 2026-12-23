@@ -66,7 +66,7 @@ using minpq = std::priority_queue<T, std::vector<T>, std::greater<T>>;
 
 `<algorithm>`、`<cassert>`、`<functional>`、`<climits>`、`<cmath>`、`<queue>`、`<vector>` はヘッダー内で読み込むため、先にインクルードする必要はありません。
 
-`tbit`、`bit`、`inr`、`einr` は関数テンプレートです。引数は一度だけ評価され、`inr(0, i++, 1)` のような式や、`tbit(1 | 0, 1)` のように優先順位の低い演算子を含む式も、括弧なしで渡せます。`bit` を `FenwickTree<long long> bit(2);` のように変数名に使うこともできます（その変数のスコープでは関数を呼べません）。
+`tbit`、`bit`、`inr`、`einr` は関数テンプレートです。引数は一度だけ評価され、`inr(0, i++, 1)` のような式や、`tbit(1 | 0, 1)` のように優先順位の低い演算子を含む式も、括弧なしで渡せます。`bit` を `FenwickTree<long long> bit(2);` のようにローカル変数名に使うこともできます（その変数のスコープでは関数を呼べません）。
 
 | 名前 | 展開・意味 |
 | --- | --- |
@@ -74,7 +74,7 @@ using minpq = std::priority_queue<T, std::vector<T>, std::greater<T>>;
 | `INF`, `LLINF` | それぞれ $1000390039$、$1000000039000000039$ の番兵定数（マクロ）。 |
 | `IMAX`, `IMIN`, `LLMAX`, `LLMIN` | `INT_MAX`, `INT_MIN`, `LLONG_MAX`, `LLONG_MIN` への別名。 |
 | `BIT(i)` | `1LL << (i)`。`i` は $0$ から $62$ までを使用します。 |
-| `tbit(n, k)`, `bit(n, k)` | 関数。下位から $k$ 番目のビットの $0/1$（`(n >> k) & 1`）、同じビットだけを残したマスク値（`n & (1LL << k)`）。戻り値の型は式の算術変換に従い、`int` の `n` なら `bit` は `long long` です。添字は $0$ 始まりで、`bit` の $k$ は $0$ から $62$ までを使用します。 |
+| `tbit(n, k)`, `bit(n, k)` | 関数。下位から $k$ 番目のビットの $0/1$（`(n >> k) & 1`）、同じビットだけを残したマスク値（`n & (1LL << k)`）。戻り値の型は式の算術変換に従い、`int` の `n` なら `bit` は `long long` です。添字は $0$ 始まりで、`bit` の $k$ は $0$ から $62$ までを使用します。`tbit` は、整数昇格後の `n` の型の幅未満の非負の $k$ が必要です。 |
 | `pcnt(x)`, `llpcnt(x)` | GNU 組み込み関数で `unsigned int`、`unsigned long long` に変換した値の立っているビットを数えます。 |
 | `PI` | `acosl(-1)` で $\pi$ を求めます。 |
 | `inr(l, x, r)`, `einr(l, x, r)` | 関数。それぞれ $l\le x<r$、$l\le x\le r$ の比較で、戻り値は `bool`。引数の型が異なる場合は通常の算術変換で比較します。 |

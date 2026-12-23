@@ -86,8 +86,8 @@ $N$ は頂点数、$Q$ は登録した問い合わせの数、$K$ は辺の存�
 | `query_size(v)` | `v` を含む成分の頂点数 | 償却 $O(1)$ |
 | `query_component_count()` | 成分の数 | 償却 $O(1)$ |
 | `query_sum(v)` | `v` を含む成分の、頂点の値の和 | 償却 $O(1)$ |
-| `solve()` | 全問い合わせの答えを、登録順に並べて返す | $O(N+Q\log (N+1)+K\log (Q+1)\log (N+1))$ |
-| `for_each_query(visit)` | 各問い合わせの時点の `RollbackUnionFind` を `visit` に渡す | `solve()` と同じ |
+| `solve()` | 全問い合わせの答えを、登録順に並べて返す | $O(N+Q\log (N+2)+K\log (Q+1)\log (N+2))$ |
+| `for_each_query(visit)` | 各問い合わせの時点の `RollbackUnionFind` を `visit` に渡す | `solve()` と同じ。`visit` の実行時間は別に加わる |
 
 ## 仕様
 
@@ -152,7 +152,7 @@ public:
 ## 計算量と注意点
 
 - 辺が存在する期間を、問い合わせの番号を並べた時間軸の区間とみなします。時間軸のセグメント木で、区間を $O(\log (Q+1))$ 個のノードに分けて辺を載せます。最後まで残る辺は、末尾の余白まで延ばして分割数を減らします。木を深さ優先で下りながら、そのノードの辺を [RollbackUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/RollbackUnionFind.hpp.html) に足し、葉で答え、戻るときに取り消します。
-- $K$ は、辺の存在区間の数と `add_value` の回数の和です。多重辺は、本数が $0$ になるまでを 1 本の辺の区間とみなすので、$K$ は `add_edge` と `add_value` の呼び出し回数以下です。併合 1 回は、経路圧縮をしない Union-Find なので $O(\log (N+1))$ です。1 回の `solve()` の時間は $O(N+Q\log (N+1)+K\log (Q+1)\log (N+1))$、空間は $O(N+Q+K\log (Q+1))$ です。`solve()` を呼ぶたびに同じだけかかります。
+- $K$ は、辺の存在区間の数と `add_value` の回数の和です。多重辺は、本数が $0$ になるまでを 1 本の辺の区間とみなすので、$K$ は `add_edge` と `add_value` の呼び出し回数以下です。併合 1 回は、経路圧縮をしない Union-Find なので $O(\log (N+2))$ です。$N=0$ でも成分数の問い合わせは登録できるので、対数の中は $N+2$ にしています。1 回の `solve()` の時間は $O(N+Q\log (N+2)+K\log (Q+1)\log (N+2))$、空間は $O(1+N+Q+K\log (Q+2))$ です。`solve()` を呼ぶたびに同じだけかかります。`for_each_query` では、これに `visit` の実行時間を別に加えます。
 - `Sum` は、デフォルト構築でき、`bool` と `int` から作れて、`+=` が使える型にします。成分の値の和を使うときは、頂点の値、途中の和、答えの全てが `Sum` に収まるようにしてください。桁あふれは検査しません。
 - 頂点番号の範囲は `assert` で検査するだけです（`NDEBUG` では検査しません）。
 - 頂点数が負、頂点数・問い合わせ数・加算の回数が `int` に収まらない、同じ辺の本数が `int` に収まらないときは `std::length_error` を送出します。

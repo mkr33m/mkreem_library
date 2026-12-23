@@ -107,4 +107,4 @@ int main() {
 
 - Library Checker「Vertex Set Path Composite」: 頂点ごとに 1 次関数を持ち、区間ごとに順方向・逆方向の合成を `rev` で選びます（`tests/verify/tree_features/vertex_set_path_composite.test.cpp`）。
 - Library Checker「Lowest Common Ancestor」: `build()` 済みの有向木から構築し、[VirtualTree](https://mkr33m.github.io/mkreem_library/Graph/VirtualTree.hpp.html) 経由の `lca` を [LCA](https://mkr33m.github.io/mkreem_library/Graph/LCA.hpp.html) の結果と照合します（`tests/verify/tree_features/lca.test.cpp`）。
-- 回帰テスト: `tests/tree_features.cpp`（全点対のパスの頂点・辺の順序、`find_first_on_path` の $k$ 番目、`HeavyLightDecomposition` 別名、有向木、`tree.build()` の有無、長さ $2\times10^5$ のパス）。
+- 回帰テスト: `tests/tree_features.cpp`（ランダムな頂点対のパスの頂点・辺の順序、`find_first_on_path` の $k$ 番目、`HeavyLightDecomposition` 別名、有向木、`tree.build()` の有無、長さ $2\times10^5$ のパス）。
