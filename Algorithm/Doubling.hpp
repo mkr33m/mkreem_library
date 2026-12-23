@@ -16,9 +16,13 @@ using K = std::uint64_t;
 inline constexpr K unlimited = std::numeric_limits<K>::max();
 inline constexpr K legacy_max = (K(1) << 60) - 1;
 inline int bit_width(K x) {
+#if defined(__GNUC__) || defined(__clang__)
+    return x ? std::numeric_limits<unsigned long long>::digits - __builtin_clzll(x) : 0;
+#else
     int b = 0;
     while (x) { ++b; x >>= 1; }
     return b;
+#endif
 }
 inline int low_bit(K x) { // x != 0
 #if defined(__GNUC__) || defined(__clang__)
@@ -61,6 +65,7 @@ struct Doubling<void, op, e> {
 
 protected:
     K max_k_ = 0;
+    bool has_terminal_ = false;
     void check_vertex(int v) const {
         if (v < -1 || v >= N) throw std::out_of_range("Doubling vertex");
     }
@@ -73,9 +78,12 @@ protected:
     }
     std::vector<int> next_level() const {
         const auto& p = next.back();
-        std::vector<int> row;
-        row.reserve(N);
-        for (int v : p) row.push_back(v == -1 ? -1 : p[v]);
+        std::vector<int> row(N);
+        if (has_terminal_) {
+            for (int i = 0; i < N; ++i) row[i] = p[i] == -1 ? -1 : p[p[i]];
+        } else {
+            for (int i = 0; i < N; ++i) row[i] = p[p[i]];
+        }
         return row;
     }
 
@@ -86,9 +94,11 @@ public:
     }
     void build(const std::vector<int>& p, K max_k = doubling_detail::legacy_max) {
         doubling_detail::validate(p);
+        const bool terminal = std::find(p.begin(), p.end(), -1) != p.end();
         // Copy before replacing, even if p aliases next[0].
         std::vector<int> base = p;
         N = static_cast<int>(base.size());
+        has_terminal_ = terminal;
         next.clear();
         next.push_back(std::move(base));
         max_k_ = 0;
@@ -117,7 +127,11 @@ public:
     }
     int to(int v, K k) const {
         check_query(v, k);
-        for (; k && v != -1; k &= k - 1) v = next[doubling_detail::low_bit(k)][v];
+        if (has_terminal_ || v == -1) {
+            for (; k && v != -1; k &= k - 1) v = next[doubling_detail::low_bit(k)][v];
+        } else {
+            for (; k; k &= k - 1) v = next[doubling_detail::low_bit(k)][v];
+        }
         return v;
     }
     int jump(int v, K k) const { return to(v, k); }
@@ -135,11 +149,19 @@ public:
     }
     std::vector<int> to_all(K k) const {
         check_query(-1, k);
-        std::vector<int> ans(N);
-        for (int v = 0; v < N; ++v) ans[v] = v;
-        for (; k; k &= k - 1) {
+        if (!k) {
+            std::vector<int> identity(N);
+            for (int v = 0; v < N; ++v) identity[v] = v;
+            return identity;
+        }
+        std::vector<int> ans = next[doubling_detail::low_bit(k)];
+        for (k &= k - 1; k; k &= k - 1) {
             const auto& row = next[doubling_detail::low_bit(k)];
-            for (int& v : ans) if (v != -1) v = row[v];
+            if (has_terminal_) {
+                for (int& v : ans) if (v != -1) v = row[v];
+            } else {
+                for (int& v : ans) v = row[v];
+            }
         }
         return ans;
     }
@@ -180,9 +202,11 @@ struct Doubling : private Doubling<> {
                K max_k = doubling_detail::legacy_max) {
         doubling_detail::require(p.size() == values.size(), "Doubling: size mismatch");
         doubling_detail::validate(p);
+        const bool terminal = std::find(p.begin(), p.end(), -1) != p.end();
         std::vector<int> base_p = p;
         std::vector<S> base_v = values;
         N = static_cast<int>(base_p.size());
+        has_terminal_ = terminal;
         next.clear();
         db.clear();
         next.push_back(std::move(base_p));
@@ -199,10 +223,32 @@ struct Doubling : private Doubling<> {
             const auto& p = next.back();
             const auto& a = db.back();
             std::vector<S> row;
-            row.reserve(N);
-            for (int v = 0; v < N; ++v)
-                row.push_back(p[v] == -1 ? a[v] : op(a[v], a[p[v]]));
-            auto dest = next_level();
+            // Build both rows in one pass. Keep construction from values for
+            // types that have no default constructor or cannot be assigned.
+            std::vector<int> dest(N);
+            if constexpr (std::is_arithmetic_v<S> && !std::is_same_v<S, bool>) {
+                row.resize(N);
+                if (!has_terminal_) {
+                    for (int v = 0; v < N; ++v) {
+                        int u = p[v];
+                        dest[v] = p[u];
+                        row[v] = op(a[v], a[u]);
+                    }
+                } else {
+                    for (int v = 0; v < N; ++v) {
+                        int u = p[v];
+                        dest[v] = u == -1 ? -1 : p[u];
+                        row[v] = u == -1 ? a[v] : op(a[v], a[u]);
+                    }
+                }
+            } else {
+                row.reserve(N);
+                for (int v = 0; v < N; ++v) {
+                    int u = p[v];
+                    dest[v] = u == -1 ? -1 : p[u];
+                    row.push_back(u == -1 ? a[v] : op(a[v], a[u]));
+                }
+            }
             db.push_back(std::move(row));
             next.push_back(std::move(dest));
         }
@@ -220,8 +266,11 @@ struct Doubling : private Doubling<> {
 
     std::pair<int, S> jump(int v, K k) const {
         check_query(v, k);
-        S acc = e();
-        for (; k && v != -1; k &= k - 1) {
+        if (!k || v == -1) return {v, e()};
+        int first = doubling_detail::low_bit(k);
+        S acc = db[first][v];
+        v = next[first][v];
+        for (k &= k - 1; k && v != -1; k &= k - 1) {
             int b = doubling_detail::low_bit(k);
             acc = op(acc, db[b][v]);
             v = next[b][v];
@@ -232,27 +281,47 @@ struct Doubling : private Doubling<> {
     S prod(int v, K l, K r) const {
         doubling_detail::require(l <= r, "Doubling: invalid interval");
         check_query(v, r);
+        if (l == r) return e();
         return prod(to(v, l), r - l);
     }
     std::vector<std::pair<int, S>> jump_all(K k) const {
         check_query(-1, k);
         std::vector<std::pair<int, S>> ans;
         ans.reserve(N);
-        for (int v = 0; v < N; ++v) ans.emplace_back(v, e());
-        for (; k; k &= k - 1) {
+        if (!k) {
+            for (int v = 0; v < N; ++v) ans.emplace_back(v, e());
+            return ans;
+        }
+        int first = doubling_detail::low_bit(k);
+        for (int v = 0; v < N; ++v) ans.emplace_back(next[first][v], db[first][v]);
+        for (k &= k - 1; k; k &= k - 1) {
             int b = doubling_detail::low_bit(k);
+            const auto& val = db[b];
+            const auto& p = next[b];
             for (auto& a : ans) if (a.first != -1) {
-                a.second = op(a.second, db[b][a.first]);
-                a.first = next[b][a.first];
+                a.second = op(a.second, val[a.first]);
+                a.first = p[a.first];
             }
         }
         return ans;
     }
     std::vector<S> prod_all(K k) const {
-        auto pairs = jump_all(k);
-        std::vector<S> ans;
-        ans.reserve(N);
-        for (auto& a : pairs) ans.push_back(std::move(a.second));
+        check_query(-1, k);
+        if (!k) return std::vector<S>(N, e());
+        int first = doubling_detail::low_bit(k);
+        std::vector<S> ans = db[first];
+        k &= k - 1;
+        if (!k) return ans;
+        std::vector<int> pos = next[first];
+        for (; k; k &= k - 1) {
+            int b = doubling_detail::low_bit(k);
+            const auto& val = db[b];
+            const auto& p = next[b];
+            for (int i = 0; i < N; ++i) if (pos[i] != -1) {
+                ans[i] = op(ans[i], val[pos[i]]);
+                pos[i] = p[pos[i]];
+            }
+        }
         return ans;
     }
 

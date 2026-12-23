@@ -15,12 +15,15 @@ class TreeDoubling {
     // Reverse-order values use the very same ancestor table as up_.
     std::vector<std::vector<Value>> down_;
     std::vector<int> depth_;
+    std::vector<std::pair<int, int>> subtree_;
+    int max_depth_ = 0;
     std::vector<T> wdepth_;
     bool vertex_values_ = true, nonnegative_ = true;
 
     std::vector<int> initialize(const Tree<T>& tree) {
         const int n = tree.size();
         depth_.resize(n);
+        subtree_.resize(n);
         wdepth_.resize(n);
         std::vector<int> p(n);
         for (int v = 0; v < n; ++v) {
@@ -29,8 +32,11 @@ class TreeDoubling {
             doubling_detail::require(depth_[v] >= 0, "TreeDoubling: build the Tree first");
             wdepth_[v] = tree.get_weighted_depth(v);
         }
-        for (int v = 0; v < n; ++v)
+        for (int v = 0; v < n; ++v) {
+            max_depth_ = std::max(max_depth_, depth_[v]);
+            subtree_[v] = tree.get_subtree_range(v);
             if (p[v] != -1 && wdepth_[v] < wdepth_[p[v]]) nonnegative_ = false;
+        }
         return p;
     }
     void check(int v) const {
@@ -51,7 +57,7 @@ class TreeDoubling {
                 down_[0][root] = e();
             }
         }
-        up_.build(p, upward, static_cast<K>(p.size()));
+        up_.build(p, upward, static_cast<K>(max_depth_) + (vertices ? 1 : 0));
         down_.reserve(up_.levels());
         for (int i = 1; i < up_.levels(); ++i) {
             std::vector<Value> row;
@@ -68,7 +74,7 @@ public:
     explicit TreeDoubling(const Tree<T>& tree) {
         static_assert(!weighted, "a value array is required");
         auto p = initialize(tree);
-        up_.build(p, static_cast<K>(p.size()));
+        up_.build(p, static_cast<K>(max_depth_));
     }
     TreeDoubling(const Tree<T>& tree, const std::vector<Value>& values)
         : TreeDoubling(tree, values, values, true) {}
@@ -89,10 +95,12 @@ public:
     int to(int v, K k) const { return kth_ancestor(v, k); }
     int jump(int v, K k) const { return kth_ancestor(v, k); }
     int lca(int u, int v) const {
-        if (depth(u) < depth(v)) std::swap(u, v);
+        check(u);
+        check(v);
+        if (depth_[u] < depth_[v]) std::swap(u, v);
         u = kth_ancestor(u, depth_[u] - depth_[v]);
         if (u == v) return u;
-        for (int b = up_.levels() - 1; b >= 0; --b) {
+        for (int b = doubling_detail::bit_width(depth_[v] - 1) - 1; b >= 0; --b) {
             int a = up_.next[b][u], z = up_.next[b][v];
             if (a != z) { u = a; v = z; }
         }
@@ -106,7 +114,11 @@ public:
         int w = lca(u, v);
         return (wdepth_[u] - wdepth_[w]) + (wdepth_[v] - wdepth_[w]);
     }
-    bool is_ancestor(int u, int v) const { return lca(u, v) == u; }
+    bool is_ancestor(int u, int v) const {
+        check(u);
+        check(v);
+        return subtree_[u].first <= subtree_[v].first && subtree_[v].first < subtree_[u].second;
+    }
     int jump(int u, int v, K k) const {
         int w = lca(u, v);
         K a = depth_[u] - depth_[w], b = depth_[v] - depth_[w];
@@ -147,7 +159,7 @@ public:
     }
     template<class Pred>
     int max_right_ancestor(int v, Pred pred) const {
-        return kth_ancestor(v, max_right(v, pred));
+        return std::get<1>(up_.max_right_jump(v, pred, static_cast<K>(depth(v))));
     }
     // The farthest ancestor no more than budget above v (nonnegative edges).
     int weighted_ancestor(int v, const T& budget) const {
@@ -155,7 +167,7 @@ public:
         doubling_detail::require(nonnegative_ && !(budget < T(0)),
                                  "TreeDoubling: nonnegative weights and budget required");
         int start = v;
-        for (int b = up_.levels() - 1; b >= 0; --b) {
+        for (int b = doubling_detail::bit_width(depth_[v]) - 1; b >= 0; --b) {
             int u = up_.next[b][v];
             if (u != -1 && !(budget < wdepth_[start] - wdepth_[u])) v = u;
         }

@@ -16,28 +16,68 @@ class SparseDoubling {
     using Entry = std::pair<State, Value>;
     std::function<State(const State&)> next_;
     std::function<Value(const State&)> value_;
-    mutable std::array<std::unordered_map<State, Entry, Hash>, 64> memo_;
+    // Asking for block b also needs (v, 0), ..., (v, b-1). Store that
+    // contiguous prefix for every state and hash only at the entry point.
+    using Index = std::size_t;
+    using Block = std::conditional_t<weighted, std::pair<Index, Value>, Index>;
+    struct Node {
+        State state;
+        std::vector<Block> blocks;
+    };
+    mutable std::unordered_map<State, Index, Hash> ids_;
+    mutable std::vector<Node> nodes_;
+    mutable std::array<std::size_t, 64> counts_{};
 
-    static Value identity() {
-        if constexpr (weighted) return e();
-        else return 0;
-    }
-    static Value combine(const Value& a, const Value& b) {
-        if constexpr (weighted) return op(a, b);
-        else return 0;
-    }
-    Entry block(const State& v, int b) const {
-        auto& cache = memo_[b];
-        auto found = cache.find(v);
-        if (found != cache.end()) return found->second;
-        if (b == 0) {
-            if constexpr (weighted) return cache.emplace(v, Entry(next_(v), value_(v))).first->second;
-            else return cache.emplace(v, Entry(next_(v), 0)).first->second;
+    Index index(const State& v) const {
+        auto it = ids_.find(v);
+        if (it != ids_.end()) return it->second;
+        const Index id = nodes_.size();
+        nodes_.push_back({v, {}});
+        try {
+            ids_.emplace(v, id);
+        } catch (...) {
+            nodes_.pop_back();
+            throw;
         }
-        // Copy before the second recursive call, which may rehash its map.
-        Entry a = block(v, b - 1);
-        Entry z = block(a.first, b - 1);
-        return cache.emplace(v, Entry(std::move(z.first), combine(a.second, z.second))).first->second;
+        return id;
+    }
+    static Index dest(const Block& x) {
+        if constexpr (weighted) return x.first;
+        else return x;
+    }
+    const Block& block(Index id, int bit) const {
+        if (bit >= static_cast<int>(nodes_[id].blocks.size())) extend(id, bit);
+        return nodes_[id].blocks[bit];
+    }
+    void extend(Index id, int bit) const {
+        int b = static_cast<int>(nodes_[id].blocks.size());
+        if (!b) {
+            // index() and recursive calls can relocate nodes_. Use indices,
+            // then reacquire both rows before constructing the new block.
+            Index u = index(next_(nodes_[id].state));
+            nodes_[id].blocks.reserve(bit + 1);
+            if constexpr (weighted) {
+                Value value = value_(nodes_[id].state);
+                nodes_[id].blocks.emplace_back(u, std::move(value));
+            } else {
+                nodes_[id].blocks.push_back(u);
+            }
+            ++counts_[0];
+            ++b;
+        }
+        for (; b <= bit; ++b) {
+            Index mid = dest(nodes_[id].blocks[b - 1]);
+            const auto& second = block(mid, b - 1);
+            auto& row = nodes_[id].blocks;
+            if constexpr (weighted) {
+                Block combined{second.first, op(row.back().second, second.second)};
+                row.push_back(std::move(combined));
+            } else {
+                Index target = second;
+                row.push_back(target);
+            }
+            ++counts_[b];
+        }
     }
 
 public:
@@ -55,22 +95,26 @@ public:
         static_assert(weighted, "value function only for monoid version");
         doubling_detail::require(bool(next_) && bool(value_), "SparseDoubling: empty callback");
     }
-    State next_vertex(const State& v) const { return block(v, 0).first; }
+    State next_vertex(const State& v) const { return to(v, 1); }
     State to(State v, K k) const {
-        for (; k; k &= k - 1) v = block(v, doubling_detail::low_bit(k)).first;
-        return v;
+        if (!k) return v;
+        Index id = index(v);
+        for (; k; k &= k - 1) id = dest(block(id, doubling_detail::low_bit(k)));
+        return nodes_[id].state;
     }
     Result jump(State v, K k) const {
         if constexpr (!weighted) {
             return to(std::move(v), k);
         } else {
-            S ans = identity();
+            if (!k) return {std::move(v), e()};
+            Index id = index(v);
+            S ans = e();
             for (; k; k &= k - 1) {
-                Entry a = block(v, doubling_detail::low_bit(k));
-                ans = combine(ans, a.second);
-                v = std::move(a.first);
+                const auto& a = block(id, doubling_detail::low_bit(k));
+                ans = op(ans, a.second);
+                id = a.first;
             }
-            return {std::move(v), std::move(ans)};
+            return {nodes_[id].state, std::move(ans)};
         }
     }
     Value prod(State v, K k) const {
@@ -83,14 +127,19 @@ public:
     }
     std::size_t cached_states(int bit) const {
         if (bit < 0 || bit >= 64) throw std::out_of_range("SparseDoubling level");
-        return memo_[bit].size();
+        return counts_[bit];
     }
     std::size_t cached_entries() const {
         std::size_t n = 0;
-        for (const auto& row : memo_) n += row.size();
+        for (auto count : counts_) n += count;
         return n;
     }
-    void clear_cache() { for (auto& row : memo_) { row.clear(); row.rehash(0); } }
+    void clear_cache() {
+        ids_.clear();
+        ids_.rehash(0);
+        std::vector<Node>().swap(nodes_);
+        counts_.fill(0);
+    }
 };
 
 #endif // SparseDoubling_HPP
