@@ -38,16 +38,36 @@ inline U64 spread(U64 x) {
     return (x | (x << 1)) & 0x5555555555555555ULL;
 }
 
-inline U64 hilbert(unsigned x, unsigned y, int depth) {
-    U64 key = 0;
-    for (int i = depth - 1; i >= 0; --i) {
-        unsigned a = (x >> i) & 1, b = (y >> i) & 1;
-        key = (key << 2) | ((3 * a) ^ b);
-        if (!b) {
-            // 次に参照するのは下位 i ビットのみ。
-            if (a) { x = ~x; y = ~y; }
-            std::swap(x, y);
+// 4 桁まとめて状態遷移する。向きは座標交換と両軸反転の 2 ビット。
+struct HilbertTable {
+    std::uint16_t next[4][256]{};
+    constexpr HilbertTable() {
+        for (unsigned state = 0; state < 4; ++state) {
+            for (unsigned xy = 0; xy < 256; ++xy) {
+                unsigned dir = state, key = 0;
+                for (int i = 3; i >= 0; --i) {
+                    unsigned a = ((xy >> (i + 4)) & 1) ^ (dir >> 1);
+                    unsigned b = ((xy >> i) & 1) ^ (dir >> 1);
+                    if (dir & 1) { unsigned t = a; a = b; b = t; }
+                    key = (key << 2) | ((3 * a) ^ b);
+                    if (!b) dir ^= 1 | (a << 1);
+                }
+                next[state][xy] = (dir << 8) | key;
+            }
         }
+    }
+};
+
+inline U64 hilbert(unsigned x, unsigned y, int depth) {
+    static constexpr HilbertTable table{};
+    // 先頭に補った 0 の桁が奇数個なら、あらかじめ座標を交換する。
+    unsigned dir = depth & 1;
+    U64 key = 0;
+    for (int i = (depth + 3) / 4 * 4 - 4; i >= 0; i -= 4) {
+        unsigned xy = (((x >> i) & 15) << 4) | ((y >> i) & 15);
+        unsigned v = table.next[dir][xy];
+        dir = v >> 8;
+        key = (key << 8) | (v & 255);
     }
     return key;
 }
@@ -81,12 +101,15 @@ inline U64 key_of(U64 x) { return x; }
 
 // 安定な LSD 基数ソート。変化しない上位桁・単一値の桁を飛ばす。
 template<class T>
-void radix_sort(std::vector<T>& a) {
+void radix_sort(std::vector<T>& a, int first_bit = 0) {
     constexpr int digit = 11, bins = 1 << digit;
     U64 diff = 0;
     for (auto x : a) diff |= key_of(x) ^ key_of(a.front());
+    // 登録順の ID は既に整列済み。安定性により下位 first_bit 桁を省略できる。
+    diff >>= first_bit;
+    if (!diff) return;
     std::vector<T> tmp(a.size());
-    for (int shift = 0; diff; shift += digit, diff >>= digit) {
+    for (int shift = first_bit; diff; shift += digit, diff >>= digit) {
         if (!(diff & (bins - 1))) continue;
         unsigned pos[bins]{};
         auto index = [shift](T x) { return (key_of(x) >> shift) & (bins - 1); };
@@ -103,10 +126,27 @@ void radix_sort(std::vector<T>& a) {
 }
 
 template<class T>
-void sort_keys(std::vector<T>& a) {
+void sort_keys(std::vector<T>& a, int first_bit = 0) {
     if (std::is_sorted(a.begin(), a.end())) return;
     if (a.size() < 4096) std::sort(a.begin(), a.end());
-    else radix_sort(a);
+    else radix_sort(a, first_bit);
+}
+
+// 通常は ID まで 64 bit に収める。大きな座標では ID を別に持つ。
+template<class Key>
+void sort_ids(std::vector<int>& ids, int depth, Key key) {
+    const int n = int(ids.size()), id_bits = bits(n - 1);
+    if (2 * depth + 1 + id_bits <= 64) {
+        std::vector<U64> keys(n);
+        for (int i = 0; i < n; ++i) keys[i] = (key(i) << id_bits) | i;
+        sort_keys(keys, id_bits);
+        for (int i = 0; i < n; ++i) ids[i] = int(keys[i] & ((U64(1) << id_bits) - 1));
+    } else {
+        std::vector<Entry> keys(n);
+        for (int i = 0; i < n; ++i) keys[i] = {key(i), i};
+        sort_keys(keys);
+        for (int i = 0; i < n; ++i) ids[i] = keys[i].id;
+    }
 }
 
 struct Cost {
@@ -151,7 +191,7 @@ class Plan {
         if (count <= 64 || n_ == 0) return best;
 
         // 層化抽出した小標本だけで幅・左右反転・曲線順を比較する。
-        const int m = std::min(count, 512);
+        const int m = std::min(256, 32 + count / 32);
         std::vector<Range> sample(m);
         std::vector<Entry> keys(m);
         int min_l = n_, max_l = 0, min_r = n_, max_r = 0, shortest = n_, longest = 0;
@@ -194,7 +234,7 @@ class Plan {
             if (flip) std::swap(a, b);
             const double scale = std::sqrt(area * (a == 0 ? double(n_) * n_ : b / a));
             int prev = 0;
-            for (double f : {1., 1.25, .75, 1.5, .5, 2., .25}) {
+            for (double f : {1.25, 1.5, 1., .75, 2.}) {
                 int w = clamp_width(f * scale / std::sqrt(m));
                 if (w == prev) continue;
                 prev = w;
@@ -209,22 +249,40 @@ class Plan {
     }
 
     void arrange(Ordering order) {
-        const int m = size(), id_bits = bits(m - 1);
+        const int m = size();
         order_.resize(m);
-        // 通常は ID まで 64 bit に収める。大きな座標では ID を別に持つ。
-        if (2 * order.depth + 1 + id_bits <= 64) {
-            std::vector<U64> keys(m);
-            for (int i = 0; i < m; ++i) keys[i] = (order.key(queries_[i]) << id_bits) | i;
-            sort_keys(keys);
-            for (int i = 0; i < m; ++i) order_[i] = int(keys[i] & ((U64(1) << id_bits) - 1));
-        } else {
-            std::vector<Entry> keys(m);
-            for (int i = 0; i < m; ++i) keys[i] = {order.key(queries_[i]), i};
-            sort_keys(keys);
-            for (int i = 0; i < m; ++i) order_[i] = keys[i].id;
-        }
+        sort_ids(order_, order.depth, [&](int i) { return order.key(queries_[i]); });
         path_.resize(m);
         for (int i = 0; i < m; ++i) path_[i] = queries_[order_[i]];
+    }
+
+    // 同一区間はどの順序でも連続する。重複が多い場合は、異なる区間の数に
+    // 合わせて幅を選び直し、重複のまとまりを崩さず局所探索する。
+    bool regroup() {
+        if (size() < 128 || width_) return false;
+        int repeats = 0;
+        for (int i = 1; i < size(); ++i) repeats += path_[i] == path_[i - 1];
+        if (repeats < size() / 2) return false;
+        Plan unique(n_);
+        unique.cost_ = cost_;
+        unique.start_at_query_ = start_at_query_;
+        unique.reserve(size() - repeats);
+        std::vector<int> begin;
+        begin.reserve(size() - repeats + 1);
+        for (int i = 0; i < size(); ++i) {
+            if (i && path_[i] == path_[i - 1]) continue;
+            begin.push_back(i);
+            unique.queries_.push_back(path_[i]);
+        }
+        begin.push_back(size());
+        const auto& permutation = unique.get_order();
+        std::vector<int> ids;
+        ids.reserve(size());
+        for (int i : permutation)
+            ids.insert(ids.end(), order_.begin() + begin[i], order_.begin() + begin[i + 1]);
+        order_.swap(ids);
+        for (int i = 0; i < size(); ++i) path_[i] = queries_[order_[i]];
+        return true;
     }
 
     long long moves() const {
@@ -239,23 +297,39 @@ class Plan {
         return moves;
     }
 
-    void optimize() {
+    // 両端がそれぞれ単調なら、登録順とその逆順で端点の往復を避けられる。
+    bool monotone() const {
+        int dl = queries_.front().l <= queries_.back().l ? 1 : -1;
+        int dr = queries_.front().r <= queries_.back().r ? 1 : -1;
+        for (int i = 1; i < size(); ++i) {
+            if ((queries_[i].l - queries_[i-1].l) * dl < 0 ||
+                (queries_[i].r - queries_[i-1].r) * dr < 0) return false;
+        }
+        return true;
+    }
+
+    void orient() {
         const int m = size();
         if (m < 2) return;
         if (reversal_delta(path_.front(), path_.back()) < 0) {
             std::reverse(order_.begin(), order_.end());
             std::reverse(path_.begin(), path_.end());
         }
+    }
+
+    template<class Distance>
+    void optimize(Distance distance) {
+        const int m = size();
         // 2～4 個の区間を反転する。両端固定なら方向別コストの差は相殺される。
         // 同一区間の間を切っても三角不等式により改善しないため、重複は分離しない。
         for (int i = 1; i < m - 2; ++i) {
             const Range a = path_[i - 1], b = path_[i];
             if (a == b) continue;
-            double before = cost_.distance(a, b);
+            auto before = distance(a, b);
             for (int k = 2; k <= 4 && k < m - i; ++k) {
                 const Range c = path_[i + k - 1], d = path_[i + k];
                 if (c == d) continue;
-                if (cost_.distance(a, c) + cost_.distance(b, d) < before + cost_.distance(c, d)) {
+                if (distance(a, c) + distance(b, d) < before + distance(c, d)) {
                     std::reverse(path_.begin() + i, path_.begin() + i + k);
                     std::reverse(order_.begin() + i, order_.begin() + i + k);
                     break;
@@ -301,14 +375,29 @@ public:
 
     void build() {
         if (built_ || empty()) return;
+        if (kind_ == MoOrder::Auto && !width_ && monotone()) {
+            order_.resize(size());
+            std::iota(order_.begin(), order_.end(), 0);
+            path_ = queries_;
+            orient();
+            built_ = true;
+            return;
+        }
         arrange(choose());
-        if (kind_ == MoOrder::Auto) {
+        if (kind_ == MoOrder::Auto && !regroup()) {
             // 標本が極端に偏った場合にも、幅を自動指定したときの最悪計算量を保つ。
             if (!width_ && moves() > 4.0 * n_ * std::sqrt(size()) + size()) {
                 const int b = std::max(1, int(n_ / std::sqrt(size())));
                 arrange({MoOrder::Snake, b, bits(n_)});
             }
-            optimize();
+            orient();
+            if (cost_.al + cost_.dl == cost_.ar + cost_.dr) {
+                optimize([](Range a, Range b) {
+                    return U64(std::abs(a.l - b.l)) + std::abs(a.r - b.r);
+                });
+            } else {
+                optimize([&](Range a, Range b) { return cost_.distance(a, b); });
+            }
         }
         built_ = true;
     }
@@ -341,6 +430,7 @@ template<int K, bool Reverse, class F>
 inline void apply(F& f, int l, int r) {
     static_assert(K == 1 || K == 2 || K == 4 || K == 8, "unsupported Mo unroll factor");
     if constexpr (K > 1) {
+        if (l >= r) return;
         while (r - l >= K) {
             chunk<Reverse>(f, Reverse ? r : l, std::make_index_sequence<K>{});
             if constexpr (Reverse) r -= K;
@@ -444,5 +534,180 @@ public:
         last_ = {0, 0};
     }
 };
+
+namespace mo_detail {
+// 等しい値は出現順に並べる。
+template<class T>
+std::vector<int> stable_order(const std::vector<T>& a) {
+    const int n = int(a.size());
+    std::vector<int> p(n);
+    if (!n) return p;
+    if constexpr (std::is_integral_v<T> && sizeof(T) <= 4) {
+        const int shift = bits(n - 1);
+        const unsigned sign = std::is_signed_v<T> ? 1u << 31 : 0;
+        std::vector<U64> keys(n);
+        for (int i = 0; i < n; ++i) keys[i] = (U64(unsigned(a[i]) ^ sign) << shift) | i;
+        sort_keys(keys, shift);
+        for (int i = 0; i < n; ++i) p[i] = int(keys[i] & ((U64(1) << shift) - 1));
+    } else {
+        std::iota(p.begin(), p.end(), 0);
+        std::stable_sort(p.begin(), p.end(), [&](int i, int j) { return a[i] < a[j]; });
+    }
+    return p;
+}
+} // namespace mo_detail
+
+// 左端を動かすときは同じ値の次の位置、右端なら前の位置だけで変化が決まる。
+// 頻度表へのランダムアクセスを連続した比較と加算に置き換える。
+template<class T>
+std::vector<int> mo_range_distinct(const std::vector<T>& a,
+        const std::vector<std::pair<int, int>>& queries) {
+    assert(a.size() <= std::numeric_limits<int>::max());
+    assert(queries.size() <= std::numeric_limits<int>::max());
+    if (queries.empty()) return {};
+    const int n = int(a.size());
+    std::vector<int> prev(n, -1), next(n, n);
+    {
+        const auto p = mo_detail::stable_order(a);
+        for (int i = 1; i < n; ++i) {
+            int x = p[i - 1], y = p[i];
+            if (!(a[x] < a[y])) {
+                prev[y] = x;
+                next[x] = y;
+            }
+        }
+    }
+    // 最短の再出現間隔以下なら全要素が異なる。どの値の不在区間よりも長ければ全種類が揃う。
+    int types = 0, gap = n, absent = 0;
+    for (int i = 0; i < n; ++i) {
+        if (prev[i] < 0) {
+            ++types;
+            absent = std::max(absent, i);
+        } else gap = std::min(gap, i - prev[i]);
+        absent = std::max(absent, next[i] - i - 1);
+    }
+    int left = 0, right = 0, distinct = 0;
+    auto move_left = [&](int l, int r) {
+        int count = 0;
+        for (int i = l; i < r; ++i) count += next[i] >= right;
+        return count;
+    };
+    auto move_right = [&](int l, int r) {
+        int count = 0;
+        for (int i = l; i < r; ++i) count += prev[i] < left;
+        return count;
+    };
+    Mo mo(n,
+        [&](int l, int r) { distinct += move_left(l, r); left = l; },
+        [&](int l, int r) { distinct += move_right(l, r); right = r; },
+        [&](int l, int r) { distinct -= move_left(l, r); left = r; },
+        [&](int l, int r) { distinct -= move_right(l, r); right = l; });
+    std::vector<int> ans(queries.size()), ids;
+    ids.reserve(queries.size());
+    mo.reserve(int(queries.size()));
+    for (int i = 0; i < int(queries.size()); ++i) {
+        auto [l, r] = queries[i];
+        assert(0 <= l && l <= r && r <= n);
+        if (r - l <= gap) ans[i] = r - l;
+        else if (r - l > absent) ans[i] = types;
+        else {
+            ids.push_back(i);
+            mo.add_query(l, r);
+        }
+    }
+    mo.solve_batch([&](int id) { ans[ids[id]] = distinct; });
+    return ans;
+}
+
+// 二次オフライン Mo。端点を 1 動かすたびに木を更新せず、必要な頻度照会をまとめて処理する。
+template<class T>
+std::vector<long long> mo_range_inversions(const std::vector<T>& a,
+        const std::vector<std::pair<int, int>>& queries) {
+    assert(a.size() <= std::numeric_limits<int>::max());
+    assert(queries.size() <= std::numeric_limits<int>::max());
+    const int n = int(a.size()), q = int(queries.size());
+    if (!q) return {};
+    std::vector<long long> ans(q);
+    assert(std::all_of(queries.begin(), queries.end(), [n](auto q) {
+        return 0 <= q.first && q.first <= q.second && q.second <= n;
+    }));
+    if (std::is_sorted(a.begin(), a.end())) return ans;
+
+    // G(t) を [0,t) の転倒数、C(l,r) を i<l, j<r, rank[i]>rank[j] の組数とする。
+    // 答えは G(r) + l(l-1)/2 - G(l) - C(l,r)。移動ごとに -C の差を記録する。
+    struct Event { int l, r, step; unsigned next; };
+    constexpr unsigned none = std::numeric_limits<unsigned>::max();
+    std::vector<unsigned> head(a.size() + 1, none);
+    std::vector<Event> events;
+    events.reserve(2 * queries.size());
+    std::vector<long long> delta(q);
+    int left = 0, right = 0, step = 0;
+    // [0,t) で rank[i] 未満の要素数を i in [l,r) について合計。負号は ~step で表す。
+    auto record = [&](int t, int l, int r, int id) {
+        if (t == 0) return;
+        events.push_back({l, r, id, head[t]});
+        head[t] = unsigned(events.size() - 1);
+    };
+    Mo mo(n,
+        [&](int l, int r) { record(right, l, r, step); left = l; },
+        [&](int l, int r) {
+            delta[step] -= 1LL * left * (r - l);
+            record(left, l, r, step);
+            right = r;
+        },
+        [&](int l, int r) { record(right, l, r, ~step); left = r; },
+        [&](int l, int r) {
+            delta[step] += 1LL * left * (r - l);
+            record(left, l, r, ~step);
+            right = l;
+        });
+    mo.reserve(q);
+    for (auto [l, r] : queries) mo.add_query(l, r);
+    mo.solve_batch([&](int) { ++step; });
+
+    // 同値は出現順に順位を付けるため、i < j では a[i] > a[j] と rank[i] > rank[j] が同値。
+    std::vector<int> rank(n);
+    {
+        const auto p = mo_detail::stable_order(a);
+        for (int i = 0; i < n; ++i) rank[p[i]] = i;
+    }
+    std::vector<long long> prefix(a.size() + 1);
+    // 順位 x を追加すると x より大きい順位の答えが 1 増える。ブロック内は最大 32767。
+    const int shift = mo_detail::bits(n) / 2;
+    const std::size_t width = std::size_t(1) << shift;
+    std::vector<int> coarse(((n - 1) >> shift) + 1);
+    std::vector<std::uint16_t> fine(coarse.size() * width);
+    auto increment = [](auto* data, std::size_t l, std::size_t r) {
+        // 端数を分離して固定長の連続加算をベクトル化しやすくする。
+        for (; r - l >= 8; l += 8)
+            for (int j = 0; j < 8; ++j) ++data[l + j];
+        for (; l < r; ++l) ++data[l];
+    };
+    auto less = [&](int i) {
+        const int x = rank[i];
+        return coarse[x >> shift] + fine[x];
+    };
+    for (int i = 0; i < n; ++i) {
+        const int x = rank[i], block = x >> shift;
+        prefix[i + 1] = prefix[i] + i - less(i);
+        increment(fine.data(), x + 1, (block + 1) * width);
+        increment(coarse.data(), block + 1, coarse.size());
+        for (unsigned e = head[i + 1]; e != none; e = events[e].next) {
+            const auto [l, r, id, next] = events[e];
+            long long sum = 0;
+            for (int j = l; j < r; ++j) sum += less(j);
+            if (id < 0) delta[~id] -= sum;
+            else delta[id] += sum;
+        }
+    }
+    long long neg_cross = 0;
+    step = 0;
+    for (int id : mo.get_order()) {
+        auto [l, r] = queries[id];
+        neg_cross += delta[step++];
+        ans[id] = neg_cross + prefix[r] + 1LL * l * (l - 1) / 2 - prefix[l];
+    }
+    return ans;
+}
 
 #endif // Mo_HPP

@@ -329,6 +329,224 @@ void check_tree(int n, MoOrder order) {
         check(mo.empty());
     }
 }
+
+void check_hilbert() {
+    for (int depth = 0; depth <= 31; ++depth) {
+        for (int t = 0; t < 1000; ++t) {
+            unsigned x = rng() & ((1u << depth) - 1);
+            unsigned y = rng() & ((1u << depth) - 1);
+            auto got = mo_detail::hilbert(x, y, depth);
+            std::uint64_t key = 0;
+            for (int i = depth - 1; i >= 0; --i) {
+                unsigned a = (x >> i) & 1, b = (y >> i) & 1;
+                key = key * 4 + ((3 * a) ^ b);
+                if (!b) {
+                    if (a) { x = ~x; y = ~y; }
+                    std::swap(x, y);
+                }
+            }
+            check(got == key);
+        }
+    }
+}
+
+void check_plans() {
+    const int n = 100000;
+    Mo line(n, [](int) {}, [](int) {});
+    for (int i = 0; i <= n; ++i) line.add_query(i, i);
+    check(line.get_move_count() == 2 * n);
+    std::vector<Interval> qs;
+    for (int i = 0; i < 100; ++i) {
+        auto [l, r] = interval(n);
+        qs.emplace_back(l, r);
+    }
+    long long sum = 0;
+    Mo values(n, [&](int i) { sum += i; }, [&](int i) { sum -= i; });
+    for (int j = 0; j < 100; ++j) for (auto [l, r] : qs) {
+        values.add_query(l, r);
+    }
+    check(values.get_move_count() <= 4LL * n * 10 + 100);
+    std::vector<int> hits(values.size());
+    values.solve([&](int id) {
+        auto [l, r] = qs[id % 100];
+        check(++hits[id] == 1 && sum == 1LL * (l + r - 1) * (r - l) / 2);
+    });
+    check(std::count(hits.begin(), hits.end(), 1) == values.size());
+}
+
+template<class T>
+void check_static(const std::vector<T>& a, const std::vector<Interval>& qs) {
+    auto inv = mo_range_inversions(a, qs);
+    auto distinct = mo_range_distinct(a, qs);
+    check(inv.size() == qs.size() && distinct.size() == qs.size());
+    for (int id = 0; id < int(qs.size()); ++id) {
+        auto [l, r] = qs[id];
+        long long count = 0;
+        for (int i = l; i < r; ++i)
+            for (int j = i + 1; j < r; ++j) count += a[j] < a[i];
+        check(inv[id] == count);
+        check(distinct[id] == int(std::set<T>(a.begin() + l, a.begin() + r).size()));
+    }
+}
+
+void check_static_queries() {
+    check_static<int>({}, {});
+    check_static<int>({}, {{0, 0}});
+    check_static<long long>({LLONG_MAX, 0, LLONG_MIN, 0}, {{1, 4}, {0, 4}, {0, 1}});
+    check_static<bool>({1, 0, 0, 1}, {{0, 2}, {0, 4}, {3, 4}});
+    check_static<unsigned>({UINT_MAX, 0, UINT_MAX, 1}, {{0, 4}, {1, 4}});
+    check_static<std::string>({"a", "a", "b"}, {{0, 3}, {0, 0}});
+    for (int n = 1; n <= 40; ++n) {
+        std::vector<int> a(n);
+        for (int& x : a) x = pick(9) - 4;
+        a[0] = INT_MAX;
+        a.back() = INT_MIN;
+        std::vector<Interval> qs;
+        for (int l = 0; l <= n; ++l) for (int r = l; r <= n; ++r) qs.emplace_back(l, r);
+        std::shuffle(qs.begin(), qs.end(), rng);
+        check_static(a, qs);
+    }
+    const int n = 100000;
+    std::vector<int> a(n);
+    std::iota(a.rbegin(), a.rend(), -n / 2);
+    std::vector<Interval> qs{{0, n}, {n, n}, {1, n}, {0, n}};
+    auto ans = mo_range_inversions(a, qs);
+    check(ans[0] == 1LL * n * (n - 1) / 2 && ans[1] == 0);
+    check(ans[2] == ans[0] - (n - 1) && ans[3] == ans[0]);
+    check(mo_range_distinct(a, qs) == std::vector<int>({n, 0, n - 1, n}));
+}
+
+void check_rollback_batch() {
+    for (auto mode : {RollbackMode::Add, RollbackMode::Delete}) {
+        const int sign = mode == RollbackMode::Add ? 1 : -1;
+        for (int width : {0, 1, 7, INT_MAX}) {
+            constexpr int n = 53;
+            std::vector<int> active(n, sign < 0), log;
+            auto initial = active;
+            RollbackMo mo(n, [&](int l, int r) {
+                check(0 <= l && l < r && r <= n);
+                for (int i = l; i < r; ++i) {
+                    check(active[i] == (sign < 0));
+                    active[i] += sign;
+                    log.push_back(i);
+                }
+            }, [&] { return log.size(); }, [&](std::size_t k) {
+                while (log.size() > k) {
+                    active[log.back()] -= sign;
+                    log.pop_back();
+                }
+            }, mode);
+            mo.set_block_size(width);
+            std::vector<Interval> qs;
+            for (int i = 0; i < 5000; ++i) {
+                auto [l, r] = interval(n);
+                if (i % 2) r = n;
+                mo.add_query(l, r);
+                qs.emplace_back(l, r);
+            }
+            for (int rep = 0; rep < 2; ++rep) {
+                std::vector<int> hits(mo.size());
+                mo.solve_batch([&](int id) {
+                    check(++hits[id] == 1);
+                    auto [l, r] = qs[id];
+                    for (int j = 0; j < n; ++j) check(active[j] == (l <= j && j < r));
+                });
+                check(std::count(hits.begin(), hits.end(), 1) == mo.size());
+                check(log.empty() && active == initial);
+            }
+        }
+    }
+}
+
+void check_tree_skips() {
+    constexpr int n = 1025;
+    for (auto mode : {TreeMoMode::Vertex, TreeMoMode::Edge}) {
+        const bool vertex = mode == TreeMoMode::Vertex;
+        int calls = 0;
+        std::set<int> active;
+        auto add = [&](int id) { ++calls; check(active.insert(id).second); };
+        auto del = [&](int id) { ++calls; check(active.erase(id) == 1); };
+        // 元の木が破棄されても使用可能。星の中間にある葉はすべて相殺される。
+        auto star = [&] {
+            Tree<int> tree(n, n - 1);
+            for (int i = 0; i < n - 1; ++i) tree.add_directed_edge(n - 1, n - 2 - i);
+            tree.build();
+            return TreeMo(tree, add, del, mode);
+        }();
+        star.add_query(n - 2, 1);
+        std::set<int> expected = vertex ? std::set<int>{1, n - 2, n - 1} : std::set<int>{0, n - 3};
+        star.solve([&](int id) { check(id == 0 && active == expected); });
+        check(active.empty() && calls <= 8);
+
+        // 根からの一本道では頂点番号と辺 ID の並びが逆になる。
+        Tree<int> tree(n, n - 1);
+        for (int i = n - 1; i > 0; --i) tree.add_edge(i, i - 1);
+        tree.build();
+        TreeMo chain(tree, add, del, mode);
+        chain.add_query(3, 8);
+        chain.add_query(n - 1, n - 1);
+        chain.add_query(0, n - 1);
+        chain.solve([&](int id) {
+            std::set<int> target;
+            const int l = id == 0 ? 3 : id == 1 ? n - 1 : 0;
+            const int r = id == 0 ? 8 : n - 1;
+            for (int v = l; v < r; ++v) target.insert(vertex ? v : n - 2 - v);
+            if (vertex) target.insert(r);
+            check(active == target);
+        });
+        check(active.empty());
+    }
+}
+
+void check_update_order() {
+    // 先頭の代入だけが有効。時刻の異なる照会がなく、通常の Mo を使える。
+    int sum = 0;
+    MoWithUpdates same(std::vector<int>{1, 2, 3}, [&](int, int x) { sum += x; },
+                       [&](int, int x) { sum -= x; });
+    same.add_update(1, 4);
+    same.add_update(1, 9);
+    same.add_query(0, 3);
+    same.add_query(1, 2);
+    same.add_query(3, 3);
+    same.add_update(1, 42);
+    for (int width : {0, INT_MAX}) {
+        same.set_block_size(width);
+        check(same.solve_all([&] { return sum; }) == std::vector<int>({13, 9, 0}));
+        check(sum == 0);
+    }
+
+    // 幅 1 ならセル数は 257^2。疎な比較ソートと基数ソートの切り替え前後を確認する。
+    for (int count : {4095, 4096}) {
+        constexpr int n = 256;
+        std::vector<int> a(n), active(n, -1), expected;
+        MoWithUpdates mo(a, [&](int i, int x) {
+            check(active[i] == -1);
+            active[i] = x;
+            sum += x;
+        }, [&](int i, int x) {
+            check(active[i] == x);
+            active[i] = -1;
+            sum -= x;
+        });
+        for (int k = 0; k < count; ++k) {
+            if (k % 64 == 0) {
+                const int i = (k / 64 * 17) % n;
+                mo.add_update(i, a[i] = k + 1);
+            }
+            int l = k * 19 % (n + 1), r = k * 73 % (n + 1);
+            if (l > r) std::swap(l, r);
+            mo.add_query(l, r);
+            int want = 0;
+            for (int i = l; i < r; ++i) want += a[i];
+            expected.push_back(want);
+        }
+        for (int width : {1, 0, INT_MAX}) {
+            mo.set_block_size(width);
+            check(mo.solve_all([&] { return sum; }) == expected);
+            check(sum == 0 && active == std::vector<int>(n, -1));
+        }
+    }
+}
 } // namespace
 
 int main() {
@@ -358,5 +576,11 @@ int main() {
             check_rollback(n, width, RollbackMode::Delete);
         }
     }
+    check_hilbert();
+    check_plans();
+    check_static_queries();
+    check_rollback_batch();
+    check_update_order();
+    check_tree_skips();
     std::cout << "Mo regression tests passed\n";
 }

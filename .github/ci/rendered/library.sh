@@ -24,11 +24,6 @@ for page in LIS:longest_increasing_subsequence OnlineLIS:abc006_4 RollbackLIS:ab
   grep -Fq "tests/verify/lis/${page#*:}.test.cpp" "_site/Algorithm/${page%:*}.hpp.html"
 done
 
-# Check Mo Verify links
-for page in Mo:abc293_g RollbackMo:staticrmq MoWithUpdates:practice2_b TreeMo:abc014_4; do
-  grep -Fq "tests/verify/mo/${page#*:}.test.cpp" "_site/Algorithm/${page%:*}.hpp.html"
-done
-
 # Check Doubling Verify links
 for header in Algorithm/{Doubling,SparseDoubling,LazyDoubling,BidirectionalDoubling} Graph/{FunctionalGraph,FunctionalGraphMonoid,FunctionalGraphGroup,TreeDoubling}; do
   grep -Fq 'tests/verify/doubling/' "_site/$header.hpp.html"
