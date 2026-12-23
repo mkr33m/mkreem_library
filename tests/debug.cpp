@@ -2,10 +2,9 @@
 #include "../Others/Debug.hpp"
 #include "../default_includes.hpp"
 #include "../Math/Matrix.hpp"
-#include "../String/AhoCorasick.hpp"
-#include "../String/RollingHash.hpp"
 #include "../ac-library/atcoder/modint.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <cstdlib>
@@ -96,14 +95,8 @@ void test_labels() {
     CHECK_TEST(log_stream.str().size() <= 7);
     expect({"i = 3"});
     debug::set_max_chars(16384);
-    debug::set_color(true);
-    debug(i);
-    expect({"\x1b["});
-    debug::set_color(false);
     debug();
-    debug_line();
-    debug_msg("phase-one");
-    expect({"phase-one", "\n"}, {"\x1b"});
+    expect({"\n"});
 }
 
 void test_types() {
@@ -149,15 +142,10 @@ void test_types() {
         st.push(v);
         pq.push(v);
     }
-    debug::set_expand_adapters(false);
     debug(q, st, pq);
-    expect({"41", "47"});
-    debug::set_expand_adapters(true);
-    debug(q, st, pq);
-    expect({"41", "43", "47"});
+    expect({"41", "47"}, {"43"});
     CHECK_TEST(q.size() == 3 && q.front() == 41 && st.size() == 3 && st.top() == 47);
     CHECK_TEST(pq.size() == 3 && pq.top() == 41);
-    debug::set_expand_adapters(false);
 
     debug::debug_print(pairs, flags);
     expect({"(2, 5)", "false"});
@@ -212,10 +200,20 @@ void test_limits() {
     CHECK_TEST(log_stream.str().size() < 128);
     expect({"xxx"});
     debug::set_max_chars(4096);
-    debug::set_width(8);
-    debug(distance, value);
-    expect({"\n  value = "});
-    debug::set_width(120);
+    for (int n : {761, 762, 763, 1400}) {
+        std::string s(n, 'x');
+        debug(s);
+        CHECK_TEST(log_stream.str() == "s = \"" + s + "\"\n");
+        expect({});
+    }
+    for (int limit : {0, 1, 2, 3, 767, 768, 769}) {
+        debug::set_max_chars(limit);
+        debug(long_text);
+        const std::string text = log_stream.str();
+        CHECK_TEST(text.size() == std::size_t(limit) + 1 && text.back() == '\n');
+        expect({std::string(std::min(limit, 3), '.') + "\n"});
+    }
+    debug::set_max_chars(4096);
 }
 
 void test_conditions() {
@@ -223,16 +221,15 @@ void test_conditions() {
     for (int i = 0; i < 3; ++i)
         debug_if(++conditions == 2, ++prints);
     CHECK_TEST(conditions == 3 && prints == 1);
-    int once = 0, first = 0, periodic = 0;
+    int first = 0, other = 0;
     for (int i = 1; i <= 10; ++i) {
-        debug_once(++once);
         debug_first(2, ++first);
-        debug_every(3, ++periodic);
-        CHECK_TEST(once == 1 && first == std::min(i, 2) && periodic == i / 3);
+        debug_first(1, ++other);
+        debug_first(0, ++other);
+        debug_first(-1, ++other);
+        CHECK_TEST(first == std::min(i, 2) && other == 1);
     }
-    debug_once(++once);
-    CHECK_TEST(once == 2);
-    expect({"++once", "++first", "++periodic"});
+    expect({"++first", "++other"});
     int a = 0, b = 0, context = 0;
     debug_assert(++a == 1);
     debug_assert_eq(++a, ++b + 1, ++context);
@@ -245,21 +242,10 @@ void test_conditions() {
     CHECK_TEST(a == 2 && b == 1 && context == 0 && log_stream.str().empty());
 }
 
-void test_scope() {
-    int v = 14, parent = 12;
-    {
-        debug_scope(v, parent);
-        debug_timer("timer-tag");
-        debug_time();
-        debug_msg("inside");
-        debug_time();
-    }
-    expect({"test_scope", "14", "12", "timer-tag", "inside", "ms"});
-}
-
 void test_views() {
     std::vector<int> a{701, 703, 705, 707};
-    debug_index(a);
+    const int raw[] = {701, 703, 705, 707};
+    debug_slice(raw, -1, 6);
     expect({"0: 701", "3: 707"});
     debug_slice(a, 1, 3);
     expect({"1: 703", "2: 705"}, {"701", "707"});
@@ -277,11 +263,18 @@ void test_views() {
     expect({"101", "106", "107"});
     std::vector<std::vector<int>> empty;
     debug_grid(empty);
+    expect({"[]"});
+    const int raw2d[][2] = {{711, 712}, {713, 714}};
+    debug_grid(raw2d, 0, 2, 1, 2);
+    expect({"712", "714"}, {"711", "713"});
     Matrix<AddMulOps<int>> matrix{{811, 812}, {813, 814}};
     Grid<int> grid{{821, 822}, {823, 824}};
     debug_grid(matrix);
     debug_grid(grid);
     expect({"811", "814", "821", "824"});
+    debug_grid(matrix, 1, 2, 0, 1);
+    debug_grid(grid, 0, 1, 1, 2);
+    expect({"813", "822"}, {"811", "812", "814", "821", "823", "824"});
 
     unsigned int mask = 5;
     debug_bits(mask, 8);
@@ -290,39 +283,6 @@ void test_views() {
     expect({"00000000"});
     debug_bits(-1, 8);
     expect({"11111111"});
-}
-
-int sum(int x, int y) { return x + y; }
-int zero() { return 0; }
-
-void test_library() {
-    Graph<int> graph(3);
-    graph.add_directed_edge(0, 1, 743);
-    debug_graph(graph);
-    expect({"0", "1", "743"});
-    Tree<int> tree(3);
-    tree.add_edge(0, 1);
-    tree.add_edge(1, 2);
-    tree.build();
-    debug_tree(tree, 0);
-    expect({"0", "1", "2"});
-
-    Segtree<int, sum, zero> seg(std::vector<int>{101, 202, 303});
-    debug_tree(seg);
-    expect({"[0, 3)", "606"});
-    debug(seg);
-    expect({"606", "101", "303"});
-    UnionFind uf(4);
-    uf.merge(0, 2);
-    uf.merge(1, 3);
-    debug_groups(uf);
-    expect({"0, 2", "1, 3"});
-    CHECK_TEST(uf.component_count() == 2 && !uf.same(0, 1));
-
-    AhoCorasick<26, 'a', true> aho(std::vector<std::string>{"ab"});
-    RollingHash rh("abc");
-    debug(aho, rh);
-    expect({"AhoCorasick", "states=3", "RollingHash", std::to_string(rh.all_hash())});
 }
 
 void test_diff() {
@@ -349,21 +309,19 @@ void test_file() {
     CHECK_TEST(!debug::set_file("."));
     const char* path = "debug-regression.txt";
     CHECK_TEST(debug::set_file(path));
-    debug::set_color(true);
-    debug_msg("this message should be gone after reopening the file");
+    debug("this message should be gone after reopening the file");
     CHECK_TEST(debug::set_file(path));
-    debug_msg("written-to-file");
+    debug("written-to-file");
     debug_outfile.flush();
     std::ifstream in(path);
     std::string line;
     CHECK_TEST(std::getline(in, line) && line.find("written-to-file") != std::string::npos);
-    CHECK_TEST(line.find("\x1b") == std::string::npos && !std::getline(in, line));
+    CHECK_TEST(!std::getline(in, line));
     debug::set_output(std::cerr);
 }
 } // namespace
 
 int main(int argc, char** argv) {
-    debug::set_color(false);
     if (argc == 2) {
         debug::set_output(std::cerr);
         if (std::string_view(argv[1]) == "assert")
@@ -377,9 +335,7 @@ int main(int argc, char** argv) {
     test_types();
     test_limits();
     test_conditions();
-    test_scope();
     test_views();
-    test_library();
     test_diff();
     test_file();
 }

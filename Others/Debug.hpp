@@ -6,40 +6,24 @@
 namespace debug {
 template<class T> inline bool set_file(const T&) { return false; }
 template<class T> inline void set_output(T&) {}
-inline void set_color(bool) {}
 inline void set_show_line(bool) {}
-inline void set_show_file(bool) {}
-inline void set_show_function(bool) {}
 inline void set_precision(int) {}
 inline void set_symbolic(bool) {}
-inline void set_expand_adapters(bool) {}
 inline void set_max_elements(decltype(sizeof(0))) {}
 inline void set_max_chars(decltype(sizeof(0))) {}
 inline void set_max_depth(decltype(sizeof(0))) {}
-inline void set_width(decltype(sizeof(0))) {}
 } // namespace debug
 inline void Initialize_DebugOutput() {}
 #define debug(...) do {} while (false)
 #define debug_if(...) debug()
-#define debug_once(...) debug()
 #define debug_first(...) debug()
-#define debug_every(...) debug()
-#define debug_scope(...) debug()
-#define debug_line(...) debug()
-#define debug_msg(...) debug()
 #define debug_grid(...) debug()
-#define debug_index(...) debug()
 #define debug_slice(...) debug()
-#define debug_graph(...) debug()
-#define debug_tree(...) debug()
-#define debug_groups(...) debug()
 #define debug_bits(...) debug()
 #define debug_diff(...) debug()
 #define debug_diff_first(...) debug()
 #define debug_assert(...) debug()
 #define debug_assert_eq(...) debug()
-#define debug_time(...) debug()
-#define debug_timer(...) debug()
 #define DEBUG_FIELDS(...)
 #else
 
@@ -50,8 +34,6 @@ inline void Initialize_DebugOutput() {}
 #include <array>
 #include <bitset>
 #include <charconv>
-#include <chrono>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -70,7 +52,6 @@ inline void Initialize_DebugOutput() {}
 #include <string_view>
 #include <tuple>
 #include <type_traits>
-#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -81,16 +62,9 @@ inline std::ostream* debug_out = &std::cout;
 
 namespace debug {
 namespace detail {
-struct Options {
-    bool color = false, show_line = true, show_file = false, show_function = false;
-    bool symbolic = true, expand_adapters = false;
-    int precision = 12;
-    std::size_t max_elements = 64, max_chars = 16384, max_depth = 12, width = 120;
-};
-inline Options& options() {
-    static Options opt;
-    return opt;
-}
+inline bool show_line = true, symbolic = true;
+inline int precision = 12;
+inline std::size_t max_elements = 64, max_chars = 16384, max_depth = 12;
 } // namespace detail
 
 inline void set_output(std::ostream& out) { debug_out = &out; }
@@ -102,478 +76,96 @@ inline bool set_file(const std::string& path) {
     set_output(debug_outfile);
     return true;
 }
-inline void set_color(bool b) { detail::options().color = b; }
-inline void set_show_line(bool b) { detail::options().show_line = b; }
-inline void set_show_file(bool b) { detail::options().show_file = b; }
-inline void set_show_function(bool b) { detail::options().show_function = b; }
-inline void set_precision(int n) { detail::options().precision = std::clamp(n, 1, 100); }
-inline void set_symbolic(bool b) { detail::options().symbolic = b; }
-inline void set_expand_adapters(bool b) { detail::options().expand_adapters = b; }
-inline void set_max_elements(std::size_t n) { detail::options().max_elements = n; }
-inline void set_max_chars(std::size_t n) { detail::options().max_chars = n; }
-inline void set_max_depth(std::size_t n) { detail::options().max_depth = n; }
-inline void set_width(std::size_t n) { detail::options().width = n; }
+inline void set_show_line(bool b) { detail::show_line = b; }
+inline void set_precision(int n) { detail::precision = std::clamp(n, 1, 100); }
+inline void set_symbolic(bool b) { detail::symbolic = b; }
+inline void set_max_elements(std::size_t n) { detail::max_elements = n; }
+inline void set_max_chars(std::size_t n) { detail::max_chars = n; }
+inline void set_max_depth(std::size_t n) { detail::max_depth = n; }
 
 namespace detail {
 using SV = std::string_view;
 
-// 1 回分をバッファして最後にまとめて書く。ユーザー定義の << にも同じ上限を適用。
+// 通常のログは固定バッファに収め、長いときだけ拡張する。
 struct Writer {
-    std::string data;
-    bool colored, clipped = false, active = false;
-    std::size_t column = 0;
-    explicit Writer(bool allow_color = true)
-        : colored(allow_color && options().color && debug_out != &debug_outfile) {}
+    char buf[768];
+    std::string extra;
+    std::size_t used = 0;
+    bool clipped = false;
 
-    std::size_t remaining() const {
-        return std::max(options().max_chars, data.size()) - data.size();
-    }
-    bool full() const { return clipped || !remaining(); }
+    std::size_t remaining() const { return used < max_chars ? max_chars - used : 0; }
+    bool full() const { return !remaining(); }
     Writer& operator<<(SV s) {
         if (s.size() > remaining()) {
-            clipped = true;
             s = s.substr(0, remaining());
+            clipped = true;
         }
-        if (!s.empty()) {
-            data.append(s.data(), s.size());
-            auto pos = s.rfind('\n');
-            column = pos == SV::npos ? column + s.size() : s.size() - pos - 1;
+        if (s.empty()) return *this;
+        if (used + s.size() <= sizeof(buf)) s.copy(buf + used, s.size());
+        else {
+            if (extra.empty()) extra.assign(buf, used);
+            extra.append(s);
         }
+        used += s.size();
         return *this;
     }
     Writer& operator<<(char c) {
-        if (full()) clipped = true;
-        else {
-            data.push_back(c);
-            column = c == '\n' ? 0 : column + 1;
-        }
+        if (used < sizeof(buf) && !full()) buf[used++] = c;
+        else *this << SV(&c, 1);
         return *this;
-    }
-    void plain(const char* s, std::size_t len) {
-        if (len > remaining()) { clipped = true; len = remaining(); }
-        data.append(s, len);
-        column += len;
     }
     template<class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
     Writer& operator<<(T n) {
-        char buf[48];
-        auto last = std::to_chars(buf, buf + sizeof(buf), +n).ptr;
-        plain(buf, last - buf);
-        return *this;
-    }
-    void color(int code) {
-        if (!colored || remaining() < 12) return;
-        auto prev = column;
-        *this << "\033[" << code << 'm';
-        column = prev;
-        active = true;
-    }
-    void reset() {
-        if (!active) return;
-        data += "\033[0m";
-        active = false;
-    }
-    void finish() {
-        reset();
-        if (data.size() > options().max_chars || clipped) {
-            auto n = options().max_chars;
-            // ANSI 列を途中で切らず、必要なときは末尾でリセットする。
-            if (colored && n >= 7) {
-                data.resize(std::min(n - 7, data.size()));
-                data += "\033[0m...";
-            } else {
-                auto k = std::min<std::size_t>(3, n);
-                data.resize(std::min(n - k, data.size()));
-                data.append(k, '.');
-            }
+        if (used + 20 <= sizeof(buf) && remaining() >= 20) {
+            used = std::to_chars(buf + used, buf + used + 20, +n).ptr - buf;
+        } else {
+            char tmp[20];
+            *this << SV(tmp, std::to_chars(tmp, tmp + 20, +n).ptr - tmp);
         }
+        return *this;
     }
     template<class T> void stream(const T& x) {
         struct Buffer : std::streambuf {
-            Writer& dst;
-            explicit Buffer(Writer& w) : dst(w) {}
+            Writer& w;
+            explicit Buffer(Writer& dst) : w(dst) {}
             int_type overflow(int_type c) override {
-                if (traits_type::eq_int_type(c, traits_type::eof())) return traits_type::not_eof(c);
-                if (dst.full()) { dst.clipped = true; return traits_type::eof(); }
-                dst << traits_type::to_char_type(c);
-                return c;
+                if (!traits_type::eq_int_type(c, traits_type::eof())) w << traits_type::to_char_type(c);
+                return w.clipped ? traits_type::eof() : traits_type::not_eof(c);
             }
-            std::streamsize xsputn(const char* s, std::streamsize n) override {
-                dst << SV(s, static_cast<std::size_t>(n));
+            std::streamsize xsputn(const char* p, std::streamsize n) override {
+                w << SV(p, n);
                 return n;
             }
-        } buf(*this);
-        std::ostream os(&buf);
-        os.precision(options().precision);
+        } buffer(*this);
+        std::ostream os(&buffer);
+        os.precision(precision);
         os << x;
     }
+    SV text(bool newline = false) {
+        if (clipped) {
+            auto p = extra.empty() ? buf : extra.data();
+            std::fill(p + used - std::min<std::size_t>(3, used), p + used, '.');
+        }
+        if (newline) {
+            if (used == sizeof(buf)) extra.assign(buf, used);
+            if (extra.empty()) buf[used] = '\n';
+            else extra.push_back('\n');
+        }
+        return {extra.empty() ? buf : extra.data(), used + newline};
+    }
     void flush(bool newline = true) {
-        finish();
-        if (newline) data += '\n';
-        if (debug_out) debug_out->write(data.data(), static_cast<std::streamsize>(data.size()));
+        auto s = text(newline);
+        if (debug_out) debug_out->write(s.data(), s.size());
     }
 };
 
 template<class T> void render(Writer&, const T&, std::size_t depth = 0);
-template<class T> std::string repr(const T& x, std::size_t depth = 0) {
-    Writer w(false);
-    render(w, x, depth);
-    w.finish();
-    return std::move(w.data);
-}
-
-// 表示用のヘッダーに各ライブラリを読み込ませず、公開インターフェースだけを使う。
-namespace views {
-    template<class T, template<class> class Probe, class = void>
-    inline constexpr bool has = false;
-    template<class T, template<class> class Probe>
-    inline constexpr bool has<T, Probe, std::void_t<Probe<T>>> = true;
-
-    template<class T> using Ref = const T&;
-    template<class T> using GridLike = decltype(std::declval<Ref<T>>().height(),
-        std::declval<Ref<T>>().width(), std::declval<Ref<T>>()(0, 0));
-    template<class T> using MatrixLike = decltype(std::declval<Ref<T>>().rows(),
-        std::declval<Ref<T>>().cols(), std::declval<Ref<T>>()(0, 0));
-    template<class T> using SegtreeLike = decltype(std::declval<Ref<T>>().size(),
-        std::declval<Ref<T>>().get(0), std::declval<Ref<T>>().prod(0, 0),
-        std::declval<Ref<T>>().all_prod());
-    template<class T> using GraphLike = decltype(std::declval<Ref<T>>().size(),
-        std::declval<Ref<T>>().is_weighted, std::declval<Ref<T>>()[0][0].to);
-    template<class T> using Rooted = decltype(std::declval<Ref<T>>().get_root());
-    template<class T> using UnionFindLike = decltype(std::declval<Ref<T>>().component_count(),
-        std::declval<T&>().groups(), std::declval<T&>().root(0));
-    template<class T> using Transitions = typename decltype(std::declval<typename T::SafeTransitions>().next)::value_type;
-    template<class T> using AhoLike = decltype(std::tuple_size<Transitions<T>>::value,
-        std::declval<Ref<T>>().size(), std::declval<Ref<T>>().id_count(),
-        std::declval<Ref<T>>().failure_link(0), std::declval<Ref<T>>().get_cnt(0),
-        std::declval<Ref<T>>().to(0, 0));
-    template<class T> using RollingHashLike = decltype(std::declval<Ref<T>>().size(),
-        std::declval<Ref<T>>().all_hash(), std::declval<Ref<T>>().context());
-    template<class T> using EdgeLike = decltype(std::declval<Ref<T>>().to);
-    template<class T> using EdgePair = decltype(std::declval<Ref<T>>().first, std::declval<Ref<T>>().second);
-    template<class T> using EdgeCost = decltype(std::declval<Ref<T>>().cost);
-    template<class T> using EdgeId = decltype(std::declval<Ref<T>>().id);
-
-    inline std::size_t limit(const Writer& w) {
-        return std::min(options().max_elements, w.remaining());
-    }
-
-    template<class T>
-    void indexed(Writer& w, const T& x, std::size_t l, std::size_t r, std::size_t depth) {
-        w << '[';
-        for (std::size_t i = l; i < r && !w.full(); ++i) {
-            if (i > l) w << ", ";
-            if (i - l >= options().max_elements) { w << "..."; break; }
-            w << i << ": ";
-            if constexpr (has<T, SegtreeLike>) render(w, x.get(int(i)), depth + 1);
-            else render(w, x[i], depth + 1);
-        }
-        w << ']';
-    }
-
-    template<class T>
-    std::size_t height(const T& x) {
-        if constexpr (has<T, GridLike>) return x.height();
-        else if constexpr (has<T, MatrixLike>) return x.rows();
-        else return std::size(x);
-    }
-
-    template<class T>
-    std::size_t width(const T& x, std::size_t i) {
-        if constexpr (has<T, GridLike>) return x.width();
-        else if constexpr (has<T, MatrixLike>) return x.cols();
-        else return std::size(x[i]);
-    }
-
-    template<class T>
-    decltype(auto) cell(const T& x, std::size_t i, std::size_t j) {
-        if constexpr (has<T, GridLike> || has<T, MatrixLike>) return x(int(i), int(j));
-        else return x[i][j];
-    }
-
-    // 表示対象の行・列だけを整形する。不揃いな行は個別に切り詰める。
-    template<class T>
-    void grid(Writer& w, const T& x, std::size_t r1, std::size_t r2,
-              std::size_t c1, std::size_t c2, std::size_t depth) {
-        if constexpr (has<T, GridLike> || has<T, MatrixLike>)
-            w << height(x) << 'x' << width(x, 0);
-        w << '\n';
-        r2 = std::min(r2, height(x));
-        if (r1 >= r2 || c1 >= c2) { w << "[]"; return; }
-        const auto cap = limit(w);
-        auto budget = w.remaining();
-        std::vector<std::vector<std::string>> rows;
-        std::vector<std::size_t> widths;
-        bool more_cols = false;
-        for (auto i = r1; i < r2 && i - r1 < cap && budget; ++i) {
-            auto& row = rows.emplace_back();
-            --budget;
-            const auto end = std::min(c2, width(x, i));
-            auto j = c1;
-            for (; j < end && j - c1 < cap && budget; ++j) {
-                auto& s = row.emplace_back(repr(cell(x, i, j), depth + 1));
-                budget -= std::min(budget, s.size() + 1);
-                if (widths.size() == j - c1) widths.push_back(std::to_string(j).size());
-                widths[j - c1] = std::max(widths[j - c1], s.size());
-            }
-            more_cols |= j < end;
-        }
-        if (widths.empty() && rows.size() == r2 - r1 && !more_cols) {
-            w << "[]";
-            return;
-        }
-        auto pad = [&](std::size_t n) {
-            for (; n && !w.full(); --n) w << ' ';
-        };
-        auto label = [&](std::size_t n, std::size_t span) {
-            const auto s = std::to_string(n);
-            pad(span - s.size());
-            w << s;
-        };
-        const auto digits = std::to_string(r2 - 1).size();
-        pad(digits);
-        w << " |";
-        for (std::size_t j = 0; j < widths.size() && !w.full(); ++j)
-            label(c1 + j, widths[j] + 1);
-        if (more_cols) w << " ...";
-        for (std::size_t i = 0; i < rows.size() && !w.full(); ++i) {
-            w << '\n';
-            label(r1 + i, digits);
-            w << " |";
-            for (std::size_t j = 0; j < rows[i].size() && !w.full(); ++j) {
-                pad(1 + widths[j] - rows[i][j].size());
-                w << rows[i][j];
-            }
-            if (c1 + rows[i].size() < std::min(c2, width(x, r1 + i))) w << " ...";
-        }
-        if (rows.size() < r2 - r1) w << "\n...";
-    }
-
-    template<class Test>
-    void bits(Writer& w, std::size_t n, Test test) {
-        w << "0b";
-        std::size_t count = 0;
-        for (auto i = n; i && !w.full(); --i) {
-            const bool on = test(i - 1);
-            count += on;
-            w << (on ? '1' : '0');
-        }
-        w << " (popcount=" << count << ", set=[";
-        std::size_t k = 0;
-        for (std::size_t i = 0; i < n && k < count && !w.full(); ++i) {
-            if (!test(i)) continue;
-            if (k) w << ", ";
-            if (k++ >= options().max_elements) { w << "..."; break; }
-            w << i;
-        }
-        w << "])";
-    }
-
-    template<class E>
-    auto target(const E& e) {
-        if constexpr (has<E, EdgeLike>) return e.to;
-        else if constexpr (has<E, EdgePair>) return e.first;
-        else return e;
-    }
-
-    template<class E>
-    void edge(Writer& w, const E& e, bool weighted, bool ids, std::size_t depth) {
-        render(w, target(e), depth + 1);
-        if (weighted) {
-            if constexpr (has<E, EdgeCost>) {
-                w << '(';
-                render(w, e.cost, depth + 1);
-                w << ')';
-            } else if constexpr (has<E, EdgePair>) {
-                w << '(';
-                render(w, e.second, depth + 1);
-                w << ')';
-            }
-        }
-        if constexpr (has<E, EdgeId>) if (ids) w << '#' << e.id;
-    }
-
-    template<class T>
-    void graph(Writer& w, const T& x, bool weighted, bool ids, std::size_t depth) {
-        const std::size_t n = std::size(x);
-        if (!n) w << "[]";
-        for (std::size_t v = 0; v < n && !w.full(); ++v) {
-            if (v) w << '\n';
-            if (v >= options().max_elements) { w << "..."; break; }
-            w << v << " -> ";
-            std::size_t k = 0;
-            for (const auto& e : x[v]) {
-                if (w.full()) return;
-                if (k) w << ", ";
-                if (k++ >= options().max_elements) { w << "..."; break; }
-                edge(w, e, weighted, ids, depth);
-            }
-            if (!k) w << "[]";
-        }
-    }
-
-    // 親配列の構築は不要。閉路や多重辺があっても、到達した各頂点を一度だけ出す。
-    template<class T>
-    void rooted(Writer& w, const T& x, int root) {
-        const std::size_t n = std::size(x);
-        if (!n) { w << "[]"; return; }
-        if (root < 0 || std::size_t(root) >= n) { w << "<invalid root>"; return; }
-        const auto cap = limit(w);
-        if (!cap) { w << "..."; return; }
-        struct Frame { std::size_t v, next; };
-        std::vector<Frame> stack{{std::size_t(root), 0}};
-        std::unordered_set<std::size_t> seen{std::size_t(root)};
-        w << root;
-        while (!stack.empty() && !w.full()) {
-            auto& f = stack.back();
-            const auto& adj = x[f.v];
-            if (f.next == std::size(adj)) { stack.pop_back(); continue; }
-            if (f.next >= cap) { w << "\n..."; break; }
-            const auto v = static_cast<std::size_t>(target(adj[f.next++]));
-            if (v >= n || seen.count(v)) continue;
-            if (seen.size() == cap) { w << "\n..."; break; }
-            seen.insert(v);
-            w << '\n';
-            for (std::size_t i = 0; i < stack.size() && !w.full(); ++i) w << "  ";
-            w << v;
-            stack.push_back({v, 0});
-        }
-    }
-
-    template<class T>
-    void segments(Writer& w, const T& x) {
-        const std::size_t n = x.size();
-        if (!n) { w << "[]"; return; }
-        std::size_t span = 1;
-        while (span < n) span *= 2;
-        std::size_t k = 0;
-        for (; span && !w.full(); span /= 2) {
-            for (std::size_t l = 0; l < n && !w.full(); l += span) {
-                if (k) w << (l == 0 ? "\n" : " | ");
-                if (k++ >= options().max_elements) { w << "..."; return; }
-                const auto r = std::min(n, l + span);
-                w << '[' << l << ", " << r << ") = ";
-                render(w, x.prod(int(l), int(r)), 1);
-            }
-        }
-    }
-
-    template<class T>
-    void aho(Writer& w, const T& x) {
-        constexpr auto sigma = std::tuple_size<Transitions<T>>::value;
-        w << "AhoCorasick(states=" << x.size() << ", ids=" << x.id_count() << ')';
-        for (int v = 0; v < x.size() && !w.full(); ++v) {
-            if (std::size_t(v) >= options().max_elements) { w << "\n..."; break; }
-            w << '\n' << v << ": fail=" << x.failure_link(v) << ", count=" << x.get_cnt(v) << ", to=[";
-            for (std::size_t c = 0; c < sigma && !w.full(); ++c) {
-                if (c) w << ", ";
-                if (c >= options().max_elements) { w << "..."; break; }
-                w << x.to(v, int(c));
-            }
-            w << ']';
-        }
-    }
-} // namespace views
-
-template<class T>
-void view_grid(Writer& w, const T& x, int r1, int r2, int c1, int c2) {
-    views::grid(w, x, std::max(0, r1), std::max(0, r2), std::max(0, c1), std::max(0, c2), 0);
-}
-
-template<class T>
-void view_grid(Writer& w, const T& x) {
-    views::grid(w, x, 0, views::height(x), 0, std::size_t(-1), 0);
-}
-
-template<class T>
-void view_index(Writer& w, const T& x) {
-    views::indexed(w, x, 0, std::size(x), 0);
-}
-
-template<class T>
-void view_slice(Writer& w, const T& x, int l, int r) {
-    views::indexed(w, x, std::max(0, l), std::min<std::size_t>(std::size(x), std::max(0, r)), 0);
-}
-
-template<class T>
-void view_bits(Writer& w, const T& x, int n = int(sizeof(T) * 8)) {
-#ifdef __SIZEOF_INT128__
-    using Wide = __uint128_t;
-#else
-    using Wide = unsigned long long;
-#endif
-    static_assert(std::numeric_limits<T>::is_integer && sizeof(T) <= sizeof(Wide), "expected an integer");
-    const auto value = static_cast<Wide>(x);
-    views::bits(w, std::clamp(n, 0, int(sizeof(T) * 8)), [&](std::size_t i) {
-        return (value >> i) & 1;
-    });
-}
-
-template<std::size_t N>
-void view_bits(Writer& w, const std::bitset<N>& x, int n = std::numeric_limits<int>::max()) {
-    views::bits(w, std::min<std::size_t>(N, std::max(0, n)), [&](std::size_t i) { return x[i]; });
-}
-
-template<class T>
-void view_graph(Writer& w, const T& x, bool weighted = true, bool ids = false) {
-    views::graph(w, x, weighted, ids, 0);
-}
-
-template<class T>
-void view_tree(Writer& w, const T& x, int root) {
-    views::rooted(w, x, root);
-}
-
-template<class T>
-void view_tree(Writer& w, const T& x) {
-    if constexpr (views::has<T, views::SegtreeLike>) views::segments(w, x);
-    else if constexpr (views::has<T, views::Rooted>) views::rooted(w, x, x.get_root());
-    else views::rooted(w, x, 0);
-}
-
-// groups() は経路圧縮する。明示的に要求されたときだけコピー上で実行する。
-template<class T>
-void view_groups(Writer& w, const T& x) {
-    if (w.full()) return;
-    T copy(x);
-    render(w, copy.groups(), 0);
-}
-
-template<class T>
-constexpr bool has_special() {
-    return views::has<T, views::GridLike> || views::has<T, views::MatrixLike>
-        || views::has<T, views::SegtreeLike> || views::has<T, views::GraphLike>
-        || views::has<T, views::UnionFindLike> || views::has<T, views::AhoLike>
-        || views::has<T, views::RollingHashLike>;
-}
-
-template<class T>
-void special(Writer& w, const T& x, std::size_t depth) {
-    if constexpr (views::has<T, views::GridLike> || views::has<T, views::MatrixLike>) {
-        views::grid(w, x, 0, views::height(x), 0, std::size_t(-1), depth);
-    } else if constexpr (views::has<T, views::SegtreeLike>) {
-        w << "Segtree(size=" << x.size() << ", all_prod=";
-        render(w, x.all_prod(), depth + 1);
-        w << ", leaves=";
-        views::indexed(w, x, 0, x.size(), depth);
-        w << ')';
-    } else if constexpr (views::has<T, views::GraphLike>) {
-        if constexpr (views::has<T, views::Rooted>) views::rooted(w, x, x.get_root());
-        else views::graph(w, x, x.is_weighted, false, depth);
-    } else if constexpr (views::has<T, views::UnionFindLike>) {
-        w << "UnionFind(components=" << x.component_count() << ')';
-    } else if constexpr (views::has<T, views::AhoLike>) {
-        views::aho(w, x);
-    } else if constexpr (views::has<T, views::RollingHashLike>) {
-        w << "RollingHash(size=" << x.size() << ", hash=";
-        render(w, x.all_hash(), depth + 1);
-        w << ')';
-    }
-}
+template<class T> constexpr bool integer =
+    std::is_integral_v<T> || std::is_same_v<T, __int128_t> || std::is_same_v<T, __uint128_t>;
+template<class T> constexpr bool is_signed_int = std::is_signed_v<T> || std::is_same_v<T, __int128_t>;
 
 inline void render_quoted(Writer& w, const char* data, std::size_t n,
                           char quote, bool c_string = false) {
-    w.color(32);
     w << quote;
     for (std::size_t i = 0; i < n && !w.full(); ++i) {
         const unsigned char c = static_cast<unsigned char>(data[i]);
@@ -590,240 +182,115 @@ inline void render_quoted(Writer& w, const char* data, std::size_t n,
         } else w << static_cast<char>(c);
     }
     w << quote;
-    w.reset();
 }
 
-// INT128.hpp のインクルード順に依存させない。最小値の絶対値も符号なしで取る。
+// 符号なし型で絶対値を取り、最小値と 128 bit にも対応する。
 template<class T>
-constexpr auto magnitude_of(T x) {
-    constexpr bool wide = std::is_same_v<T, __int128_t> || std::is_same_v<T, __uint128_t>;
-    using U = std::conditional_t<wide, __uint128_t, unsigned long long>;
-    auto n = static_cast<U>(x);
-    if constexpr (std::is_signed_v<T> || std::is_same_v<T, __int128_t>)
-        if (x < 0) return U(0) - n;
+auto magnitude(T x) {
+    using U = std::conditional_t<(sizeof(T) > 8), __uint128_t, unsigned long long>;
+    U n = static_cast<U>(x);
+    if constexpr (is_signed_int<T>) if (x < 0) return U(0) - n;
     return n;
 }
-
 template<class T>
-constexpr const char* infinity_name(T x) {
-    auto n = magnitude_of(x);
-    if (n == 1000390039ULL) return "INF";
-    if (n == 1000000039000000039ULL) return "LLINF";
-    return nullptr;
-}
-
-template<class T>
-void render_integer(Writer& w, T x) {
-    constexpr bool wide = std::is_same_v<T, __int128_t> || std::is_same_v<T, __uint128_t>;
-    bool negative = false;
-    if constexpr (std::is_signed_v<T> || std::is_same_v<T, __int128_t>) negative = x < 0;
-    if (auto name = options().symbolic ? infinity_name(x) : nullptr) {
-        w.color(31);
-        if (negative) w << '-';
-        w << name;
-    } else {
-        w.color(33);
-        if constexpr (wide) {
-            auto magnitude = magnitude_of(x);
-            char buf[40];
-            char* end = buf + sizeof(buf);
-            char* p = end;
-            do {
-                *--p = static_cast<char>('0' + magnitude % 10);
-                magnitude /= 10;
-            } while (magnitude);
-            if (negative) *--p = '-';
-            w << std::string_view(p, static_cast<std::size_t>(end - p));
-        } else w << +x;
+void number(Writer& w, T x) {
+    auto n = magnitude(x);
+    if (symbolic && (n == 1000390039ULL || n == 1000000039000000039ULL)) {
+        if constexpr (is_signed_int<T>) if (x < 0) w << '-';
+        w << (n == 1000390039ULL ? "INF" : "LLINF");
+    } else if constexpr (sizeof(T) <= 8) w << +x;
+    else {
+        char digits[40];
+        auto last = digits + sizeof(digits), p = last;
+        do {
+            *--p = static_cast<char>('0' + n % 10);
+            n /= 10;
+        } while (n);
+        if constexpr (is_signed_int<T>) if (x < 0) *--p = '-';
+        w << SV(p, last - p);
     }
-    w.reset();
 }
 
-template<class T, class = void> struct RenderFields : std::false_type {};
-template<class T> struct RenderFields<T, std::void_t<decltype(
-    std::declval<const T&>().mkreem_debug_fields(std::declval<Writer&>(), std::size_t{}))>>
-    : std::true_type {};
-template<class T, class = void> struct RenderMint : std::false_type {};
-template<class T> struct RenderMint<T, std::void_t<decltype(T::mod()),
-    decltype(std::declval<const T&>().val())>>
-    : std::is_integral<std::decay_t<decltype(std::declval<const T&>().val())>> {};
-template<class T, class = void> struct RenderStreamable : std::false_type {};
-template<class T> struct RenderStreamable<T, std::void_t<decltype(
-    std::declval<std::ostream&>() << std::declval<const T&>())>> : std::true_type {};
+using std::begin;
+using std::end;
+template<class T, template<class> class Probe, class = void>
+inline constexpr bool has = false;
+template<class T, template<class> class Probe>
+inline constexpr bool has<T, Probe, std::void_t<Probe<T>>> = true;
 
-namespace render_range {
-    using std::begin;
-    using std::end;
-    template<class T, class = void> struct Iterable : std::false_type {};
-    template<class T> struct Iterable<T, std::void_t<decltype(begin(std::declval<const T&>())),
-        decltype(end(std::declval<const T&>()))>> : std::true_type {};
-    template<class T, class = void> struct Sized : std::false_type {};
-    template<class T> struct Sized<T, std::void_t<decltype(
-        static_cast<std::size_t>(std::size(std::declval<const T&>())))>> : std::true_type {};
-    template<class T, class = void> struct Associative : std::false_type {};
-    template<class T> struct Associative<T, std::void_t<typename T::key_type>> : std::true_type {};
-    template<class T, class = void> struct Mapped : std::false_type {};
-    template<class T> struct Mapped<T, std::void_t<typename T::mapped_type,
-        decltype((*begin(std::declval<const T&>())).first),
-        decltype((*begin(std::declval<const T&>())).second)>> : std::true_type {};
-    template<class It, class = void> struct Bidirectional : std::false_type {};
-    template<class It> struct Bidirectional<It, std::void_t<typename std::iterator_traits<It>::iterator_category>>
-        : std::is_base_of<std::bidirectional_iterator_tag, typename std::iterator_traits<It>::iterator_category> {};
+template<class T> using Ref = const T&;
+template<class T> using Fields = decltype(std::declval<Ref<T>>().mkreem_debug_fields(std::declval<Writer&>(), 0));
+template<class T> using Mint = std::enable_if_t<std::is_integral_v<
+    std::decay_t<decltype(std::declval<Ref<T>>().val())>>, decltype(T::mod())>;
+template<class T> using Printable = decltype(std::declval<std::ostream&>() << std::declval<Ref<T>>());
+template<class T> using Iterable = decltype(begin(std::declval<Ref<T>>()), end(std::declval<Ref<T>>()));
+template<class T> using Sized = decltype(std::size(std::declval<Ref<T>>()));
+template<class T> using Key = typename T::key_type;
+template<class T> using Mapped = typename T::mapped_type;
+template<class T> using Reversible = std::enable_if_t<std::is_base_of_v<std::bidirectional_iterator_tag,
+    typename std::iterator_traits<T>::iterator_category>>;
 
-    // 双方向かつサイズ既知なら先頭と末尾を表示する。途中の要素は走査しない。
-    template<bool Map = false, class It, class End>
-    void sequence(Writer& w, It it, End last, std::size_t depth, bool braces,
-                  std::optional<std::size_t> n) {
-        w << (braces ? '{' : '[');
-        const auto limit = options().max_elements;
-        std::size_t tail = 0;
-        constexpr bool reversible = std::is_same_v<It, End> && Bidirectional<It>::value;
-        if constexpr (reversible) {
-            if (n && *n > limit) tail = limit / 2;
-        }
-        auto item = [&](const auto& v) {
-            if constexpr (Map) {
-                render(w, v.first, depth + 1);
-                w << ": ";
-                render(w, v.second, depth + 1);
-            } else render(w, v, depth + 1);
-        };
-        std::size_t count = 0;
-        for (; count < limit - tail && !w.full() && it != last; ++count, ++it) {
-            if (count) w.plain(", ", 2);
-            item(*it);
-        }
-        const bool omitted = !w.full() && it != last;
-        if (omitted) {
-            if (count) w << ", ";
-            w << "...";
-            if constexpr (reversible) {
-                auto suffix = last;
-                for (std::size_t i = 0; i < tail; ++i) --suffix;
-                for (; !w.full() && suffix != last; ++suffix) {
-                    w << ", ";
-                    item(*suffix);
-                }
+// 要素数が既知の双方向列は、先頭と末尾だけをたどる。
+template<class T>
+void range(Writer& w, const T& x, std::size_t depth) {
+    auto it = begin(x);
+    auto last = end(x);
+    constexpr bool both = has<T, Sized> && has<decltype(it), Reversible> &&
+                          std::is_same_v<decltype(it), decltype(last)>;
+    auto item = [&](const auto& v) {
+        if constexpr (has<T, Mapped>) {
+            render(w, v.first, depth + 1);
+            w << ": ";
+            render(w, v.second, depth + 1);
+        } else render(w, v, depth + 1);
+    };
+    std::size_t head = max_elements;
+    if constexpr (both) if (std::size(x) > max_elements) head -= max_elements / 2;
+    w << (has<T, Key> ? '{' : '[');
+    for (std::size_t i = 0; i < head && it != last && !w.full(); ++i, ++it) {
+        if (i) w << ", ";
+        item(*it);
+    }
+    bool more = it != last && !w.full();
+    if (more) {
+        w << (head ? ", ..." : "...");
+        if constexpr (both) {
+            auto tail = last;
+            for (std::size_t k = 0; k < max_elements / 2; ++k) --tail;
+            for (; tail != last && !w.full(); ++tail) {
+                w << ", ";
+                item(*tail);
             }
         }
-        w << (braces ? '}' : ']');
-        if (omitted && n) w << " (size=" << *n << ')';
     }
-
-    // 短い整数列は 1 度だけ追記する。符号付き 64 bit の最小値も 20 文字以内。
-    template<class T>
-    bool fast(Writer&, const T&, std::size_t) { return false; }
-    template<class I, class A>
-    bool fast(Writer& w, const std::vector<I, A>& v, std::size_t depth) {
-        if constexpr (std::is_integral_v<I> && sizeof(I) >= 4 && sizeof(I) <= 8) {
-            const auto n = v.size();
-            if (n < 4 || n > 64 || n > options().max_elements || depth + 1 >= options().max_depth ||
-                w.colored || w.remaining() < n * 22 + 2) return false;
-            char buf[64 * 22 + 2];
-            auto p = buf;
-            *p++ = '[';
-            for (auto x : v) {
-                if (options().symbolic && infinity_name(x)) return false;
-                if (p != buf + 1) { *p++ = ','; *p++ = ' '; }
-                p = std::to_chars(p, p + 20, +x).ptr;
-            }
-            *p++ = ']';
-            const auto len = static_cast<std::size_t>(p - buf);
-            if (w.data.capacity() < w.data.size() + len + 1) w.data.reserve(w.data.size() + len + 1);
-            w.data.append(buf, len);
-            w.column += len;
-            return true;
-        }
-        return false;
-    }
-
-    template<class T>
-    void print(Writer& w, const T& x, std::size_t depth) {
-        if (fast(w, x, depth)) return;
-        std::optional<std::size_t> n;
-        if constexpr (Sized<T>::value) n = static_cast<std::size_t>(std::size(x));
-        sequence<Mapped<T>::value>(w, begin(x), end(x), depth, Associative<T>::value, n);
-    }
-} // namespace render_range
-
-// 標準アダプタの protected メンバへのポインタを派生クラスで取得する。
-// 実体のダウンキャストも要素のコピーも不要。
-template<class A>
-struct RenderAdapter : A {
-    static const auto& data(const A& a) { return a.*&RenderAdapter::c; }
-    static auto compare(const A& a) { return a.*&RenderAdapter::comp; }
-};
-
-template<class T, class Container>
-void render_extra(Writer& w, const std::stack<T, Container>& a, std::size_t depth) {
-    w << "stack";
-    if (options().expand_adapters) {
-        const auto& c = RenderAdapter<std::stack<T, Container>>::data(a);
-        render_range::sequence(w, c.rbegin(), c.rend(), depth, false, a.size());
-    } else {
-        w << "(size=" << a.size();
-        if (!a.empty()) {
-            w << ", top=";
-            render(w, a.top(), depth + 1);
-        }
-        w << ')';
-    }
+    w << (has<T, Key> ? '}' : ']');
+    if constexpr (has<T, Sized>) if (more) w << " (size=" << std::size(x) << ')';
 }
 
-template<class T, class Container>
-void render_extra(Writer& w, const std::queue<T, Container>& a, std::size_t depth) {
-    w << "queue";
-    if (options().expand_adapters) {
-        const auto& c = RenderAdapter<std::queue<T, Container>>::data(a);
-        render_range::sequence(w, c.begin(), c.end(), depth, false, a.size());
-    } else {
-        w << "(size=" << a.size();
-        if (!a.empty()) {
-            w << ", front=";
-            render(w, a.front(), depth + 1);
-            w << ", back=";
-            render(w, a.back(), depth + 1);
-        }
-        w << ')';
+template<class T, class C>
+void extra(Writer& w, const std::queue<T, C>& q, std::size_t d) {
+    w << "queue(size=" << q.size();
+    if (!q.empty()) {
+        w << ", front=";
+        render(w, q.front(), d + 1);
+        w << ", back=";
+        render(w, q.back(), d + 1);
     }
+    w << ')';
 }
-
-template<class T, class Container, class Compare>
-void render_extra(Writer& w, const std::priority_queue<T, Container, Compare>& a, std::size_t depth) {
-    w << "priority_queue";
-    if (!options().expand_adapters) {
-        w << "(size=" << a.size();
-        if (!a.empty()) {
-            w << ", top=";
-            render(w, a.top(), depth + 1);
-        }
-        w << ')';
-        return;
+template<class Q>
+void top(Writer& w, SV name, const Q& q, std::size_t d) {
+    w << name << "(size=" << q.size();
+    if (!q.empty()) {
+        w << ", top=";
+        render(w, q.top(), d + 1);
     }
-    // 未表示の各部分木の根だけを候補にして、上位 k 件を O(k log(k+1)) で取り出す。
-    using Access = RenderAdapter<std::priority_queue<T, Container, Compare>>;
-    const auto& c = Access::data(a);
-    auto cmp = Access::compare(a);
-    auto lower = [&](std::size_t i, std::size_t j) { return cmp(c[i], c[j]); };
-    std::priority_queue<std::size_t, std::vector<std::size_t>, decltype(lower)> pending(lower);
-    if (!a.empty()) pending.push(0);
-    w << '[';
-    std::size_t count = 0;
-    while (!pending.empty() && count < options().max_elements && !w.full()) {
-        const auto i = pending.top();
-        pending.pop();
-        if (count++) w << ", ";
-        render(w, c[i], depth + 1);
-        if (i < c.size() / 2) {
-            pending.push(2 * i + 1);
-            if (2 * i + 2 < c.size()) pending.push(2 * i + 2);
-        }
-    }
-    if (!pending.empty()) w << (count ? ", ..." : "...");
-    w << ']';
-    if (!pending.empty()) w << " (size=" << a.size() << ')';
+    w << ')';
 }
-
+template<class T, class C>
+void extra(Writer& w, const std::stack<T, C>& q, std::size_t d) { top(w, "stack", q, d); }
+template<class T, class C, class F>
+void extra(Writer& w, const std::priority_queue<T, C, F>& q, std::size_t d) { top(w, "priority_queue", q, d); }
 template<class T>
 void render_tuple(Writer& w, const T& x, std::size_t depth) {
     w << '(';
@@ -835,15 +302,15 @@ void render_tuple(Writer& w, const T& x, std::size_t depth) {
 }
 
 template<class... Ts>
-void render_extra(Writer& w, const std::tuple<Ts...>& x, std::size_t depth) {
+void extra(Writer& w, const std::tuple<Ts...>& x, std::size_t depth) {
     render_tuple(w, x, depth);
 }
 template<class T, class U>
-void render_extra(Writer& w, const std::pair<T, U>& x, std::size_t depth) {
+void extra(Writer& w, const std::pair<T, U>& x, std::size_t depth) {
     render_tuple(w, x, depth);
 }
 template<class T>
-void render_extra(Writer& w, const std::optional<T>& x, std::size_t depth) {
+void extra(Writer& w, const std::optional<T>& x, std::size_t depth) {
     if (!x) w << "nullopt";
     else {
         w << "optional(";
@@ -852,7 +319,7 @@ void render_extra(Writer& w, const std::optional<T>& x, std::size_t depth) {
     }
 }
 template<class... Ts>
-void render_extra(Writer& w, const std::variant<Ts...>& x, std::size_t depth) {
+void extra(Writer& w, const std::variant<Ts...>& x, std::size_t depth) {
     if (x.valueless_by_exception()) w << "valueless_by_exception";
     else {
         w << "variant<" << x.index() << ">(";
@@ -861,45 +328,36 @@ void render_extra(Writer& w, const std::variant<Ts...>& x, std::size_t depth) {
     }
 }
 template<std::size_t N>
-void render_extra(Writer& w, const std::bitset<N>& x, std::size_t) {
-    w.color(33);
+void extra(Writer& w, const std::bitset<N>& x, std::size_t) {
     for (std::size_t i = N; i && !w.full(); --i) w << (x[i - 1] ? '1' : '0');
-    w.reset();
 }
 template<class T>
-void render_extra(Writer& w, const std::reference_wrapper<T>& x, std::size_t depth) {
+void extra(Writer& w, const std::reference_wrapper<T>& x, std::size_t depth) {
     render(w, x.get(), depth + 1);
 }
 template<class T>
-void render_extra(Writer& w, const T& x, std::size_t depth) {
-    if constexpr (has_special<T>()) special(w, x, depth);
-    else if constexpr (RenderStreamable<T>::value) w.stream(x);
-    else if constexpr (std::is_enum_v<T>) render_integer(w, static_cast<std::underlying_type_t<T>>(x));
+void extra(Writer& w, const T& x, std::size_t) {
+    if constexpr (has<T, Printable>) w.stream(x);
+    else if constexpr (std::is_enum_v<T>) number(w, static_cast<std::underlying_type_t<T>>(x));
     else w << "<unprintable>";
 }
 
 template<class T>
 void render(Writer& w, const T& x, std::size_t depth) {
     if (w.full()) return;
-    if (depth >= options().max_depth) {
+    if (depth >= max_depth) {
         w << "...";
         return;
     }
     using U = std::remove_cv_t<T>;
-    if constexpr (RenderFields<U>::value) x.mkreem_debug_fields(w, depth);
+    if constexpr (has<U, Fields>) x.mkreem_debug_fields(w, depth);
     else if constexpr (std::is_same_v<U, bool> || std::is_same_v<U, std::vector<bool>::reference>) {
-        w.color(33);
         w << (x ? "true" : "false");
-        w.reset();
     } else if constexpr (std::is_same_v<U, char>) {
         const char c = x;
         render_quoted(w, &c, 1, '\'');
-    } else if constexpr (std::is_integral_v<U> || std::is_same_v<U, __int128_t> || std::is_same_v<U, __uint128_t>) {
-        render_integer(w, x);
-    } else if constexpr (std::is_floating_point_v<U>) {
-        w.color(std::isfinite(x) ? 33 : 31);
-        w.stream(x);
-        w.reset();
+    } else if constexpr (integer<U>) {
+        number(w, x);
     } else if constexpr (std::is_same_v<U, std::nullptr_t>) w << "nullptr";
     else if constexpr (std::is_same_v<U, std::nullopt_t>) w << "nullopt";
     else if constexpr (std::is_same_v<U, std::monostate>) w << "monostate";
@@ -913,14 +371,122 @@ void render(Writer& w, const T& x, std::size_t depth) {
             render_quoted(w, x, std::numeric_limits<std::size_t>::max(), '"', true);
         } else if constexpr (std::is_function_v<std::remove_pointer_t<U>>) w << "<function>";
         else w.stream(const_cast<const void*>(static_cast<const volatile void*>(x)));
-    } else if constexpr (RenderMint<U>::value) {
-        w.color(33);
+    } else if constexpr (has<U, Mint>) {
         w << +x.val();
-        w.reset();
-    } else if constexpr (render_range::Iterable<U>::value) render_range::print(w, x, depth);
-    else render_extra(w, x, depth);
+    } else if constexpr (has<U, Iterable>) range(w, x, depth);
+    else extra(w, x, depth);
 }
 
+template<class T>
+void view_slice(Writer& w, const T& x, int l, int r) {
+    auto start = std::size_t(std::max(l, 0));
+    auto stop = std::min<std::size_t>(std::max(r, 0), std::size(x));
+    w << '[';
+    for (auto i = start; i < stop && !w.full(); ++i) {
+        if (i != start) w << ", ";
+        if (i - start >= max_elements) { w << "..."; break; }
+        w << i << ": ";
+        render(w, x[i], 1);
+    }
+    w << ']';
+}
+
+template<class Test>
+void bits(Writer& w, std::size_t n, Test test) {
+    w << "0b";
+    std::size_t count = 0;
+    for (auto i = n; i && !w.full(); --i) {
+        const bool on = test(i - 1);
+        count += on;
+        w << (on ? '1' : '0');
+    }
+    w << " (popcount=" << count << ", set=[";
+    std::size_t k = 0;
+    for (std::size_t i = 0; i < n && k < count && !w.full(); ++i) {
+        if (!test(i)) continue;
+        if (k) w << ", ";
+        if (k++ >= max_elements) { w << "..."; break; }
+        w << i;
+    }
+    w << "])";
+}
+
+template<class T>
+void view_bits(Writer& w, const T& x, int n = int(sizeof(T) * 8)) {
+    static_assert(integer<T>, "expected an integer");
+    bits(w, std::clamp(n, 0, int(sizeof(T) * 8)), [&](std::size_t i) {
+        return (static_cast<__uint128_t>(x) >> i) & 1;
+    });
+}
+
+template<std::size_t N>
+void view_bits(Writer& w, const std::bitset<N>& x, int n = std::numeric_limits<int>::max()) {
+    bits(w, std::min<std::size_t>(N, std::max(0, n)), [&](std::size_t i) { return x[i]; });
+}
+
+template<class T> using GridLike = decltype(std::declval<Ref<T>>().height(),
+    std::declval<Ref<T>>().width(), std::declval<Ref<T>>()(0, 0));
+template<class T> using MatrixLike = decltype(std::declval<Ref<T>>().rows(),
+    std::declval<Ref<T>>().cols(), std::declval<Ref<T>>()(0, 0));
+
+// 表示する部分だけを文字列に変換し、列幅をそろえる。不揃いな行にも対応。
+template<class T>
+void view_grid(Writer& w, const T& x, int top = 0, int bottom = std::numeric_limits<int>::max(),
+               int left = 0, int right = std::numeric_limits<int>::max()) {
+    auto width = [&](std::size_t i) -> std::size_t {
+        if constexpr (has<T, GridLike>) return x.width();
+        else if constexpr (has<T, MatrixLike>) return x.cols();
+        else return std::size(x[i]);
+    };
+    std::size_t h;
+    if constexpr (has<T, GridLike>) h = x.height();
+    else if constexpr (has<T, MatrixLike>) h = x.rows();
+    else h = std::size(x);
+    if constexpr (has<T, GridLike> || has<T, MatrixLike>) w << h << 'x' << width(0);
+    w << '\n';
+    const std::size_t r1 = std::max(0, top), c1 = std::max(0, left), c2 = std::max(0, right);
+    const auto r2 = std::min<std::size_t>(h, std::max(0, bottom));
+    if (r1 >= r2 || c1 >= c2) { w << "[]"; return; }
+    auto budget = w.remaining();
+    std::vector<std::vector<std::string>> rows;
+    std::vector<std::size_t> widths;
+    bool more_cols = false;
+    for (auto i = r1; i < r2 && i - r1 < max_elements && budget; ++i) {
+        auto& row = rows.emplace_back();
+        --budget;
+        const auto stop = std::min(c2, width(i));
+        auto j = c1;
+        for (; j < stop && j - c1 < max_elements && budget; ++j) {
+            Writer cell;
+            if constexpr (has<T, GridLike> || has<T, MatrixLike>) render(cell, x(int(i), int(j)), 1);
+            else render(cell, x[i][j], 1);
+            auto& s = row.emplace_back(cell.text());
+            budget -= std::min(budget, s.size() + 1);
+            if (widths.size() == j - c1) widths.push_back(std::to_string(j).size());
+            widths[j - c1] = std::max(widths[j - c1], s.size());
+        }
+        more_cols |= j < stop;
+    }
+    if (widths.empty() && rows.size() == r2 - r1 && !more_cols) { w << "[]"; return; }
+    auto put = [&](SV s, std::size_t span) {
+        for (auto i = s.size(); i < span && !w.full(); ++i) w << ' ';
+        w << s;
+    };
+    const auto digits = std::to_string(r2 - 1).size();
+    put("", digits);
+    w << " |";
+    for (std::size_t j = 0; j < widths.size() && !w.full(); ++j)
+        put(std::to_string(c1 + j), widths[j] + 1);
+    if (more_cols) w << " ...";
+    for (std::size_t i = 0; i < rows.size() && !w.full(); ++i) {
+        w << '\n';
+        put(std::to_string(r1 + i), digits);
+        w << " |";
+        for (std::size_t j = 0; j < rows[i].size() && !w.full(); ++j) put(rows[i][j], widths[j] + 1);
+        if (c1 + rows[i].size() < std::min(c2, width(r1 + i))) w << " ...";
+    }
+    if (rows.size() < r2 - r1) w << "\n...";
+}
 
 // マクロで文字列化した式を呼び出し箇所ごとに一度だけ分割する。
 // テンプレート引数の '<' は比較演算子と区別できないため、個数が合わなければ一括表示。
@@ -962,151 +528,35 @@ struct Names {
     }
 };
 
-struct Location { const char* file; int line; const char* function; };
-inline thread_local std::size_t indent = 0;
-inline void prefix(Writer& w, Location at, bool force = false) {
-    const auto& opt = options();
-    if (opt.show_line || opt.show_file || opt.show_function || force) {
-        w.color(90);
-        w << '[';
-        if (opt.show_file || force) {
-            SV file(at.file);
-            w << file.substr(file.find_last_of("/\\") + 1);
-            if (opt.show_line || force) w << ':';
-        }
-        if (opt.show_line || force) w << 'L' << at.line;
-        if (opt.show_function) {
-            if (opt.show_line || opt.show_file || force) w << ' ';
-            w << at.function;
-        }
-        w << "] ";
-        w.reset();
-    }
-    for (std::size_t i = 0; i < indent && !w.full(); ++i) w << "  ";
+struct Location { SV file; int line; };
+inline void prefix(Writer& w, Location at, bool failed = false) {
+    if (failed) w << '[' << at.file.substr(at.file.find_last_of("/\\") + 1) << ":L" << at.line << "] ";
+    else if (show_line) w << "[L" << at.line << "] ";
 }
-inline void label(Writer& w, SV name) {
-    w.color(36);
-    w.plain(name.data(), name.size());
-    w.reset();
-    w.plain(" = ", 3);
-}
+
 template<class... Ts>
 auto refs(const Ts&... xs) { return std::tie(xs...); }
 
 template<class Tuple>
 void fields(Writer& w, const Names& names, const Tuple& values, std::size_t depth = 0, SV sep = " | ") {
-    const bool named = names.parts.size() == std::tuple_size<Tuple>::value;
-    if (!named && !names.raw.empty()) label(w, names.raw);
+    const bool named = names.parts.size() == std::tuple_size_v<Tuple>;
+    if (!named && !names.raw.empty()) w << names.raw << " = ";
     std::size_t i = 0;
     auto field = [&](const auto& x) {
-        if (w.full()) return;
-        const auto pos = w.data.size(), col = w.column;
-        const auto delimiter = named ? sep : SV(", ");
-        if (i) w << delimiter;
-        if (named) label(w, names.parts[i]);
+        if (i) w << (named ? sep : SV(", "));
+        if (named) w << names.parts[i] << " = ";
         render(w, x, depth);
-        if (i && !w.full() && options().width && w.column > options().width &&
-            w.column >= col + delimiter.size() && w.data.find('\n', pos) == std::string::npos) {
-            w.data.replace(pos, delimiter.size(), "\n  ");
-            w.column = 2 + w.column - col - delimiter.size();
-        }
         ++i;
     };
     std::apply([&](const auto&... xs) { (field(xs), ...); }, values);
 }
-
-// 整数 1 個なら行番号も含めてスタック上で整形し、出力は 1 回にまとめる。
-template<class I>
-bool log_integer(Location at, const Names& names, const I& value) {
-    if constexpr (std::is_integral_v<I> && !std::is_volatile_v<I> &&
-                  !std::is_same_v<I, char> && !std::is_same_v<I, bool>) {
-        if constexpr (sizeof(I) <= 8) {
-            const auto& opt = options();
-            if (opt.color || opt.show_file || opt.show_function || !opt.max_depth ||
-                indent || names.parts.size() != 1) return false;
-            const auto name = names.parts.front();
-            if (name.size() > 80) return false;
-            const auto x = +value;
-            if (opt.symbolic && infinity_name(x)) return false;
-            char buf[128];
-            auto p = buf;
-            if (opt.show_line) {
-                *p++ = '['; *p++ = 'L';
-                p = std::to_chars(p, p + 11, at.line).ptr;
-                *p++ = ']'; *p++ = ' ';
-            }
-            p += name.copy(p, name.size());
-            *p++ = ' '; *p++ = '='; *p++ = ' ';
-            p = std::to_chars(p, p + 20, x).ptr;
-            if (static_cast<std::size_t>(p - buf) > opt.max_chars) return false;
-            *p++ = '\n';
-            if (debug_out) debug_out->write(buf, p - buf);
-            return true;
-        }
-    }
-    return false;
-}
-
 template<class Tuple>
 void log(Location at, const Names& names, const Tuple& values) {
-    if constexpr (std::tuple_size_v<Tuple> == 1) {
-        if (log_integer(at, names, std::get<0>(values))) return;
-    }
     Writer w;
     prefix(w, at);
     fields(w, names, values);
     w.flush();
 }
-
-struct Scope {
-    template<class Tuple> Scope(Location at, const Names& names, const Tuple& values) {
-        Writer w;
-        prefix(w, at);
-        w << at.function << '(';
-        fields(w, names, values, 0, ", ");
-        w << ')';
-        w.flush();
-        ++indent;
-    }
-    Scope(const Scope&) = delete;
-    ~Scope() { --indent; }
-};
-
-using Clock = std::chrono::steady_clock;
-inline void elapsed(Location at, SV name, Clock::duration span) {
-    Writer w;
-    prefix(w, at);
-    w << name << ": ";
-    w.stream(std::chrono::duration<double, std::milli>(span).count());
-    w << " ms";
-    w.flush();
-}
-struct Timer {
-    Location at;
-    std::string name;
-    Clock::time_point start = Clock::now();
-    Timer(Location loc, SV title) : at(loc), name(title) {}
-    Timer(const Timer&) = delete;
-    ~Timer() { elapsed(at, name, Clock::now() - start); }
-};
-inline void lap(Location at, SV name) {
-    static thread_local auto last = Clock::now();
-    auto now = Clock::now();
-    auto delta = now - last;
-    last = now;
-    elapsed(at, name.empty() ? "elapsed" : name, delta);
-}
-
-template<class T>
-bool sample(T n, bool every, std::uint64_t& counter) {
-    if (n <= 0) return false;
-    auto k = static_cast<std::uint64_t>(n);
-    if (every) return k && ++counter % k == 0;
-    if (counter >= k) return false;
-    ++counter;
-    return true;
-}
-
 
 // 添字を保持して、長さの違いも含めて走査する。first モードは最初の差で終了する。
 struct Diff {
@@ -1116,7 +566,7 @@ struct Diff {
     std::vector<std::size_t> path;
 
     bool next() {
-        if (++count > options().max_elements || w.full()) return false;
+        if (++count > max_elements || w.full()) return false;
         w << "\n  ";
         for (auto index : path) w << '[' << index << ']';
         if (!path.empty()) w << ' ';
@@ -1128,24 +578,21 @@ struct Diff {
     template<std::size_t N> static SV text(const char (&s)[N]) {
         return SV(s, std::find(s, s + N, '\0') - s);
     }
-    template<class T> static constexpr bool integer =
-        std::is_integral_v<T> || std::is_same_v<T, __int128_t> || std::is_same_v<T, __uint128_t>;
     template<class A, class B>
     static bool equal(const A& a, const B& b) {
         // strict C++17 では __int128_t に標準の整数用 type_traits を使えない処理系がある。
-        constexpr bool sa = std::is_signed_v<A> || std::is_same_v<A, __int128_t>;
-        constexpr bool sb = std::is_signed_v<B> || std::is_same_v<B, __int128_t>;
+        constexpr bool sa = is_signed_int<A>, sb = is_signed_int<B>;
         if constexpr (integer<A> && integer<B> && sa != sb) {
-            if constexpr (sa) return a >= 0 && magnitude_of(a) == magnitude_of(b);
-            else return b >= 0 && magnitude_of(a) == magnitude_of(b);
+            if constexpr (sa) return a >= 0 && magnitude(a) == magnitude(b);
+            else return b >= 0 && magnitude(a) == magnitude(b);
         } else return a == b;
     }
     template<class A, class B>
     void visit(const A& a, const B& b) {
         if constexpr (char_array<A>) visit(text(a), b);
         else if constexpr (char_array<B>) visit(a, text(b));
-        else if constexpr (render_range::Iterable<A>::value && render_range::Iterable<B>::value &&
-                      !render_range::Associative<A>::value && !render_range::Associative<B>::value) {
+        else if constexpr (has<A, Iterable> && has<B, Iterable> &&
+                      !has<A, Key> && !has<B, Key>) {
             using std::begin;
             using std::end;
             auto i = begin(a);
@@ -1162,7 +609,7 @@ struct Diff {
             }
             if (!(first && count) && (i != left || j != right) && next()) {
                 w << "length mismatch: ";
-                if constexpr (render_range::Sized<A>::value && render_range::Sized<B>::value)
+                if constexpr (has<A, Sized> && has<B, Sized>)
                     w << std::size(a) << " != " << std::size(b);
                 else w << (i == left ? "left ended" : "right ended");
             }
@@ -1175,7 +622,7 @@ struct Diff {
     }
     void summary() {
         if (first && count) return;
-        if (count > options().max_elements) w << "\n  ...";
+        if (count > max_elements) w << "\n  ...";
         w << '\n' << count << (count == 1 ? " difference" : " differences");
     }
 };
@@ -1201,9 +648,7 @@ template<class Context>
 [[noreturn]] void fail(Location at, SV condition, Context context) {
     Writer w;
     prefix(w, at, true);
-    w.color(31);
     w << "Assertion failed: " << condition;
-    w.reset();
     context(w);
     stop(w);
 }
@@ -1215,29 +660,10 @@ void assert_equal(Location at, SV lhs, SV rhs, const A& a, const B& b, Context c
     if (!diff.count) return;
     Writer failure;
     prefix(failure, at, true);
-    failure.color(31);
     failure << "Assertion failed: " << lhs << " == " << rhs;
-    failure.reset();
-    failure << w.data;
+    failure << w.text();
     context(failure);
     stop(failure);
-}
-
-template<class... Ts>
-void message(Writer& w, const Ts&... args) {
-    auto emit = [&](const auto& x) {
-        using T = std::decay_t<decltype(x)>;
-        if constexpr (std::is_same_v<T, const char*> || std::is_same_v<T, char*>) {
-            if constexpr (std::is_array_v<std::remove_reference_t<decltype(x)>>) {
-                std::size_t i = 0;
-                while (i < std::size(x) && x[i] && i < w.remaining()) ++i;
-                w << SV(x, i);
-            } else if (x) w << SV(x);
-            else w << "nullptr";
-        } else if constexpr (std::is_convertible_v<decltype(x), SV>) w << SV(x);
-        else render(w, x);
-    };
-    (emit(args), ...);
 }
 } // namespace detail
 
@@ -1257,28 +683,24 @@ void print_tuple(const Tuple& t, std::index_sequence<Is...>) {
 
 inline void Initialize_DebugOutput() { debug::set_file("debug.txt"); }
 
-
-#define MKREEM_DBG_AT ::debug::detail::Location{__FILE__, __LINE__, __func__}
+#define MKREEM_DBG_AT ::debug::detail::Location{__FILE__, __LINE__}
 #define MKREEM_DBG_NAMES(text) []() -> const ::debug::detail::Names& { \
     static const ::debug::detail::Names names(text); return names; \
 }()
-#define MKREEM_DBG_CAT_(x, y) x##y
-#define MKREEM_DBG_CAT(x, y) MKREEM_DBG_CAT_(x, y)
 #define MKREEM_DBG_LOG(text, ...) \
     ::debug::detail::log(MKREEM_DBG_AT, MKREEM_DBG_NAMES(text), ::debug::detail::refs(__VA_ARGS__))
 #define debug(...) do { MKREEM_DBG_LOG(#__VA_ARGS__, __VA_ARGS__); } while (false)
 #define debug_if(cond, ...) do { \
     if (cond) MKREEM_DBG_LOG(#__VA_ARGS__, __VA_ARGS__); \
 } while (false)
-#define MKREEM_DBG_COUNT(k, every, text, ...) do { \
+#define debug_first(k, ...) do { \
     static thread_local std::uint64_t mkreem_dbg_count = 0; \
-    if (::debug::detail::sample((k), every, mkreem_dbg_count)) MKREEM_DBG_LOG(text, __VA_ARGS__); \
+    const auto mkreem_dbg_limit = (k); \
+    if (mkreem_dbg_limit > 0 && mkreem_dbg_count < static_cast<std::uint64_t>(mkreem_dbg_limit)) { \
+        ++mkreem_dbg_count; \
+        MKREEM_DBG_LOG(#__VA_ARGS__, __VA_ARGS__); \
+    } \
 } while (false)
-#define debug_once(...) MKREEM_DBG_COUNT(1, false, #__VA_ARGS__, __VA_ARGS__)
-#define debug_first(k, ...) MKREEM_DBG_COUNT(k, false, #__VA_ARGS__, __VA_ARGS__)
-#define debug_every(k, ...) MKREEM_DBG_COUNT(k, true, #__VA_ARGS__, __VA_ARGS__)
-#define debug_scope(...) ::debug::detail::Scope MKREEM_DBG_CAT(mkreem_dbg_scope_, __COUNTER__)( \
-    MKREEM_DBG_AT, MKREEM_DBG_NAMES(#__VA_ARGS__), ::debug::detail::refs(__VA_ARGS__))
 #define DEBUG_FIELDS(...) \
     void mkreem_debug_fields(::debug::detail::Writer& mkreem_dbg_writer, std::size_t mkreem_dbg_depth) const { \
         mkreem_dbg_writer << '{'; \
@@ -1290,27 +712,13 @@ inline void Initialize_DebugOutput() { debug::set_file("debug.txt"); }
 #define MKREEM_DBG_VIEW(fn, text, ...) do { \
     ::debug::detail::Writer mkreem_dbg_writer; \
     ::debug::detail::prefix(mkreem_dbg_writer, MKREEM_DBG_AT); \
-    ::debug::detail::label(mkreem_dbg_writer, text); \
+    mkreem_dbg_writer << text << " = "; \
     ::debug::detail::view_##fn(mkreem_dbg_writer, __VA_ARGS__); \
     mkreem_dbg_writer.flush(); \
 } while (false)
 #define debug_grid(...) MKREEM_DBG_VIEW(grid, #__VA_ARGS__, __VA_ARGS__)
 #define debug_slice(...) MKREEM_DBG_VIEW(slice, #__VA_ARGS__, __VA_ARGS__)
-#define debug_index(...) MKREEM_DBG_VIEW(index, #__VA_ARGS__, __VA_ARGS__)
-#define debug_graph(...) MKREEM_DBG_VIEW(graph, #__VA_ARGS__, __VA_ARGS__)
-#define debug_groups(...) MKREEM_DBG_VIEW(groups, #__VA_ARGS__, __VA_ARGS__)
 #define debug_bits(...) MKREEM_DBG_VIEW(bits, #__VA_ARGS__, __VA_ARGS__)
-#define debug_tree(...) MKREEM_DBG_VIEW(tree, #__VA_ARGS__, __VA_ARGS__)
-#define debug_msg(...) do { \
-    ::debug::detail::Writer mkreem_dbg_writer; \
-    ::debug::detail::prefix(mkreem_dbg_writer, MKREEM_DBG_AT); \
-    ::debug::detail::message(mkreem_dbg_writer, __VA_ARGS__); \
-    mkreem_dbg_writer.flush(); \
-} while (false)
-#define debug_line() debug_msg("----------------------------------------")
-#define debug_time(...) ::debug::detail::lap(MKREEM_DBG_AT, {__VA_ARGS__})
-#define debug_timer(name) ::debug::detail::Timer MKREEM_DBG_CAT(mkreem_dbg_timer_, __COUNTER__)( \
-    MKREEM_DBG_AT, (name))
 
 #define debug_diff(a, b) ::debug::detail::compare(MKREEM_DBG_AT, #a, #b, (a), (b), false)
 #define debug_diff_first(a, b) ::debug::detail::compare(MKREEM_DBG_AT, #a, #b, (a), (b), true)
