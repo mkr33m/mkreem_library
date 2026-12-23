@@ -2,9 +2,9 @@
 #define LazySegtree_arith_add_HPP
 
 #include <algorithm>
+#include <cassert>
 #include <vector>
 #include "../Others/macros.hpp"
-//#include "../ac-library/atcoder/lazysegtree.hpp"
 #include <atcoder/lazysegtree>
 
 namespace arith_add {
@@ -13,28 +13,27 @@ struct S {
     ll sum;
     int l, r;
 };
-S op(S L, S R) {
+inline S op(S L, S R) {
     return S{L.sum + R.sum, std::min(L.l, R.l), std::max(L.r, R.r)};
 }
-S e() {
+inline S e() {
     return S{0LL, INF, -INF};
 }
 struct F {
     ll a, b;
 };
-S mapping(F f, S s) {
-    if (s.l >= s.r) {
+inline S mapping(F f, S s) {
+    if ((f.a == 0 && f.b == 0) || s.l >= s.r) {
         return s;
     }
-    __int128 first = (__int128)f.a * s.l + f.b;
-    __int128 last = (__int128)f.a * (s.r - 1) + f.b;
-    s.sum = (ll)(s.sum + (first + last) * (s.r - s.l) / 2);
+    const __int128 ends = (__int128)f.a * (ll(s.l) + s.r - 1) + 2 * (__int128)f.b;
+    s.sum = (ll)(s.sum + ends * (s.r - s.l) / 2);
     return s;
 }
-F composition(F f, F g) {
+inline F composition(F f, F g) {
     return {f.a + g.a, f.b + g.b};
-};
-F id() {
+}
+inline F id() {
     return F{0, 0};
 }
 
@@ -42,27 +41,25 @@ using lazy = atcoder::lazy_segtree<S, op, e, F, mapping, composition, id>;
 
 template <typename T>
 struct LazySegtree_arith : lazy {
-    using lazy::lazy; // 基底クラスが持つ全コンストラクタを、派生クラスでも使えるようにする
-    LazySegtree_arith(int N) {
-        std::vector<S> vec(N);
-        for (int i = 0; i < N; i++) {
-            vec[i] = S{0, i, i + 1};
+private:
+    // ACL の基底を直接構築し、完成した木の複製を避ける。
+    template<class Get>
+    static std::vector<S> leaves(std::size_t n, Get get) {
+        assert(n < INF);
+        std::vector<S> result;
+        result.reserve(n);
+        for (int i = 0; i < static_cast<int>(n); ++i) {
+            const ll x = get(i);
+            result.push_back(S{x, i, i + 1});
         }
-        LazySegtree_arith tmp(vec); // using lazy::lazy による、acl の遅延セグ木のコンストラクタを呼び出している
-        /**
-         * 派生クラスにおいて、int N だけ渡して中身はゼロ初期化、vector<ll> を渡して vector<S> に変換してから初期化、など、別の引数パターンでコンストラクタを定義したい。
-         * しかし、派生クラスでもわざわざセグ木を構築するのは面倒 → 基底クラスのコンストラクタを呼び出してセグ木を構築して（一時オブジェクトの生成。重い初期化を基底クラスに丸投げ）、その一時オブジェクトを *this にコピー。
-         */
-        (*this) = tmp;
+        return result;
     }
-    LazySegtree_arith(std::vector<T> v) {
-        std::vector<S> vec((int)v.size());
-        for (int i = 0; i < (int)v.size(); i++) {
-            vec[i] = S{v[i], i, i + 1};
-        }
-        LazySegtree_arith tmp(vec);
-        (*this) = tmp;
-    }
+
+public:
+    using lazy::lazy;
+    LazySegtree_arith(int n) : lazy(leaves(n, [](int) { return 0; })) {}
+    LazySegtree_arith(const std::vector<T>& values)
+        : lazy(leaves(values.size(), [&](int i) { return values[i]; })) {}
 
     /**
      * @brief b, a+b, ..., (r-l-1)a + b を加算

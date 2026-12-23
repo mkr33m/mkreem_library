@@ -1,7 +1,9 @@
 #ifndef Input_HPP
 #define Input_HPP
 
+#include "INT128.hpp"
 #include <iostream>
+#include <string>
 #include <vector>
 
 namespace input {
