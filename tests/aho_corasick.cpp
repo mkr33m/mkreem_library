@@ -5,6 +5,7 @@
 
 #include <cstdlib>
 #include <functional>
+#include <map>
 #include <random>
 #include <tuple>
 
@@ -301,6 +302,190 @@ void deep_chain() {
     check(ac.subtree_range(1) == std::make_pair(1, n + 1));
     check(ac.match_ids(n).size() == n + 1 && ac.find_first(s)->id == 0);
 }
+
+// 全ての文字を根ともう一つの頂点の子にして、文字種数の境界と高次数を調べる。
+// 失敗リンクに依存せず、接頭辞の集合から最長一致する接尾辞を求める。
+template<int Sigma>
+void alphabet_edges() {
+    using AC = AhoCorasick<Sigma, 0>;
+    Strings p{""};
+    for (int c = Sigma - 1; c >= 0; --c) {
+        p.push_back(std::string{char(Sigma - 1), char(c)});
+        p.push_back(std::string(1, char(c)));
+    }
+    std::string text;
+    for (int i = 0; i < 80; ++i) {
+        std::string s(1 + pick(7), 0);
+        for (char& c : s) c = char(pick(Sigma));
+        p.push_back(s);
+        text += s;
+    }
+    for (int i = 0; i < 2048; ++i) text += char(pick(Sigma));
+
+    AC ac;
+    SparseAhoCorasick<> sparse;
+    std::map<std::string, int> trie{{"", 0}};
+    Strings labels{""};
+    std::vector<int> ends;
+    std::vector<long long> freq(64);
+    long long sum = 0;
+    for (int i = 0; i < int(p.size()); ++i) {
+        std::string path;
+        for (char c : p[i]) {
+            path += c;
+            if (trie.emplace(path, int(labels.size())).second) labels.push_back(path);
+        }
+        ends.push_back(trie.at(path));
+        const int id = i % 64;
+        ac.add(p[i], id);
+        sparse.add(p[i], id);
+        for (std::size_t j = 0; (j = text.find(p[i], j)) != std::string::npos; ++j) {
+            ++freq[id];
+            ++sum;
+        }
+    }
+    ac.build();
+    sparse.build();
+    check(ac.count(text) == sum && sparse.count(text) == sum);
+    check(ac.count_each(text) == freq && sparse.count_each(text) == freq);
+    check(ac.size() == int(labels.size()) && ac.size() == sparse.size());
+    auto suffix = [&](std::string s) {
+        while (!trie.count(s)) s.erase(0, 1);
+        return trie.at(s);
+    };
+    for (int v = 0; v < ac.size(); ++v) {
+        int f = v ? suffix(labels[v].substr(1)) : 0;
+        check(ac.failure_link(v) == f && sparse.failure_link(v) == f);
+        for (int c = 0; c < Sigma; ++c) {
+            int u = suffix(labels[v] + char(c));
+            check(ac.to(v, c) == u && sparse.to(v, c) == u);
+        }
+    }
+    auto links = AC::build_links(p);
+    check(links.terminal == ends && links.parent.size() == labels.size());
+    check(links.fail.size() == labels.size());
+    for (int v = 0; v < ac.size(); ++v) {
+        int parent = v ? trie.at(labels[v].substr(0, labels[v].size() - 1)) : -1;
+        check(links.parent[v] == parent && links.fail[v] == ac.failure_link(v));
+    }
+}
+
+void other_symbols() {
+    using AC = AhoCorasick<3, -2>;
+    auto empty = AC::build_links(std::vector<std::vector<int>>{});
+    check(empty.terminal.empty() && empty.parent == std::vector<int>{-1});
+    check(empty.fail == std::vector<int>{0});
+    std::vector<std::vector<int>> p{{-2, -1, 0}, {}, {-1, 0}, {-2, -1, 0}};
+    auto links = AC::build_links(p);
+    check(links.terminal == std::vector<int>({3, 0, 5, 3}));
+    check(links.fail == std::vector<int>({0, 0, 4, 5, 0, 0}));
+
+    // 順序だけで同値性が決まるキー。既定構築、ハッシュ、operator== は不要。
+    struct Key {
+        int x;
+        explicit Key(int value) : x(value) {}
+        bool operator<(const Key& b) const { return x < b.x; }
+    };
+    SparseAhoCorasick<Key> sparse;
+    sparse.add(std::vector<int>{8, 2});
+    sparse.add(std::vector<int>{2});
+    sparse.add(std::vector<int>{2, 8});
+    sparse.build();
+    check(sparse.count_each(std::vector<int>{8, 2, -1, 2, 8}) == std::vector<long long>({1, 2, 1}));
+}
+
+void containing_all() {
+    using AC = AhoCorasick<3, 'a'>;
+    for (int it = 0; it < 200; ++it) {
+        int len = pick(8), words = 1;
+        for (int j = 0; j < len; ++j) words *= 3;
+        AC ac(10);
+        Strings p(pick(7));
+        for (auto& s : p) {
+            s = gen(5);
+            ac.add(s, pick(3)); // ID が重なっても各登録を満たす必要がある。
+        }
+        ac.build();
+        int expected = 0;
+        std::string text(len, 'a');
+        for (int code = 0; code < words; ++code) {
+            int x = code;
+            for (char& c : text) {
+                c = char('a' + x % 3);
+                x /= 3;
+            }
+            bool ok = true;
+            for (const auto& s : p) ok &= text.find(s) != std::string::npos;
+            expected += ok;
+        }
+        check(ac.count_containing_all(len) == expected);
+        check(ac.count_containing_all<10>(len) == expected % 10);
+    }
+
+    AC empty(Strings{"", ""});
+    check(empty.count_containing_all(0) == 1 && empty.count_containing_all(3) == 27);
+    check(empty.count_containing_all<1>(0) == 0);
+    bool negative = false;
+    try { empty.count_containing_all(-1); }
+    catch (const std::invalid_argument&) { negative = true; }
+    check(negative);
+
+    AC repeated;
+    for (int i = 1; i <= 80; ++i) repeated.add(std::string(i, 'a'));
+    repeated.add("baaaaaaaaaa");
+    repeated.add("baaaaaaaaaa");
+    repeated.build();
+    check(repeated.count_containing_all(80) == 0);
+    check(repeated.count_containing_all(81) == 1);
+
+    // 大きな法での遅延剰余。a と b が両方現れる列は 3^n - 2*2^n + 1 個。
+    long long a = 1, b = 1;
+    for (int i = 0; i < 2048; ++i) {
+        a = a * 3 % INT_MAX;
+        b = b * 2 % INT_MAX;
+    }
+    AC ab(Strings{"a", "b"});
+    check(ab.count_containing_all<INT_MAX>(2048) == (a - 2 * b + 1 + 2LL * INT_MAX) % INT_MAX);
+
+    // 周期的なパターン・相互の重なりを、出現済み集合を持つ普通の DP で検算する。
+    AC overlap(Strings{"aaaa", "abaa", "aaab", "baba", "c"});
+    const auto masks = overlap.match_masks();
+    const int n = overlap.size();
+    std::vector<unsigned> dp(32 * n);
+    dp[0] = 1;
+    for (int i = 1; i <= 100; ++i) {
+        std::vector<unsigned> next(32 * n);
+        for (int v = 0; v < n; ++v) for (int c = 0; c < 3; ++c) {
+            const int u = overlap.to(v, c);
+            for (int b = 0; b < 32; ++b) {
+                auto& x = next[(b | masks[u]) * n + u];
+                x = (x + dp[b * n + v]) % INT_MAX;
+            }
+        }
+        dp.swap(next);
+        if (i == 9 || i == 23 || i == 100) {
+            unsigned total = 0;
+            for (int v = 0; v < n; ++v) total = (total + dp[31 * n + v]) % INT_MAX;
+            check(overlap.count_containing_all<INT_MAX>(i) == int(total));
+        }
+    }
+
+    AC large;
+    for (int i = 0; i < 64; ++i) {
+        std::string s(4, 'a');
+        int x = i;
+        for (char& c : s) {
+            c = char('a' + x % 3);
+            x /= 3;
+        }
+        large.add(s);
+    }
+    large.build();
+    bool too_many = false;
+    try { large.count_containing_all(256); }
+    catch (const std::length_error&) { too_many = true; }
+    check(too_many);
+}
 } // namespace
 
 int main() {
@@ -308,4 +493,12 @@ int main() {
     random_dictionaries();
     updates();
     deep_chain();
+    alphabet_edges<1>();
+    alphabet_edges<2>();
+    alphabet_edges<4>();
+    alphabet_edges<26>();
+    alphabet_edges<64>();
+    alphabet_edges<256>();
+    other_symbols();
+    containing_all();
 }

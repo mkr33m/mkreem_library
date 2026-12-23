@@ -57,6 +57,41 @@ struct Offset {
     }
 };
 
+// 子が 1 個までは辺を直接置き、分岐した頂点だけ配列を持つ。
+template<int Sigma>
+struct Branches {
+    struct Node {
+        int label = -1, child = 0;
+    };
+    std::vector<Node> nodes{Node{}};
+    std::vector<std::array<int, Sigma>> forks;
+
+    // 根には入辺がないので 0 を「子なし」に使える。
+    int lookup(int v, int c) const {
+        const Node a = nodes[v];
+        if (a.label == c) return a.child;
+        return a.label == -2 ? forks[a.child][c] : 0;
+    }
+    int insert(int v, int c) {
+        if (int u = lookup(v, c)) return u;
+        if (nodes.size() == INT_MAX) throw std::length_error("AhoCorasick states");
+        int u = int(nodes.size());
+        auto& a = nodes[v];
+        if (a.label == -1) {
+            a = {c, u};
+        } else {
+            if (a.label != -2) {
+                forks.emplace_back();
+                forks.back()[a.label] = a.child;
+                a = {-2, int(forks.size()) - 1};
+            }
+            forks[a.child][c] = u;
+        }
+        nodes.emplace_back();
+        return u;
+    }
+};
+
 template<int Sigma>
 struct Dense {
     static_assert(Sigma > 0);
@@ -454,6 +489,185 @@ template<int siz, int base, bool store_matches = false,
 struct AhoCorasick : aho_corasick_detail::Automaton<aho_corasick_detail::Dense<siz>, store_matches, Mapper> {
     using Base = aho_corasick_detail::Automaton<aho_corasick_detail::Dense<siz>, store_matches, Mapper>;
     using Base::Base;
+
+    struct Links {
+        std::vector<int> parent, fail, terminal;
+    };
+
+    // 走査用の完全遷移表を必要としないとき、登録順の頂点番号のまま計算する。
+    template<class S>
+    static Links build_links(const std::vector<S>& patterns, Mapper mapper = Mapper()) {
+        using namespace aho_corasick_detail;
+        if (patterns.size() > INT_MAX) throw std::length_error("AhoCorasick patterns");
+        std::size_t bound = 1;
+        for (const auto& s : patterns) {
+            auto n = sequence(s).size();
+            if (n > INT_MAX - bound) { bound = 1; break; }
+            bound += n;
+        }
+        Branches<siz> trie;
+        Links result;
+        using Code = std::conditional_t<(siz <= 256), unsigned char, int>;
+        std::vector<Code> letter;
+        trie.nodes.reserve(bound);
+        letter.reserve(bound);
+        letter.push_back(0);
+        result.parent.reserve(bound);
+        result.parent.push_back(-1);
+        result.terminal.reserve(patterns.size());
+        for (const auto& s : patterns) {
+            int v = 0;
+            for (auto x : sequence(s)) {
+                const int c = mapper(x);
+                if (unsigned(c) >= unsigned(siz)) throw std::out_of_range("AhoCorasick symbol");
+                const int u = trie.insert(v, c);
+                if (u == int(letter.size())) {
+                    result.parent.push_back(v);
+                    letter.push_back(Code(c));
+                }
+                v = u;
+            }
+            result.terminal.push_back(v);
+        }
+
+        // 遷移に必要な失敗リンクだけを先に解決する。未確定なら (頂点, 再開位置)
+        // を退避。依存先は真に浅いので循環しない。長い 1 本鎖でも再帰は不要。
+        auto& fail = result.fail;
+        fail.assign(letter.size(), -1);
+        fail[0] = 0;
+        std::vector<std::pair<int, int>> pending;
+        for (int i = 1; i < int(letter.size()); ++i) {
+            if (fail[i] >= 0) continue;
+            int v = i, p = result.parent[i];
+            for (;;) {
+                int u = 0;
+                while (p) {
+                    if (fail[p] < 0) {
+                        pending.emplace_back(v, p);
+                        v = p;
+                        p = result.parent[v];
+                        continue;
+                    }
+                    p = fail[p];
+                    u = trie.lookup(p, letter[v]);
+                    if (u) break;
+                }
+                fail[v] = u;
+                if (pending.empty()) break;
+                v = pending.back().first;
+                p = pending.back().second;
+                pending.pop_back();
+            }
+        }
+        return result;
+    }
+
+    // 登録した全てのパターンを部分文字列に持つ長さ length の文字番号列を数える。
+    // 必要なパターンが少ない場合用。空文字列、重複、他の登録に含まれるものを省く。
+    template<int Mod = 998244353>
+    int count_containing_all(int length) const {
+        static_assert(Mod > 0);
+        if (length < 0) throw std::invalid_argument("AhoCorasick length");
+        using U = std::uint64_t;
+        const auto& bfs = this->bfs_order();
+        std::vector<int> words;
+        std::vector<bool> contained(this->size());
+        // 末尾を削る操作と接尾辞への移動を組み合わせると、全ての部分文字列を拾える。
+        for (int i = this->size() - 1; i > 0; --i) {
+            const int v = bfs[i];
+            if (!contained[v] && !this->is_accept(v)) continue;
+            if (!contained[v]) words.push_back(v);
+            contained[this->parent(v)] = contained[this->failure_link(v)] = true;
+        }
+        const int k = int(words.size());
+        if (k >= 64) throw std::length_error("AhoCorasick essential patterns");
+        if (Mod == 1 || k > length) return 0;
+        const int longest = k ? this->depth(words[0]) : 0;
+        if (longest > length) return 0;
+        auto power = [length](U a) {
+            U r = 1;
+            for (int e = length; e; e >>= 1) {
+                if (e & 1) r = r * a % Mod;
+                a = a * a % Mod;
+            }
+            return r;
+        };
+        if (longest <= 1) {
+            // 1 文字のパターンだけなら、禁止する文字数が等しい部分集合はまとめられる。
+            std::array<U, 64> choose{};
+            choose[0] = 1;
+            for (int i = 1; i <= k; ++i)
+                for (int j = i; j > 0; --j) choose[j] += choose[j - 1];
+            U ans = 0;
+            for (int i = 0; i <= k; ++i) {
+                U x = choose[i] % Mod * power(siz - i) % Mod;
+                ans += (i & 1) ? Mod - x : x;
+            }
+            return int(ans % Mod);
+        }
+
+        // suffix[v] の j ビットは、v が j 番目のパターンの真の接尾辞なら 1。
+        std::vector<U> suffix(this->size());
+        for (int j = 0; j < k; ++j)
+            for (int v = this->failure_link(words[j]); v; v = this->failure_link(v))
+                suffix[v] |= U(1) << j;
+
+        // 1 行に「禁止語なし」と「末尾の各禁止語で初違反」を並べた巡回バッファ。
+        const std::size_t stride = k + 1;
+        const std::size_t rows = std::size_t(longest) + 1;
+        if (rows > std::vector<unsigned>().max_size() / stride)
+            throw std::length_error("AhoCorasick DP");
+        std::vector<unsigned> dp(rows * stride);
+        struct Pattern {
+            std::size_t offset;
+            std::vector<std::size_t> overlap;
+        };
+        std::vector<Pattern> patterns(k);
+        for (int i = 0; i < k; ++i) {
+            const int n = this->depth(words[i]);
+            patterns[i].offset = n * stride;
+            for (int v = this->parent(words[i]); v; v = this->parent(v)) {
+                if (!suffix[v]) continue;
+                const auto back = (n - this->depth(v)) * stride;
+                for (int j = 0; j < k; ++j) if ((suffix[v] >> j) & 1)
+                    patterns[i].overlap.push_back(back - (j + 1));
+            }
+        }
+
+        U ans = power(siz);
+        for (U mask = 1; mask < (U(1) << k); ++mask) {
+            std::array<int, 64> active;
+            int cnt = 0;
+            for (int i = 0; i < k; ++i) if ((mask >> i) & 1) active[cnt++] = i;
+            std::fill(dp.begin(), dp.end(), 0);
+            dp[0] = 1;
+            std::size_t pos = 0;
+            auto read_back = [&](std::size_t d) {
+                return dp[pos >= d ? pos - d : pos - d + dp.size()];
+            };
+            for (int t = 0; t < length; ++t) {
+                // 各減数は Mod 未満。最後の 1 回だけ剰余を取ればよい。
+                U ways = U(siz) * dp[pos] + U(Mod) * cnt;
+                pos += stride;
+                if (pos == dp.size()) pos = 0;
+                for (int a = 0; a < cnt; ++a) {
+                    const int i = active[a];
+                    // 正しい列の末尾に i を追加し、その途中で初違反した分を引く。
+                    unsigned x = read_back(patterns[i].offset);
+                    for (auto d : patterns[i].overlap) {
+                        x -= read_back(d);
+                        if (x >= Mod) x += Mod;
+                    }
+                    dp[pos + i + 1] = x;
+                    ways -= x;
+                }
+                dp[pos] = unsigned(ways % Mod);
+            }
+            ans += (cnt & 1) ? Mod - dp[pos] : dp[pos];
+            if (ans >= Mod) ans -= Mod;
+        }
+        return int(ans);
+    }
 
     struct SafeTransitions {
         std::vector<int> states, index;
