@@ -7,6 +7,8 @@ documentation_of: //Math/prime_factorize_vector.hpp
 
 正整数を素因数分解し、`{素数, 指数}` の列を素数の昇順で返します。全素因数を順に処理したいときに使います。前計算なしで、単発の整数を 64 bit まで高速に分解できます。上限以下の多数の整数には [osa_k](osa_k.hpp.html) も使えます。
 
+多数の整数を順に分解するときは、結果を受け取る `std::vector` を使い回せる `prime_factorize_into` が使えます。約数列挙の対応する関数は [enum_divisors](enum_divisors.hpp.html) の `enum_divisors_into` です。
+
 ## 使用例
 
 ```cpp
@@ -25,6 +27,19 @@ int main() {
     const long long a = 1000000007, b = 1000000009;
     const std::vector<std::pair<long long, int>> expected{ {a, 1}, {b, 1} };
     assert(prime_factorize_vector(a * b) == expected);
+
+    // 出力を使い回す。64 bit 以下なら素因数は高々 15 個なので、先に確保できる。
+    std::vector<std::pair<long long, int>> factors;
+    factors.reserve(15);
+    for (long long n : {60LL, 1LL, 1000000LL}) {
+        prime_factorize_into(n, factors);  // 前回の内容は消える。
+        long long product = 1;
+        for (auto [p, e] : factors)
+            for (int i = 0; i < e; ++i) product *= p;
+        assert(product == n);
+    }
+    prime_factorize_into(1LL, factors);
+    assert(factors.empty());
 }
 ```
 
@@ -33,9 +48,14 @@ int main() {
 ```cpp
 template<typename T>
 std::vector<std::pair<T, int>> prime_factorize_vector(T N);
+
+template<typename T>
+void prime_factorize_into(T N, std::vector<std::pair<T, int>>& out);
 ```
 
 各組は素数とその指数です。素数の昇順で返し、$N=1$ では空です。`T` は整数型、$N\ge1$ とします。非正値は対象外で、実装は `{N, 1}` を返しますが、この挙動に依存しないでください。各指数は `int` に収まります。
+
+`prime_factorize_into` は `prime_factorize_vector(N)` と同じ列で `out` を上書きします。戻り値は `void` で、以前の内容は残りません。$N=1$ では `out` が空になり、非正値では `{N, 1}` の 1 要素になります。`out` の容量が足りていれば、出力用の再確保はしません。`N` と `out` の要素型 `T` は一致させてください。`prime_factorize_into(60, v)` の `v` が `long long` 用なら、型が合わずコンパイルできません。64 bit を超える型では、内部で一時的な vector を作るため、出力以外の追加空間が必要です。
 
 $N\le2^{64}-1$ なら、小素数の試し割り、平方数・近い二因子の平方差、決定的 Miller–Rabin 法、Montgomery 乗算で分解します。小さい素因数を除いた後は、再帰の各段階でいま分解中の奇数を $n$ とします。$2^{45}\le n<2^{60}$ の未分割の合成数には、固定回数の Pollard の $p-1$ 法と楕円曲線法 (ECM) も試します。残った合成数は Brent 版の Pollard の $\rho$ 法で分割します。素数判定は確定的です。因子探索の時間は入力と乱数に依存し、$\rho$ 法の反復回数 $O(\sqrt p)$（$p$ は小さい素因数）は平均的な目安で、最悪時間は保証しません。64 bit を超える型は値が 64 bit に収まるまで試し割りで、高速化の対象外です。詳細は [素因数分解の共通実装](detail/factorization.hpp.html) を参照してください。
 
