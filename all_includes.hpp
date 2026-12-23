@@ -42,6 +42,7 @@
 #include "DataStructure/FenwickTree.hpp"
 #include "DataStructure/GraphUnionFind.hpp"
 #include "DataStructure/Imos2D.hpp"
+#include "DataStructure/ImplicitTreap.hpp"
 #include "DataStructure/LazySegtree.hpp"
 #include "DataStructure/LazySegtree_arith.hpp"
 #include "DataStructure/LazySegtree_arith_add.hpp"
@@ -58,6 +59,7 @@
 #include "DataStructure/RerootingDP.hpp"
 #include "DataStructure/RollbackPotentializedUnionFind.hpp"
 #include "DataStructure/RollbackUnionFind.hpp"
+#include "DataStructure/SWAG.hpp"
 #include "DataStructure/SegmentTreeBeats.hpp"
 #include "DataStructure/Segtree.hpp"
 #include "DataStructure/Segtree2D.hpp"
@@ -76,6 +78,7 @@
 
 // Graph/
 #include "Graph/BipartiteMatching.hpp"
+#include "Graph/CentroidDecomposition.hpp"
 #include "Graph/EulerTour.hpp"
 #include "Graph/EulerTourIndex.hpp"
 #include "Graph/EulerTour_AbelianGroup.hpp"
@@ -88,8 +91,10 @@
 #include "Graph/Graph.hpp"
 #include "Graph/LCA.hpp"
 #include "Graph/Lowlink.hpp"
+#include "Graph/OfflineDynamicConnectivity.hpp"
 #include "Graph/Tree.hpp"
 #include "Graph/TreeDoubling.hpp"
+#include "Graph/VirtualTree.hpp"
 
 // Math/
 #include "Math/BinaryMatrix.hpp"
@@ -148,6 +153,7 @@
 #include "String/RollingHash.hpp"
 #include "String/RollingHash2D.hpp"
 #include "String/SparseAhoCorasick.hpp"
+#include "String/SparseTrie.hpp"
 #include "String/SuffixArray.hpp"
 #include "String/Trie.hpp"
 #include "String/WeightedAhoCorasick.hpp"

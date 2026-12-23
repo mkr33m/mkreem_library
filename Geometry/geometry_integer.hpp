@@ -102,6 +102,26 @@ inline Containment contains(const Polygon& polygon, Point p) {
     return inside ? INSIDE : OUTSIDE;
 }
 
+// 隣り合う 3 頂点が一直線上にない凸多角形。時計回り・反時計回りの両方に対応。
+inline Containment convex_contains(const Polygon& hull, Point p) {
+    if (hull.size() <= 2) return contains(hull, p);
+    const Point o = hull.front();
+    const int dir = orientation(o, hull[1], hull.back());
+    auto side = [&](std::size_t i) { return dir * orientation(o, hull[i], p); };
+    std::size_t l = 1, r = hull.size() - 1;
+    const int a = side(l), b = side(r);
+    if (a < 0 || b > 0) return OUTSIDE;
+    if (!a) return is_intersect(Segment{o, hull[l]}, p) ? BOUNDARY : OUTSIDE;
+    if (!b) return is_intersect(Segment{o, hull[r]}, p) ? BOUNDARY : OUTSIDE;
+    while (r - l > 1) {
+        std::size_t m = l + (r - l) / 2;
+        if (side(m) >= 0) l = m;
+        else r = m;
+    }
+    int turn = dir * orientation(hull[l], hull[r], p);
+    return turn > 0 ? INSIDE : turn < 0 ? OUTSIDE : BOUNDARY;
+}
+
 namespace detail {
 
 inline std::vector<int> hull_indices(const Polygon& p, bool keep_boundary) {
