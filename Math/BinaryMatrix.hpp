@@ -290,11 +290,8 @@ public:
         if (!n || !m || !b.m) return c;
         int count = 0;
         if (n >= 128 && m >= 64 && b.stride <= 4096) {
-            // 先頭列だけが 0 のときも同じワードに偏らないように調べる。
-            for (int i = 0; i < 64; ++i) {
-                auto pos = (data.size() / 64 * i + data.size() % 64 * i / 64 + 17*i) % data.size();
-                count += __builtin_popcountll(data[pos]);
-            }
+            for (int i = 0; i < 64; ++i)
+                count += __builtin_popcountll(data[matrix_detail::sample_index(data.size(), i)]);
         }
         if (count >= 800) {
             // M4RM。行数が少ないときは 4 ビット表に抑える。
@@ -455,6 +452,7 @@ public:
         return in;
     }
     friend std::ostream& operator<<(std::ostream& out, const BinaryMatrix& a) {
+        if (!a.n) return out;
         std::string s(a.m, '0');
         for (int i = 0; i < a.n; ++i) {
             if (i) out << '\n';

@@ -362,7 +362,8 @@ void check_panels() {
             for (int i = 1; i < n; ++i)
                 for (int j = 1; j < m; ++j)
                     if (j % 5 != 2) ref(i,j) = a(i,j) = rng();
-            const auto e = a.rref(), f = ref.rref();
+            const auto e = a.rref();
+            const auto f = ref.rref();
             assert(a.rank() == reference_rank(a));
             for (int i = 0; i < n; ++i) assert(e.row(i) == f.row(i));
             std::vector<T> x(m, T(P-1));
@@ -376,6 +377,17 @@ void check_panels() {
 }
 
 void check_fast_paths() {
+    std::ostringstream empty;
+    empty << BinaryMatrix(0, std::numeric_limits<int>::max());
+    assert(empty.str().empty());
+    // 17 ワード幅で第 0 ワードだけが零の場合にも密な部分を拾う。
+    int nonzero = 0;
+    for (int i = 0; i < 64; ++i) {
+        auto j = matrix_detail::sample_index(1024 * 17, i);
+        assert(j < 1024 * 17);
+        nonzero += j % 17 != 0;
+    }
+    assert(nonzero >= 48);
     for (int n : {16,17,18,19,20,21}) {
         using S = SparseMatrix<AddMulOps<mint>>;
         for (int count : {0, 12, 31, 67}) {
@@ -439,6 +451,7 @@ int main() {
     numeric_cases<double>();
     mod_cases<998244353>();
     mod_cases<1000000007>();
+    mod_cases<1073741825>();
     mod_cases<2147483647>();
     mod_cases<2>();
     mod_cases<1>();

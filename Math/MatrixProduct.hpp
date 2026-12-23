@@ -32,7 +32,14 @@ template <typename T>
 struct Comparable<T, std::void_t<decltype(bool(std::declval<const T&>() == std::declval<const T&>()))>>
     : std::true_type {};
 
-// 乱数は不要。判定は性能だけに影響し、零元と一致する項だけを飛ばす。
+// 等間隔だと特定の列だけを拾いやすい。64 区画から 1 点ずつ位置をずらして取る。
+inline std::size_t sample_index(std::size_t size, unsigned i) {
+    const std::size_t width = size / 64;
+    const unsigned x = (i + 1) * 0x9e3779b9u;
+    return i * width + (x ^ (x >> 16)) % width;
+}
+
+// 判定は性能だけに影響し、零元と一致する項だけを飛ばす。
 template <typename Ops>
 bool sparse(const std::vector<typename Ops::T>& a) {
     if constexpr (Comparable<typename Ops::T>::value) {
@@ -40,7 +47,7 @@ bool sparse(const std::vector<typename Ops::T>& a) {
             int zeros = 0;
             const auto z = Ops::zero();
             for (int i = 0; i < 64; ++i)
-                zeros += bool(a[(a.size() * i / 64 + i * 17) % a.size()] == z);
+                zeros += bool(a[sample_index(a.size(), i)] == z);
             return zeros >= (fast_mod<Ops> ? 48 : 16);
         }
     }

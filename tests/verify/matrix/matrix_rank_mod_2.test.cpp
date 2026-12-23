@@ -18,10 +18,22 @@ int main() {
         std::cout << (n <= m ? a.rank() : a.transpose().rank()) << '\n';
         return 0;
     }
+    // 縦長の単一ケースでは、一部の行だけで列フルランクになれば答えが確定する。
+    const int prefix = n >= 1024 ? 2*m : 0;
+    M first(prefix, m);
+    if (prefix) {
+        std::cin >> first;
+        if (first.rank() == m) {
+            std::cout << m << '\n';
+            return 0;
+        }
+    }
     // 短い行が大量にあるときは入力をまとめ、転置先に直接格納する。
     M a(m, n);
+    for (int i = 0; i < prefix; ++i)
+        for (int j = 0; j < m; ++j) a.set(j, i, first.get(i, j));
     char buf[1 << 16];
-    int i = 0, j = 0;
+    int i = prefix, j = 0;
     while (i < n) {
         std::cin.read(buf, sizeof(buf));
         const int size = int(std::cin.gcount());

@@ -247,7 +247,7 @@ std::vector<int> eliminate(Mat& a, int limit, bool reduced, long double eps,
     }
     if (det && r < limit) *det = Ops::zero();
     if constexpr (real) {
-        if (m == limit + 1) {
+        if (m - limit == 1) {
             for (int i = r; i < n; ++i)
                 if (std::abs(a(i, limit)) <= eps * scale[i]) a(i, limit) = 0;
         }

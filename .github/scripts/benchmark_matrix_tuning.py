@@ -2,7 +2,7 @@
 from pathlib import Path
 from statistics import median
 from time import perf_counter
-import io
+from io import BytesIO
 import os
 import random
 import subprocess
@@ -30,7 +30,7 @@ def main():
         driver = "tests/verify/matrix/matrix_product.test.cpp"
         archive = subprocess.check_output(["git", "archive", "--format=zip", BASE,
                                            "Math", "Others", "tests/verify/matrix"])
-        with zipfile.ZipFile(io.BytesIO(archive)) as data:
+        with zipfile.ZipFile(BytesIO(archive)) as data:
             data.extractall(old)
         bins = []
         for label, root in [("before", old), ("after", ROOT)]:
