@@ -172,6 +172,133 @@ void sparse(int nx, int ny) {
         CHECK(tree.min_left_x(r, d, u, ok) == backward);
     }
 }
+
+using C = long long;
+using Point = std::pair<C, C>;
+
+void indexed(std::vector<Point> points) {
+    std::sort(points.begin(), points.end());
+    points.erase(std::unique(points.begin(), points.end()), points.end());
+    int n = int(points.size());
+    std::vector<std::tuple<C, C, int>> initial;
+    std::vector<C> xs, ys;
+    for (auto [x, y] : points) {
+        initial.emplace_back(x, y, 1);
+        initial.emplace_back(x, y, 2);
+        // 半開区間の右端に LLONG_MAX 自体は含められない。
+        if (y != LLONG_MAX) xs.push_back(x);
+        if (x != LLONG_MAX) ys.push_back(y);
+    }
+    std::sort(ys.begin(), ys.end());
+    using Tree = CompressedSegtree2D<int, sum, zero>;
+    Tree tree(std::move(initial)), blank(points);
+    CHECK(tree.size() == n && tree.all_prod() == 3 * n && blank.all_prod() == 0);
+    auto probe = [&](C x, C y) {
+        Point p{x, y};
+        auto it = std::lower_bound(points.begin(), points.end(), p);
+        int id = it != points.end() && *it == p ? int(it - points.begin()) : -1;
+        CHECK(tree.id(x, y) == id && blank.id(x, y) == id);
+        CHECK(tree.contains(x, y) == (id >= 0));
+        CHECK(tree.get(x, y) == (id >= 0 ? 3 : 0));
+    };
+    for (int i = 0; i < n; ++i) {
+        auto [x, y] = points[i];
+        CHECK(tree.point(i) == points[i] && tree.get(i) == 3);
+        probe(x, y);
+        if (y != LLONG_MIN) probe(x, y - 1);
+        if (y != LLONG_MAX) probe(x, y + 1);
+        if (x != LLONG_MAX) probe(x + 1, y);
+        blank.set(x, y, 2);
+        blank.add(i, 1);
+        CHECK(blank.get(x, y) == 3);
+    }
+    auto prefix = [&](C v) {
+        int x = int(std::lower_bound(xs.begin(), xs.end(), v) - xs.begin());
+        int y = int(std::lower_bound(ys.begin(), ys.end(), v) - ys.begin());
+        CHECK(tree.prod(LLONG_MIN, v, LLONG_MIN, LLONG_MAX) == 3 * x);
+        CHECK(blank.prod(LLONG_MIN, LLONG_MAX, LLONG_MIN, v) == 3 * y);
+    };
+    for (auto [x, y] : points) {
+        prefix(x);
+        prefix(y);
+        if (y != LLONG_MAX) prefix(y + 1);
+    }
+    for (int it = 0; it < 80 && n; ++it) {
+        C l = points[pick(n)].first, r = points[pick(n)].first;
+        C d = points[pick(n)].second, u = points[pick(n)].second;
+        if (l > r) std::swap(l, r);
+        if (d > u) std::swap(d, u);
+        if (it % 3 == 0) u = LLONG_MAX;
+        std::vector<C> active;
+        for (auto [x, y] : points) if (d <= y && y < u) active.push_back(x);
+        int a = int(std::lower_bound(active.begin(), active.end(), l) - active.begin());
+        int b = int(std::lower_bound(active.begin(), active.end(), r) - active.begin());
+        CHECK(tree.prod(l, r, d, u) == 3 * (b - a));
+        int k = it % 2 ? 0 : pick(int(active.size()) + 1);
+        auto ok = [k](int s) { return s <= 3 * k; };
+        std::optional<C> right, left;
+        if (a + k < int(active.size())) right = active[a + k];
+        if (b > k) left = active[b - k - 1];
+        CHECK(tree.max_right_x(l, d, u, ok) == right);
+        CHECK(tree.min_left_x(r, d, u, ok) == left);
+    }
+}
+
+struct Key {
+    int x;
+    bool operator<(Key other) const { return x < other.x; }
+};
+
+void coordinate_index() {
+    indexed({});
+    std::vector<Point> same, dense, repeated, single;
+    for (int i = -128; i <= 128; ++i) {
+        same.emplace_back(i, LLONG_MIN);
+        single.emplace_back(7, 17 * i);
+        dense.emplace_back(i, -i);
+        repeated.emplace_back(i, 2 * ((i + 128) / 2));
+    }
+    indexed(same);
+    indexed(single);
+    single.emplace_back(8, 17 * 128); // 最大の y だけが重複する。
+    indexed(std::move(single));
+    indexed(dense);
+    indexed(repeated);
+    dense.emplace_back(LLONG_MIN, LLONG_MAX);
+    dense.emplace_back(LLONG_MAX, LLONG_MIN);
+    indexed(std::move(dense));
+    // 密集区間の切り替わり、重複した y、1 行に集中する多数の点。
+    for (int k : {63, 64, 65, 257}) {
+        std::vector<Point> points;
+        for (C base : {LLONG_MIN, -(1LL << 50), 0LL, LLONG_MAX - 10000}) {
+            for (int i = 0; i < k; ++i) {
+                C v = base + (base == 0 ? i : 17 * i);
+                points.emplace_back(v, v);
+                points.emplace_back(v, 0);
+                points.emplace_back(0, v);
+            }
+        }
+        points.emplace_back(LLONG_MAX, LLONG_MAX);
+        indexed(std::move(points));
+    }
+    using U = unsigned long long;
+    constexpr U last = ULLONG_MAX;
+    std::vector<std::pair<U, U>> coords{{0, 0}};
+    for (int i = 129; i >= 0; --i) coords.emplace_back(last - i, last - i / 2);
+    CompressedSegtree2D<int, sum, zero, U> high(coords);
+    for (auto [x, y] : coords) high.add(x, y, 1);
+    CHECK(high.get(last, last) == 1 && high.prod(last - 64, last, last - 32, last) == 63);
+    CHECK(high.max_right_x(last - 64, 0, last, small) == last - 54);
+
+    // 座標には < だけを要求する。整列済み・重複ありの初期値も確認。
+    CompressedSegtree2D<int, sum, zero, Key> t(std::vector<std::tuple<Key, Key, int>>{
+        {{-2}, {4}, 1}, {{0}, {4}, 2}, {{0}, {4}, 3}, {{0}, {6}, 4}, {{7}, {4}, 5}});
+    CHECK(t.size() == 4 && t.id({0}, {4}) == 1 && t.get({0}, {4}) == 5);
+    CHECK(t.id({0}, {5}) == -1 && t.prod({-2}, {7}, {4}, {6}) == 6);
+    t.add({0}, {4}, 6);
+    CHECK(t.max_right_x({-2}, {4}, {7}, small).value().x == 0);
+    CHECK(t.min_left_x({8}, {4}, {7}, small).value().x == 0);
+}
 } // namespace
 
 int main() {
@@ -200,4 +327,5 @@ int main() {
             sparse<maximum, low>(h, w);
         }
     }
+    coordinate_index();
 }
