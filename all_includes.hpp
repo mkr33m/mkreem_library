@@ -32,7 +32,9 @@
 // DataStructure/
 #include "DataStructure/BinaryTrie.hpp"
 #include "DataStructure/BipartiteUnionFind.hpp"
+#include "DataStructure/CompressedSegtree.hpp"
 #include "DataStructure/CompressedSegtree2D.hpp"
+#include "DataStructure/DualSegtree.hpp"
 #include "DataStructure/DualSegtree2D.hpp"
 #include "DataStructure/DynamicSegtree.hpp"
 #include "DataStructure/DynamicSegtree2D.hpp"
