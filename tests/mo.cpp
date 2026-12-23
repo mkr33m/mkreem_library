@@ -406,6 +406,18 @@ void check_static_queries() {
         std::shuffle(qs.begin(), qs.end(), rng);
         check_static(a, qs);
     }
+    // 長さだけでは決まらない問い合わせを 256 件前後用意し、64 ビット境界をまたぐ。
+    for (int q : {255, 256, 4096}) {
+        std::vector<int> a(192);
+        std::iota(a.begin(), a.end(), 0);
+        for (int i = 1; i < 192; i += 3) a[i] = a[i - 1];
+        std::vector<Interval> qs;
+        for (int i = 0; i < q; ++i) {
+            int l = pick(136);
+            qs.emplace_back(l, l + 2 + pick(55));
+        }
+        check_static(a, qs);
+    }
     const int n = 100000;
     std::vector<int> a(n);
     std::iota(a.rbegin(), a.rend(), -n / 2);
@@ -513,6 +525,19 @@ void check_update_order() {
         same.set_block_size(width);
         check(same.solve_all([&] { return sum; }) == std::vector<int>({13, 9, 0}));
         check(sum == 0);
+    }
+
+    for (bool fixed_left : {false, true}) {
+        std::vector<int> a(97), expected;
+        MoWithUpdates fixed(a, [&](int, int x) { sum += x; }, [&](int, int x) { sum -= x; });
+        for (int k = 0; k < 1000; ++k) {
+            int i = pick(97);
+            fixed.add_update(i, a[i] = pick(100));
+            int l = fixed_left ? 0 : pick(98), r = fixed_left ? pick(98) : 97;
+            fixed.add_query(l, r);
+            expected.push_back(std::accumulate(a.begin() + l, a.begin() + r, 0));
+        }
+        check(fixed.solve_all([&] { return sum; }) == expected && sum == 0);
     }
 
     // 幅 1 ならセル数は 257^2。疎な比較ソートと基数ソートの切り替え前後を確認する。

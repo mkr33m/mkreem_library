@@ -33,7 +33,10 @@ class MoWithUpdates {
         const double span = std::max(max_l - min_l, max_r - min_r);
         const double thin = std::min({max_l - min_l, max_r - min_r, hi - lo});
         const double area = span * std::min(span, 2 * thin);
-        double b = std::max({n / std::sqrt(size()), 2 * std::sqrt(span * u / size()),
+        // 片端が固定され、更新が多いときは時刻の往復をさらに抑える。
+        const bool fixed = min_l == max_l || min_r == max_r;
+        const int factor = fixed && 2 * u >= size() ? 4 : 2;
+        double b = std::max({n / std::sqrt(size()), factor * std::sqrt(span * u / size()),
                              1.85 * std::cbrt(area * u / size())});
         return int(std::clamp(b, 1.0, std::max(1.0, n)));
     }

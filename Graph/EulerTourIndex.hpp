@@ -96,6 +96,41 @@ class EulerTourIndex {
         }
     }
 
+    // u 側を直ちに処理し、v 側の区間だけをスタックに積む。
+    // 軽辺を下ると部分木の大きさは半分以下になる。
+    template <class F>
+    int scan_path(int u, int v, bool edges, F&& scan) const {
+        check_vertex(u);
+        check_vertex(v);
+        struct Interval { int l, r; };
+        Interval pending[std::numeric_limits<int>::digits];
+        int count = 0;
+        while (head_[u] != head_[v]) {
+            int a = head_[u], b = head_[v];
+            if (depth_[a] >= depth_[b]) {
+                int at = scan(pos_[a], pos_[u] + 1, true);
+                if (at != -1) return at;
+                u = parent_[a];
+            } else {
+                pending[count++] = {pos_[b], pos_[v] + 1};
+                v = parent_[b];
+            }
+        }
+        const bool rev = pos_[u] > pos_[v];
+        int l = std::min(pos_[u], pos_[v]) + int(edges);
+        int r = std::max(pos_[u], pos_[v]) + 1;
+        if (l < r) {
+            int at = scan(l, r, rev);
+            if (at != -1) return at;
+        }
+        while (count) {
+            auto range = pending[--count];
+            int at = scan(range.l, range.r, false);
+            if (at != -1) return at;
+        }
+        return -1;
+    }
+
 public:
     template <class W>
     explicit EulerTourIndex(const Tree<W>& tree)
@@ -136,6 +171,38 @@ public:
     bool is_ancestor(int u, int v) const { return in(u) <= in(v) && in(v) < out(u); }
     int chain_head(int v) const { check_vertex(v); return head_[v]; }
     int chain_pos(int v) const { check_vertex(v); return pos_[v]; }
+
+    int chain_vertex_at(int i) const { assert(0 <= i && i < n_); return chain_[i]; }
+    int chain_edge_pos(int i) const { return pos_[edge_to_vertex(i)]; }
+
+    // chain_pos 順の [l,r) を u から v へ列挙。rev なら r-1 から l へたどる。
+    // 辺は子の位置に置き、LCA 自身の位置を除く。部分木用の in 順とは異なる。
+    template <class F>
+    void for_each_path(int u, int v, bool edges, F&& visit) const {
+        scan_path(u, v, edges, [&](int l, int r, bool rev) {
+            if constexpr (std::is_invocable_v<F&, int, int, bool>) visit(l, r, rev);
+            else visit(l, r);
+            return -1;
+        });
+    }
+
+    template <class F>
+    void for_each_path(int u, int v, F&& visit) const {
+        for_each_path(u, v, false, std::forward<F>(visit));
+    }
+
+    // search(l,r,rev) は見つかった chain_pos または -1 を返す。
+    // 最初の成功時に停止し、元の頂点 ID（edges なら辺 ID）に戻す。
+    template <class F>
+    int find_first_on_path(int u, int v, bool edges, F&& search) const {
+        int pos = scan_path(u, v, edges, [&](int l, int r, bool rev) {
+            int at = search(l, r, rev);
+            assert(at == -1 || (l <= at && at < r));
+            return at;
+        });
+        if (pos == -1) return -1;
+        return edges ? edge_[chain_[pos]] : chain_[pos];
+    }
 
     int lca(int u, int v) const {
         check_vertex(u);
@@ -183,6 +250,8 @@ public:
         }
     }
 };
+
+using HeavyLightDecomposition = EulerTourIndex;
 
 namespace euler_tour_detail {
 template <class S, auto e, class W>

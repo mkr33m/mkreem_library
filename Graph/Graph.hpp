@@ -46,8 +46,10 @@ private:
 public:
     bool is_weighted = false;
     void add_edge(const int& u, const int& v, T w = 1) {
-        G[u].push_back({u, v, w, M});
-        G[v].push_back({v, u, w, M++});
+        // 隣接リスト中の端点を渡された場合も再確保の前に読み取る。
+        const int a = u, b = v;
+        G[a].push_back({a, b, w, M});
+        G[b].push_back({b, a, w, M++});
         if (w != 1) {
             is_weighted = true;
         }
@@ -568,6 +570,108 @@ public:
             }
         }
         return {};
+    }
+
+    // 反復 Tarjan 法。確定した成分への辺は order=N として無視する。
+    // 縮約辺やグループが不要なら、ここで止めて余分な割り当てを省ける。
+    std::pair<int, std::vector<int>> scc_ids() const {
+        struct Frame { int v; std::size_t next; };
+        std::vector<Frame> dfs;
+        std::vector<int> active, order(N, -1), low(N), id(N);
+        dfs.reserve(N);
+        active.reserve(N);
+        int now = 0, count = 0;
+        auto enter = [&](int v) {
+            order[v] = low[v] = now++;
+            active.push_back(v);
+            dfs.push_back({v, 0});
+        };
+        for (int root = 0; root < N; ++root) {
+            if (order[root] != -1) continue;
+            enter(root);
+            while (!dfs.empty()) {
+                auto& frame = dfs.back();
+                const int v = frame.v;
+                if (frame.next < G[v].size()) {
+                    int w = G[v][frame.next++].to;
+                    if (order[w] == -1) enter(w);
+                    else low[v] = std::min(low[v], order[w]);
+                    continue;
+                }
+                dfs.pop_back();
+                if (low[v] == order[v]) {
+                    for (;;) {
+                        int w = active.back();
+                        active.pop_back();
+                        id[w] = count;
+                        order[w] = N;
+                        if (w == v) break;
+                    }
+                    ++count;
+                } else {
+                    int parent = dfs.back().v;
+                    low[parent] = std::min(low[parent], low[v]);
+                }
+            }
+        }
+        for (int& c : id) c = count - 1 - c;
+        return {count, std::move(id)};
+    }
+
+    struct SCC {
+        std::vector<int> id;
+        std::vector<std::vector<int>> groups, dag;
+        std::vector<bool> has_cycle;
+
+        int size() const { return static_cast<int>(groups.size()); }
+        bool same(int u, int v) const { return id[u] == id[v]; }
+
+        // 各成分から有向閉路へ到達できるか（自身を含む）。
+        std::vector<bool> can_reach_cycle() const {
+            auto result = has_cycle;
+            for (int i = size() - 1; i >= 0; --i) {
+                if (result[i]) continue;
+                for (int j : dag[i]) {
+                    if (result[j]) {
+                        result[i] = true;
+                        break;
+                    }
+                }
+            }
+            return result;
+        }
+    };
+
+    // 成分番号はトポロジカル順。元の辺の重みは使わず、無向辺は両方向の辺とみなす。
+    SCC scc(bool deduplicate = true) const {
+        auto [k, ids] = scc_ids();
+        SCC result;
+        result.id = std::move(ids);
+        result.groups.resize(k);
+        result.dag.resize(k);
+        result.has_cycle.resize(k);
+        std::vector<int> mark(k);
+        for (int c : result.id) ++mark[c];
+        for (int i = 0; i < k; ++i) {
+            result.groups[i].reserve(mark[i]);
+            result.has_cycle[i] = mark[i] > 1;
+            mark[i] = -1;
+        }
+        for (int v = 0; v < N; ++v) result.groups[result.id[v]].push_back(v);
+        for (int i = 0; i < k; ++i) {
+            for (int v : result.groups[i]) {
+                for (const auto& e : G[v]) {
+                    int j = result.id[e.to];
+                    if (j == i) {
+                        if (e.to == v) result.has_cycle[i] = true;
+                    } else if (!deduplicate || mark[j] != i) {
+                        result.dag[i].push_back(j);
+                        mark[j] = i;
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     // 有向辺は向きを無視し、弱連結成分を返す。

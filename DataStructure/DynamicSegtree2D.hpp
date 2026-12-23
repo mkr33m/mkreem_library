@@ -9,7 +9,7 @@
 #include <type_traits>
 
 // 更新座標を先読みしない可換モノイドの二次元動的セグ木。
-// 外側の各区間で、異なる y 座標 1 個につき内側のノードを 1 個だけ使う。
+// 外木は分岐点と葉だけを保持し、分岐を追加した時点の内木は書き込みまで共有する。
 template <typename S, auto op, auto e, typename Coord = long long>
 class DynamicSegtree2D {
     static_assert(std::is_integral_v<Coord> && !std::is_same_v<Coord, bool>);
@@ -21,9 +21,10 @@ class DynamicSegtree2D {
         S value, product;
     };
     struct Row {
-        Coord x;
-        Id child[2], root;
-        bool leaf() const { return child[0] == 0 && child[1] == 0; }
+        Coord lo, hi; // 実際に登録された x の最小値・最大値（両端を含む）
+        Id child[2], root, shared_until;
+        bool leaf() const { return lo == hi; }
+        bool side(Coord x) const { return U(x ^ lo) > U(x ^ hi); }
     };
     // 少数の大きなブロックに分け、ノード参照を保ったまま成長させる。
     // 全体を倍増する方式のような再確保時の大きな一時領域も要らない。
@@ -72,7 +73,7 @@ class DynamicSegtree2D {
 
     Id single(Coord x, Coord y, const S& v) {
         Id k = cols_.append({y, {0, 0}, v, v});
-        return rows_.append({x, {0, 0}, k});
+        return rows_.append({x, x, {0, 0}, k, 0});
     }
 
     S lookup(Id i, Coord y) const {
@@ -88,61 +89,104 @@ class DynamicSegtree2D {
         return e();
     }
 
+    // 共有開始時点の番号以下の子は上書きせず、その経路だけを複製する。
+    Id writable(Id& child, Id shared_until) {
+        if (child <= shared_until) child = cols_.append(cols_[child - 1]);
+        return child;
+    }
+
     // 各節点自身にも 1 座標を保持する。残りの座標だけを左右に分ける。
     // 同じ y が既にあれば false を返す。
     template <bool Add>
-    bool write(Id& i, Coord l, Coord r, Coord y, const S& v) {
-        if (!i) {
-            i = cols_.append({y, {0, 0}, v, v});
-            return true;
-        }
-        Column& c = cols_[i - 1];
-        bool inserted = false;
-        if (c.y == y) {
-            if constexpr (Add) c.value = op(c.value, v);
-            else c.value = v;
-        } else {
-            Coord m = mid(l, r);
-            inserted = y < m ? write<Add>(c.child[0], l, m, y, v)
-                             : write<Add>(c.child[1], m, r, y, v);
-        }
+    bool write(Id i, Coord l, Coord r, Coord y, const S& v, Id shared_until) {
+        // add は可換性により、下りがけに積を確定できる。
         if constexpr (Add) {
-            c.product = op(c.product, v);
+            for (;;) {
+                Column& c = cols_[i - 1];
+                c.product = op(c.product, v);
+                if (c.y == y) {
+                    c.value = op(c.value, v);
+                    return false;
+                }
+                const Coord m = mid(l, r);
+                Id& child = c.child[y >= m];
+                if (!child) {
+                    child = cols_.append({y, {0, 0}, v, v});
+                    return true;
+                }
+                i = writable(child, shared_until);
+                if (y < m) r = m;
+                else l = m;
+            }
         } else {
+            Column& c = cols_[i - 1];
+            bool inserted = false;
+            if (c.y == y) {
+                c.value = v;
+            } else {
+                const Coord m = mid(l, r);
+                Id& child = c.child[y >= m];
+                if (!child) {
+                    child = cols_.append({y, {0, 0}, v, v});
+                    inserted = true;
+                } else {
+                    inserted = write<false>(writable(child, shared_until), y < m ? l : m,
+                                            y < m ? m : r, y, v, shared_until);
+                }
+            }
             c.product = c.value;
             for (Id j : c.child)
                 if (j) c.product = op(c.product, cols_[j - 1].product);
+            return inserted;
         }
-        return inserted;
     }
 
     // set のときだけ、部分木の同じ y にある値の積を親に返す。
     template <bool Add>
-    S update(Id& i, Coord l, Coord r, Coord x, Coord y, const S& v) {
-        if (!i) {
-            i = single(x, y, v);
+    S update(Id& start, Coord x, Coord y, const S& v) {
+        if (!start) {
+            start = single(x, y, v);
             ++size_;
             return v;
         }
-        Row& a = rows_[i - 1];
-        const Coord m = mid(l, r);
-        if (a.leaf()) {
-            const Column& c = cols_[a.root - 1];
-            if (m == l || (a.x == x && c.y == y)) {
-                if (write<Add>(a.root, yl_, yr_, y, v)) ++size_;
+        Id* link = &start;
+        for (;;) {
+            Id& i = *link;
+            Row& a = rows_[i - 1];
+            if (a.leaf() && x == a.lo) {
+                if (write<Add>(a.root, yl_, yr_, y, v, a.shared_until)) ++size_;
                 return v;
             }
-            // 1 点しかない区間では行方向の分割を保留しておく。
-            a.child[a.x >= m] = single(a.x, c.y, c.value);
+            const U left = U(x ^ a.lo), right = U(x ^ a.hi);
+            // 両端との最上位の相違ビットが既存の分岐より上なら親を挿入する。
+            // 異なる側の端点との xor は必ず大きい。符号をまたぐ場合も同じ。
+            if (left > U(a.lo ^ a.hi) && right > U(a.lo ^ a.hi)) {
+                const bool before = x < a.lo;
+                const Id leaf = single(x, y, v);
+                const Id l = before ? leaf : i, r = before ? i : leaf;
+                // 旧ノードの根は引き続き専有し、その子孫だけを新しい親と共有する。
+                const Column& root = cols_[a.root - 1];
+                if (root.child[0] || root.child[1]) a.shared_until = cols_.count;
+                Id parent = cols_.append(root);
+                write<true>(parent, yl_, yr_, y, v, a.shared_until);
+                i = rows_.append({before ? x : a.lo, before ? a.hi : x, {l, r}, parent, a.shared_until});
+                ++size_;
+                if constexpr (Add) return v;
+                else return op(lookup(a.root, y), v);
+            }
+            const bool side = left > right;
+            if (x < a.lo) a.lo = x;
+            if (a.hi < x) a.hi = x;
+            if constexpr (Add) {
+                write<true>(a.root, yl_, yr_, y, v, a.shared_until);
+                link = &a.child[side];
+            } else {
+                S value = update<false>(a.child[side], x, y, v);
+                value = op(value, lookup(rows_[a.child[!side] - 1].root, y));
+                write<false>(a.root, yl_, yr_, y, value, a.shared_until);
+                return value;
+            }
         }
-        const bool side = x >= m;
-        S value = update<Add>(a.child[side], side ? m : l, side ? r : m, x, y, v);
-        if constexpr (!Add) {
-            if (Id other = a.child[!side])
-                value = op(value, lookup(rows_[other - 1].root, y));
-        }
-        write<Add>(a.root, yl_, yr_, y, value);
-        return value;
     }
 
     void fold_y(Id i, Coord l, Coord r, Coord a, Coord b, S& acc) const {
@@ -156,16 +200,15 @@ class DynamicSegtree2D {
         if (a < m && c.child[0]) fold_y(c.child[0], l, m, a, b, acc);
         if (m < b && c.child[1]) fold_y(c.child[1], m, r, a, b, acc);
     }
-    void fold_x(Id i, Coord l, Coord r, Coord a, Coord b, Coord d, Coord u, S& acc) const {
+    void fold_x(Id i, Coord a, Coord b, Coord d, Coord u, S& acc) const {
         const Row& row = rows_[i - 1];
-        if (row.leaf() || (a <= l && r <= b)) {
-            if (!row.leaf() || (a <= row.x && row.x < b))
-                fold_y(row.root, yl_, yr_, d, u, acc);
+        if (row.hi < a || b <= row.lo) return;
+        if (a <= row.lo && row.hi < b) {
+            fold_y(row.root, yl_, yr_, d, u, acc);
             return;
         }
-        Coord m = mid(l, r);
-        if (a < m && row.child[0]) fold_x(row.child[0], l, m, a, b, d, u, acc);
-        if (m < b && row.child[1]) fold_x(row.child[1], m, r, a, b, d, u, acc);
+        fold_x(row.child[0], a, b, d, u, acc);
+        fold_x(row.child[1], a, b, d, u, acc);
     }
 
 public:
@@ -185,23 +228,20 @@ public:
 
     void set(Coord x, Coord y, const S& value) {
         assert(xl_ <= x && x < xr_ && yl_ <= y && y < yr_);
-        update<false>(root_, xl_, xr_, x, y, value);
+        update<false>(root_, x, y, value);
     }
     void add(Coord x, Coord y, const S& value) {
         assert(xl_ <= x && x < xr_ && yl_ <= y && y < yr_);
-        update<true>(root_, xl_, xr_, x, y, value);
+        update<true>(root_, x, y, value);
     }
     S get(Coord x, Coord y) const {
         assert(xl_ <= x && x < xr_ && yl_ <= y && y < yr_);
-        Coord l = xl_, r = xr_;
         Id i = root_;
         while (i) {
             const Row& a = rows_[i - 1];
-            if (a.leaf()) return a.x == x ? lookup(a.root, y) : e();
-            Coord m = mid(l, r);
-            i = a.child[x >= m];
-            if (x < m) r = m;
-            else l = m;
+            if (x < a.lo || a.hi < x) break;
+            if (a.leaf()) return lookup(a.root, y);
+            i = a.child[a.side(x)];
         }
         return e();
     }
@@ -211,7 +251,7 @@ public:
     S prod(Coord xl, Coord xr, Coord yl, Coord yr) const {
         assert(xl_ <= xl && xl <= xr && xr <= xr_ && yl_ <= yl && yl <= yr && yr <= yr_);
         S acc = e();
-        if (root_ && xl < xr && yl < yr) fold_x(root_, xl_, xr_, xl, xr, yl, yr, acc);
+        if (root_ && xl < xr && yl < yr) fold_x(root_, xl, xr, yl, yr, acc);
         return acc;
     }
 };

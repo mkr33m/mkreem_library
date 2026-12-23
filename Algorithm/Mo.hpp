@@ -13,6 +13,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "../DataStructure/FenwickTree.hpp"
 
 enum class MoOrder { Snake, Hilbert, Morton, Auto };
 
@@ -558,7 +559,7 @@ std::vector<int> stable_order(const std::vector<T>& a) {
 } // namespace mo_detail
 
 // 左端を動かすときは同じ値の次の位置、右端なら前の位置だけで変化が決まる。
-// 頻度表へのランダムアクセスを連続した比較と加算に置き換える。
+// 少数なら連続走査し、多数なら重複する位置をまとめて数える。
 template<class T>
 std::vector<int> mo_range_distinct(const std::vector<T>& a,
         const std::vector<std::pair<int, int>>& queries) {
@@ -586,6 +587,49 @@ std::vector<int> mo_range_distinct(const std::vector<T>& a,
         } else gap = std::min(gap, i - prev[i]);
         absent = std::max(absent, next[i] - i - 1);
     }
+    std::vector<int> ans(queries.size()), ids;
+    ids.reserve(queries.size());
+    for (int i = 0; i < int(queries.size()); ++i) {
+        auto [l, r] = queries[i];
+        assert(0 <= l && l <= r && r <= n);
+        if (r - l <= gap) ans[i] = r - l;
+        else if (r - l > absent) ans[i] = types;
+        else ids.push_back(i);
+    }
+    if (ids.empty()) return ans;
+
+    // 未確定の区間が多いときは右端を一方向に走査する。
+    // 同値の次の出現位置が r 未満になった添字を 1 にし、64 個ごとに個数を管理する。
+    if (ids.size() >= 256) {
+        std::vector<int> head(a.size() + 1, -1);
+        // ans は各右端に対応するクエリの連結リストとして再利用する。
+        for (int id : ids) {
+            int r = queries[id].second;
+            ans[id] = head[r];
+            head[r] = id;
+        }
+        std::vector<mo_detail::U64> mask(n / 64 + 1);
+        FenwickTree<int> count(n / 64 + 1);
+        int total = 0;
+        for (int i = 0; i < n; ++i) {
+            const int x = prev[i];
+            if (x >= 0) {
+                mask[x >> 6] |= mo_detail::U64(1) << (x & 63);
+                count.add(x >> 6, 1);
+                ++total;
+            }
+            for (int id = head[i + 1]; id >= 0;) {
+                const int l = queries[id].first;
+                const auto low = (mo_detail::U64(1) << (l & 63)) - 1;
+                int before = count.sum(l >> 6) + __builtin_popcountll(mask[l >> 6] & low);
+                const int next_id = ans[id];
+                ans[id] = i + 1 - l - (total - before);
+                id = next_id;
+            }
+        }
+        return ans;
+    }
+
     int left = 0, right = 0, distinct = 0;
     auto move_left = [&](int l, int r) {
         int count = 0;
@@ -602,19 +646,8 @@ std::vector<int> mo_range_distinct(const std::vector<T>& a,
         [&](int l, int r) { distinct += move_right(l, r); right = r; },
         [&](int l, int r) { distinct -= move_left(l, r); left = r; },
         [&](int l, int r) { distinct -= move_right(l, r); right = l; });
-    std::vector<int> ans(queries.size()), ids;
-    ids.reserve(queries.size());
-    mo.reserve(int(queries.size()));
-    for (int i = 0; i < int(queries.size()); ++i) {
-        auto [l, r] = queries[i];
-        assert(0 <= l && l <= r && r <= n);
-        if (r - l <= gap) ans[i] = r - l;
-        else if (r - l > absent) ans[i] = types;
-        else {
-            ids.push_back(i);
-            mo.add_query(l, r);
-        }
-    }
+    mo.reserve(int(ids.size()));
+    for (int id : ids) mo.add_query(queries[id].first, queries[id].second);
     mo.solve_batch([&](int id) { ans[ids[id]] = distinct; });
     return ans;
 }
