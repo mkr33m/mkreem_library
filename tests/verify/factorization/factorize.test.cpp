@@ -1,5 +1,6 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/factorize
 #include <iostream>
+#include <vector>
 #include "../../../Math/prime_factorize_vector.hpp"
 
 int main() {
@@ -7,10 +8,12 @@ int main() {
     std::cin.tie(nullptr);
     int q;
     std::cin >> q;
+    std::vector<std::pair<long long, int>> factors;
+    factors.reserve(15);
     while (q--) {
         long long n;
         std::cin >> n;
-        auto factors = prime_factorize_vector(n);
+        prime_factorize_into(n, factors);
         int count = 0;
         for (auto [p, e] : factors) count += e;
         std::cout << count;

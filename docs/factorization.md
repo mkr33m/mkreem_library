@@ -10,8 +10,10 @@ documentation_of: //Math/detail/factorization.hpp
 | やりたいこと | 使うもの |
 | --- | --- |
 | 素数の昇順に `{素数, 指数}` の列がほしい | [prime_factorize_vector](../prime_factorize_vector.hpp.html) |
+| 同上を、繰り返し呼ぶ際に出力の `vector` を使い回したい | [prime_factorize_vector](../prime_factorize_vector.hpp.html) の `prime_factorize_into` |
 | 素数をキーに指数を参照したい | [prime_factorize_map](../prime_factorize_map.hpp.html) |
 | 正の約数をすべて昇順に列挙したい | [enum_divisors](../enum_divisors.hpp.html) |
+| 同上を、出力の `vector` を使い回して列挙したい | [enum_divisors](../enum_divisors.hpp.html) の `enum_divisors_into` |
 | 上限以下の多数の整数を分解したい（約数も昇順、または順序不要で列挙できる） | 前計算表の [osa_k](../osa_k.hpp.html) |
 
 ## 使用例
@@ -57,5 +59,7 @@ int main() {
 素数判定は確定的ですが、因子の探索は乱数を使い、時間は入力と乱数に依存します。$p$ を合成数の小さい素因数とすると、$\rho$ 法が非自明な因子を一つ得るまでの反復回数は $O(\sqrt p)$ 回が目安です。これは平均的な目安で、最悪時間の保証ではありません。$p-1$ 法は素因数 $p$ に対する $p-1$ が、ECM は $p$ を法とした曲線上の点の位数が、小さい素因数に分解されると有利です。どちらも固定した上限内で因子を得られなければ、$\rho$ 法に進みます。結果の正しさは変わりません。
 
 実装は [qandori/cp-library](https://github.com/qandori/cp-library/blob/d85dce39dd38262f9753be5faf0ef500d6268253/math/factorize.hpp)（CC0-1.0）の $p-1$ 法と ECM を基に、C++17 向けに改変したものです。
+
+$p-1$ 法と ECM が第 2 段階で使う固定の表は、コンパイル時に作る際の上限ではなく、実際に使う要素数だけを保持します。分解の方式、対象範囲、各定数は変わりません。
 
 64 bit の範囲では、相異なる素因数が最大 15 個で、再帰スタックの深さも定数に収まります。そのため追加空間は $O(1)$ です。

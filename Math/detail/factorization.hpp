@@ -195,8 +195,22 @@ struct Splitter {
 
     // p-1 法と ECM で共用。第 2 段階の素数を 210j ± d で組にしておく。
     static constexpr int stride = 210;
+    // 作成時の上限ではなく、使用する要素だけを実行ファイルに残す。
     template<int bound, int limit, bool curve = false>
     static constexpr auto make_plan() {
+        constexpr auto source = build_plan<bound, limit, curve>();
+        struct Plan {
+            int pair_count, power_count;
+            unsigned short powers[source.power_count]{};
+            typename decltype(source)::Pair pairs[source.pair_count]{};
+        } plan{source.pair_count, source.power_count};
+        for (int i = 0; i < plan.power_count; ++i) plan.powers[i] = source.powers[i];
+        for (int i = 0; i < plan.pair_count; ++i) plan.pairs[i] = source.pairs[i];
+        return plan;
+    }
+
+    template<int bound, int limit, bool curve>
+    static constexpr auto build_plan() {
         static_assert(bound > stride / 2 && bound < limit && (limit + stride / 2) / stride < 256);
         struct Plan {
             int pair_count = 0, power_count = 0;
