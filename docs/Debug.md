@@ -68,6 +68,8 @@ int main() {
 
 ## 出力先と設定
 
+次の関数は `debug` 名前空間にあるので、呼ぶときは `debug::set_output(std::cerr)` のように `debug::` を付けます。
+
 | 関数 | 既定値 | 内容 |
 | --- | --- | --- |
 | `set_output(std::ostream&)` | `std::cout` | 出力先を切り替える。参照を保持するだけなので、出力が終わるまで生かしておく |
@@ -101,12 +103,12 @@ int main() {
 | `set`、`multiset`、`unordered_set`、`map`、`unordered_map` | `{1, 2}`、`{"k": [1, 2]}` |
 | `pair`、`tuple`、`optional`、`variant` | `(1, 'x')`、`optional(5)`、`nullopt`、`variant<0>(3)` |
 | `bitset<N>` | `00000101`（上位ビットから $N$ 文字） |
-| `queue`、`stack`、`priority_queue` | `queue(size=3, front=41, back=47)`、`stack(size=3, top=47)`、`priority_queue(size=3, top=47)`。大きさと端の要素だけで、元は変更せず、コピーもしない（$O(1)$）。空なら `queue(size=0)` |
+| `queue`、`stack`、`priority_queue` | `queue(size=3, front=41, back=47)`、`stack(size=3, top=47)`、`priority_queue(size=3, top=47)`。大きさと端の要素だけで、元は変更せず、コピーもしない。要素数と端の取得は $O(1)$ だが、端の値の表示にかかる時間は別。空なら `queue(size=0)` |
 | enum、ポインタ、`operator<<` を持つ型 | enum は基底の整数値、ポインタはアドレス（`nullptr` は `nullptr`）、ほかはその出力 |
 | 上のどれでもない型 | `<unprintable>` |
 
 - 整数の絶対値が `1000390039` か `1000000039000000039` のとき、`INF`・`LLINF`（負なら `-INF`・`-LLINF`）と表示します。[macros](https://mkr33m.github.io/mkreem_library/Others/macros.hpp.html) の `INF`・`LLINF` と同じ値で、型を問わず、容器の要素にも働きます。値そのものを見たいときは `set_symbolic(false)` にします。
-- `__int128_t` と `__uint128_t` は、`Debug.hpp` が自分で十進数にして表示します。[INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) は不要で、`#include` の前後も問いません。`std::cin` で読みたいときだけ INT128 を使います。ACL の `modint`（`modint998244353`、`static_modint<m>` など）は `val()` の値を表示します。`T::mod()` と、整数を返す `const` の `val()` を持つ自作の型も同じです。
+- `__int128_t` と `__uint128_t` は、`Debug.hpp` が自分で十進数にして表示します。[INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) は不要で、`#include` の前後も問いません。INT128 は、`std::cin`・`std::cout` で符号付き `__int128_t` を読み書きしたいときだけ使います（符号なしには対応しません）。`Debug.hpp` の表示は符号なしにも対応します。ACL の `modint`（`modint998244353`、`static_modint<m>` など）は `val()` の値を表示します。`T::mod()` と、整数を返す `const` の `val()` を持つ自作の型も同じです。
 - `tests/verify/debug/many_aplusb_128bit.test.cpp` は、`set_symbolic(false)` にして `debug::debug_print(a + b)` で 128 bit の和を出力します。答えそのものを出すときは、`INF` への置き換えを止めてください。
 
 ### 自作の構造体
@@ -174,8 +176,8 @@ int main() {
 
 - 一致のときは、どれも何も出しません。`debug_diff(a, b)` は、食い違うと、すべての差分（`max_elements` 件まで）と件数を出して続行します。`debug_diff_first(a, b)` は、最初の差分だけを出して続行します。
 - `debug_assert(cond, ...)` は `Assertion failed: cond` と続く引数の値を、`debug_assert_eq(a, b, ...)` は `Assertion failed: a == b`、最初の差分、続く引数の値を出し、`std::abort()` で終了します。`assert` と違って `NDEBUG` でも消えず、`LOCAL` がなければ消えます。位置表示には `set_show_line` に関係なくファイル名が付き、`[main.cpp:L8]` の形になります。
-- 差分は `[添字] 左 != 右` の形で、`debug_diff` は最後に `2 differences` のような件数を付けます（$1$ 件なら `1 difference`）。長さが違えば、短い方の長さの位置に `length mismatch: 2 != 3` と出ます。`max_elements` を超えた分は `...` で、件数は全体の数です。
-- 列（`vector`・`array`・`string`・C 配列など）は、入れ子も含めて添字つきで 1 要素ずつ比べます。`set`・`map`・`pair`・構造体は全体を `==` で比べ、違えば両方を出します。浮動小数点数は誤差を許さず、`==` で比べます。符号の違う整数どうしは値で比べます（`-1` と `4294967295u` は異なります）。
+- 差分は `[添字] 左 != 右` の形で、`debug_diff` は最後に `2 differences` のような件数を付けます（$1$ 件なら `1 difference`）。長さが違えば、短い方の長さの位置に `length mismatch:` が出ます。両方で `std::size` が使えると `length mismatch: 2 != 3` のように長さの数値、`forward_list` などでは `left ended`（左が先に終わった）か `right ended` が続きます。`max_elements` を超えた分は `...` で、件数は全体の数です。
+- 列（`vector`・`array`・`string`・C 配列など）は、入れ子も含めて添字つきで 1 要素ずつ比べます。`char` の配列だけは、比較の前に最初の `\0` か配列の末尾までの長さを調べ、その範囲を比べます。`set`・`map`・`pair`・構造体は全体を `==` で比べ、違えば両方を出します。浮動小数点数は誤差を許さず、`==` で比べます。符号の違う整数どうしは値で比べます（`-1` と `4294967295u` は異なります）。
 - 続く引数（`...`）は、失敗したときだけ評価され、`名前 = 値` の形で出ます。`a`・`b`・`cond` は一度だけ評価されます。引数の区切りは括弧の外のカンマなので、`std::vector<int>{1, 2}` のようにカンマを含む式は `( )` で囲みます。
 
 ファイル名を `main.cpp` としたとき、次のプログラムは `debug_assert_eq` で止まります。
@@ -206,5 +208,5 @@ seed = 7
 
 ## 計算量と注意
 
-- 出力に使う時間は、表示する要素数と文字数にほぼ比例します。要素数 $n$ の容器や長い文字列でも、`max_elements` と `max_chars` を超える部分は走査しません。表や `debug_slice` も、表示する範囲だけを見ます。例外は、比較のために $O(n)$ かかる `debug_diff`・`debug_diff_first`・`debug_assert_eq` です（後の二つは最初の差分まで）。
+- 出力に使う時間は、表示する要素数と文字数にほぼ比例します。要素数 $n$ の容器や長い文字列でも、`max_elements` と `max_chars` を超える部分は走査しません。表や `debug_slice` も、表示する範囲だけを見ます。例外は、比較のために $O(n)$ かかる `debug_diff`・`debug_diff_first`・`debug_assert_eq` です（後の二つの「最初の差分まで」は、`char` 配列の長さを調べた後の比較です）。
 - `debug` は名前空間名でもあるため、同じ名前の大域変数や関数とは衝突します。C++17 以上と、`__int128_t` が使える処理系（GCC・Clang の 64 bit 環境など）が必要です。
