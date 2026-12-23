@@ -198,7 +198,7 @@ void build(const std::vector<int>& P, const std::vector<S>& V);
 ### 仕様の補足
 
 - **頂点の範囲**: 更新元（`set_next` の $v$、`set_value` の $v$）とグラフの問い合わせ（`same_component` から `first_meeting` まで、`get_orbit`）には、実在する頂点 $0..N-1$ だけを渡せます。`set_next` の行き先 $u$、移動・積・探索・`get_path` の始点、`next_vertex` の引数は $-1$ も使えます。範囲外は `std::out_of_range` です。
-- **回数の型**: 回数と `limit` は任意の整数型で渡せます。符号なしなら $0..2^{64}-1$ の全域を使えます。符号付きの負数は `std::invalid_argument` です。
+- **回数の型**: 回数と `limit` は `uint64_t` に収まる非負の整数です（最大 $2^{64}-1$）。符号付きで負の値を渡すと `std::invalid_argument` です。
 - **終端 $-1$**: 吸収状態で、`to(-1,k)` は $-1$ です。`jump(-1,k)` は、積なし版では $-1$、値付き版では `(-1, e())` です。`get_path` と `get_orbit` の出力に $-1$ は含まれません。`first_meeting` は、2 つの駒がともに終端に着いても出会いとは数えません。積は存在した頂点の分だけで、終端に着いた後は単位元を掛けたのと同じです。
 - **成分**: 閉路を持つ成分と、終端を 1 つ持つ木の成分があります。別々の終端木は別の成分です（`same_component` は偽、`dist` と `first_meeting` は $-1$）。終端木では `cycle_size` が 0、`cycle_entry` と `dist_to_cycle` が $-1$、`is_on_cycle` が偽です。`orbit_size` は終端までに通る頂点の数です。
 - **`dist(u,v)`**: $u$ から $v$ に着くのに必要な最小の移動回数で、`dist(u,u)` は 0 です。$v$ が閉路上なら、同じ成分にある限り必ず着きます。$v$ が閉路の外にあれば、$u$ が $v$ に流れ込む側にあるときだけ着きます。

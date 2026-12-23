@@ -143,7 +143,7 @@ $N$ は頂点数です。頂点番号の範囲は「引数と例外」を見て�
 ### 引数と例外
 
 - 更新の `v`（`set_next`, `set_value`）と、グラフの問い合わせの頂点は実頂点 $0\le v<N$ です。`set_next` の行き先 $u$ と、移動・積・探索・`get_path`・`next_vertex` の始点は $-1$ も使えます。範囲外は `std::out_of_range` で、そのとき内容は変わりません。
-- 回数は整数型なら何でも渡せます。符号なし 64 bit までは全域を使えます。符号付きで負の値は `std::invalid_argument` です。
+- 回数は `uint64_t` に収まる非負の整数を渡します。符号付きで負の値は `std::invalid_argument` です。
 - `prod(v,l,r)` は $l>r$ で `std::invalid_argument` です。`pred(e())` が偽の `max_right` 系も `std::invalid_argument` です（`min_steps` を除く）。
 - `get_path(v,k)` は時刻 $0$ から $k$ までの頂点を並べます。長さは最大 $k+1$ で、閉路の上で大きな $k$ を渡すと出力が巨大になります。閉路を 1 周だけ知りたいときは `get_orbit` を使います。
 
@@ -189,7 +189,7 @@ $f(k)=\mathrm{pred}(\mathrm{prod}(v,k))$ とします。
 - `op`、コピー、代入は定数時間で、例外を投げないものにしてください。値付きでは、`to` やグラフの問い合わせ、`set_next` でも木の組み替えで `op` が呼ばれます。途中で例外が出ると内部の木が壊れます。
 - 非可換な `op` は順序が重要です。`e()` は左右どちらから掛けても変わらない単位元にします。
 - **値の型のオーバーフローに注意してください。** `jump(v,k)` の積は $k$ 頂点分、巨大な $k$ では巨大な値になります。`long long` の和は、値次第で符号付きオーバーフロー（未定義動作）が起こります（必ず起こるわけではありません）。内部でも、経路や閉路 1 周の最大 $N$ 頂点分の積を持つため、値の型は $N$ 頂点分の積を表せる必要があります。`unsigned` 型の加算は $2^w$ を法とする剰余です。剰余でよい問題か、mod 付きの型にだけ使ってください。
-- `Doubling` にある `to_all`、`jump_all`、`prod_all`、`reserve`、`levels`、`max_k`、公開メンバ `next` と `db` はありません。表を持たないので、$k$ の上限もありません。
+- `Doubling` にある `to_all`、`jump_all`、`prod_all`、`reserve`、`levels`、`max_k`、公開メンバ `next` と `db` はありません。構築時に上限を指定する必要はなく、回数は最大 $2^{64}-1$ です。
 - `FunctionalGraphMonoid` と `FunctionalGraphGroup` は、負の回数を黙って大きな値に変換しますが、こちらは `std::invalid_argument` にします。
 
 ## 検証
