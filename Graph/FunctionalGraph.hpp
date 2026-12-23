@@ -5,13 +5,35 @@
 #include <cstdint>
 #include <vector>
 
+namespace functional_graph_detail {
+template<class S, auto op, auto e, auto inv> class Products;
+}
+
 class FunctionalGraph {
-    std::vector<int> p_, cid_, entry_, pos_, depth_, tin_, tout_, counts_;
+    template<class, auto, auto, auto> friend class functional_graph_detail::Products;
+
+    struct Vertex {
+        int id = -1, pos = 0, depth = 0;
+        int in = 0, subtree = 1, head = -1;
+    };
+    std::vector<Vertex> info_;
+    std::vector<int> p_, order_, counts_;
     std::vector<std::vector<int>> cycles_;
-    Doubling<> lift_;
 
     void check(int v) const {
         if (v < 0 || v >= size()) throw std::out_of_range("FunctionalGraph vertex");
+    }
+
+    // k < depth(v). Each jump between heavy paths crosses a light edge.
+    int ancestor(int v, int k) const {
+        while (k) {
+            const Vertex& a = info_[v];
+            int len = a.in - info_[a.head].in + 1;
+            if (k < len) return order_[a.in - k];
+            v = p_[a.head];
+            k -= len;
+        }
+        return v;
     }
 
 public:
@@ -23,77 +45,86 @@ public:
         doubling_detail::validate(p, false);
         p_ = p;
         int n = size();
-        cid_.assign(n, -1);
-        entry_.assign(n, -1);
-        pos_.assign(n, -1);
-        depth_.assign(n, 0);
-        tin_.resize(n);
-        tout_.resize(n);
+        info_.assign(n, Vertex{});
+        order_.resize(n);
         counts_.clear();
         cycles_.clear();
-        std::vector<int> indeg(n, 0), removed;
-        std::vector<std::vector<int>> rev(n);
-        for (int v = 0; v < n; ++v) {
-            ++indeg[p_[v]];
-            rev[p_[v]].push_back(v);
+
+        // Reuse in for the residual indegree and head for the heaviest child.
+        // Only peeled vertices are linked into the incoming trees.
+        std::vector<int> child(n, -1), sibling(n);
+        for (int u : p_) ++info_[u].in;
+        int removed = 0;
+        for (int v = 0; v < n; ++v) if (!info_[v].in) order_[removed++] = v;
+        for (int i = 0; i < removed; ++i) {
+            int v = order_[i], u = p_[v];
+            Vertex& a = info_[u];
+            if (!--a.in) order_[removed++] = u;
+            a.subtree += info_[v].subtree;
+            if (a.head == -1 || info_[a.head].subtree < info_[v].subtree) a.head = v;
+            sibling[v] = child[u];
+            child[u] = v;
         }
-        for (int v = 0; v < n; ++v) if (!indeg[v]) removed.push_back(v);
-        for (std::size_t i = 0; i < removed.size(); ++i) {
-            int v = p_[removed[i]];
-            if (--indeg[v] == 0) removed.push_back(v);
-        }
-        for (int v = 0; v < n; ++v) if (indeg[v] && cid_[v] == -1) {
+
+        // Both cycles and heavy paths are contiguous in reverse visit order.
+        int timer = 0;
+        for (int v = 0; v < n; ++v) if (info_[v].in && info_[v].id == -1) {
             int id = static_cast<int>(cycles_.size());
-            cycles_.emplace_back();
-            int u = v;
+            auto& cycle = cycles_.emplace_back();
+            int u = v, count = 0;
             do {
-                cid_[u] = id;
-                entry_[u] = u;
-                pos_[u] = static_cast<int>(cycles_.back().size());
-                cycles_.back().push_back(u);
+                Vertex& a = info_[u];
+                a.id = id;
+                a.pos = static_cast<int>(cycle.size());
+                a.head = v;
+                count += a.subtree;
+                cycle.push_back(u);
                 u = p_[u];
             } while (u != v);
-            counts_.push_back(static_cast<int>(cycles_.back().size()));
+            counts_.push_back(count);
+            for (auto it = cycle.rbegin(); it != cycle.rend(); ++it) {
+                info_[*it].in = timer;
+                order_[timer++] = *it;
+            }
         }
-        for (auto it = removed.rbegin(); it != removed.rend(); ++it) {
-            int v = *it, u = p_[v];
-            cid_[v] = cid_[u];
-            entry_[v] = entry_[u];
-            pos_[v] = pos_[u];
-            depth_[v] = depth_[u] + 1;
-            ++counts_[cid_[v]];
-        }
-        // Euler intervals in the incoming trees, ignoring cycle edges.
-        int timer = 0;
-        std::vector<int> stack;
-        for (const auto& c : cycles_) for (int root : c) {
-            stack.push_back(root);
-            while (!stack.empty()) {
-                int v = stack.back();
-                stack.pop_back();
-                if (v < 0) {
-                    tout_[~v] = timer;
-                } else {
-                    tin_[v] = timer++;
-                    stack.push_back(~v);
-                    for (int u : rev[v]) if (depth_[u] != 0) stack.push_back(u);
+
+        // Heavy-first DFS without recursion. The interval [in, in+subtree)
+        // is contiguous for every non-cycle vertex.
+        std::vector<int> pending;
+        const int roots = timer;
+        for (int i = 0; i < roots; ++i) {
+            for (int u = child[order_[i]]; u != -1; u = sibling[u]) pending.push_back(u);
+            while (!pending.empty()) {
+                int head = pending.back();
+                pending.pop_back();
+                for (int v = head; v != -1; ) {
+                    Vertex& a = info_[v];
+                    const Vertex& parent = info_[p_[v]];
+                    int heavy = a.head;
+                    a.id = parent.id;
+                    a.pos = parent.pos;
+                    a.depth = parent.depth + 1;
+                    a.head = head;
+                    a.in = timer;
+                    order_[timer++] = v;
+                    for (int u = child[v]; u != -1; u = sibling[u])
+                        if (u != heavy) pending.push_back(u);
+                    v = heavy;
                 }
             }
         }
-        // Only the acyclic part needs lifting, hence O(log N) levels.
-        int max_depth = 0;
-        for (int d : depth_) max_depth = std::max(max_depth, d);
-        lift_.build(p_, static_cast<K>(max_depth));
     }
     int size() const { return static_cast<int>(p_.size()); }
     int next_vertex(int v) const { check(v); return p_[v]; }
-    int cycle_id(int v) const { check(v); return cid_[v]; }
+    int cycle_id(int v) const { check(v); return info_[v].id; }
     int cycle_size(int v) const { return static_cast<int>(cycles_[cycle_id(v)].size()); }
     bool is_on_cycle(int v) const { return dist_to_cycle(v) == 0; }
-    int cycle_entry(int v) const { check(v); return entry_[v]; }
-    // The entry's position is returned also for vertices outside the cycle.
-    int cycle_pos(int v) const { check(v); return pos_[v]; }
-    int dist_to_cycle(int v) const { check(v); return depth_[v]; }
+    int cycle_entry(int v) const {
+        check(v);
+        return cycles_[info_[v].id][info_[v].pos];
+    }
+    int cycle_pos(int v) const { check(v); return info_[v].pos; }
+    int dist_to_cycle(int v) const { check(v); return info_[v].depth; }
     const std::vector<int>& get_cycle(int id) const { return cycles_.at(id); }
     const std::vector<std::vector<int>>& get_cycles() const { return cycles_; }
     int component_id(int v) const { return cycle_id(v); }
@@ -102,40 +133,51 @@ public:
     int orbit_size(int v) const { return dist_to_cycle(v) + cycle_size(v); }
     int dist(int u, int v) const {
         if (!same_component(u, v)) return -1;
-        if (depth_[v] == 0) {
-            int c = cycle_size(v);
-            int delta = pos_[v] - pos_[u];
-            if (delta < 0) delta += c;
-            return depth_[u] + delta;
+        const Vertex& a = info_[u];
+        const Vertex& b = info_[v];
+        if (!b.depth) {
+            int delta = b.pos - a.pos;
+            if (delta < 0) delta += static_cast<int>(cycles_[b.id].size());
+            return a.depth + delta;
         }
-        if (tin_[v] <= tin_[u] && tin_[u] < tout_[v])
-            return depth_[u] - depth_[v];
-        return -1;
+        return b.in <= a.in && a.in < b.in + b.subtree ? a.depth - b.depth : -1;
     }
     bool reachable(int u, int v) const { return dist(u, v) != -1; }
     int jump(int v, K k) const {
         check(v);
-        K d = static_cast<K>(depth_[v]);
-        if (k < d) return lift_.to(v, k);
-        const auto& c = cycles_[cid_[v]];
-        return c[(static_cast<K>(pos_[v]) + (k - d) % c.size()) % c.size()];
+        if (!k) return v;
+        const Vertex& a = info_[v];
+        K d = a.depth;
+        if (k < d) return ancestor(v, static_cast<int>(k));
+        const auto& c = cycles_[a.id];
+        k -= d;
+        if (k >= c.size()) k %= c.size();
+        k += a.pos;
+        if (k >= c.size()) k -= c.size();
+        return c[k];
     }
     int to(int v, K k) const { return jump(v, k); }
-    // Simultaneous movement, including t=0; -1 means never.
+
+    // Different depths can coincide only after both walkers enter the cycle.
+    // Equal depths with the same entry meet at their first common ancestor.
     int first_meeting(int u, int v) const {
         if (!same_component(u, v)) return -1;
         if (u == v) return 0;
-        int d = std::max(depth_[u], depth_[v]);
-        if (jump(u, d) != jump(v, d)) return -1;
-        if (depth_[u] != depth_[v]) return d;
-        int t = 0;
-        for (int b = doubling_detail::bit_width(d) - 1; b >= 0; --b) {
-            int len = static_cast<int>(K(1) << b);
-            if (len > d - t) continue;
-            int a = lift_.next[b][u], z = lift_.next[b][v];
-            if (a != z) { t += len; u = a; v = z; }
+        if (info_[u].depth < info_[v].depth) std::swap(u, v);
+        int d = info_[u].depth, delta = d - info_[v].depth;
+        if (delta) {
+            int c = static_cast<int>(cycles_[info_[u].id].size());
+            int offset = info_[u].pos - info_[v].pos;
+            if (offset < 0) offset += c;
+            return delta % c == offset ? d : -1;
         }
-        return t + 1;
+        if (info_[u].pos != info_[v].pos) return -1;
+        while (info_[u].head != info_[v].head) {
+            int a = info_[u].head, b = info_[v].head;
+            if (info_[a].depth > info_[b].depth) u = p_[a];
+            else v = p_[b];
+        }
+        return d - std::min(info_[u].depth, info_[v].depth);
     }
     std::vector<int> get_orbit(int v) const {
         int n = orbit_size(v);
