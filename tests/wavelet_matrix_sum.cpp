@@ -180,7 +180,72 @@ static void random_cases() {
     }
 }
 
+template <bool Dynamic>
+static void batch_cases() {
+    WaveletMatrixSum<int, Weight, Dynamic> wm;
+    RectangleSum<int, Weight, Dynamic> rs;
+    CHECK(wm.count_sum_le_batch({}).empty() && rs.sum_batch({}).empty());
+    // 複数ブロックをまたぎ、長方形の上下両側を処理する。
+    wm.build({1, 3, 5}, {1, 10, 100});
+    rs.build({{0, 1, 1}, {0, 3, 10}, {0, 5, 100}});
+    std::vector<std::tuple<int, int, int>> many(17001, {0, 3, 3});
+    std::vector<std::tuple<int, int, int, int>> areas(17001, {0, 3, 1, 4});
+    for (auto answer : wm.count_sum_le_batch(many)) CHECK(answer == std::make_pair(2, 11LL));
+    CHECK(rs.sum_batch(areas) == std::vector<Weight>(areas.size(), 10));
+    for (int n : {0, 1, 64, 65, 4097, 3}) {
+        std::vector<int> keys(n);
+        std::vector<Point> points;
+        std::vector<Weight> weights(n);
+        for (int i = 0; i < n; ++i) {
+            int x = i % 4 ? int(rng()) : 0;
+            keys[i] = i % 5 ? int(rng()) : 0;
+            weights[i] = pick(1000) - 500;
+            points.emplace_back(x, keys[i], weights[i]);
+        }
+        wm.build(keys, weights);
+        rs.build(points);
+        if constexpr (Dynamic) {
+            for (int i = 0; i < n; i += 3) {
+                wm.add(i, 42);
+                rs.set(i, weights[i] += 42);
+            }
+        }
+        std::vector<std::tuple<int, int, int>> bounds;
+        std::vector<std::tuple<int, int, int, int>> rects;
+        std::vector<std::pair<int, Weight>> expected;
+        std::vector<Weight> sums;
+        for (int j = 0; j < 515; ++j) {
+            int l = pick(n + 1), r = pick(n + 1);
+            if (l > r) std::swap(l, r);
+            const int x = j % 17 ? int(rng()) : INT_MIN;
+            const int y = j % 11 ? int(rng()) : INT_MAX;
+            int xl = int(rng()), xr = int(rng());
+            if (j % 13 && xl > xr) std::swap(xl, xr);
+            const int yl = std::min(x, y), yr = std::max(x, y);
+            bounds.emplace_back(l, r, j % 2 ? x : y);
+            rects.emplace_back(xl, yl, xr, yr);
+            int cnt = 0;
+            Weight total = 0, area = 0;
+            for (int i = 0; i < n; ++i) {
+                if (l <= i && i < r && keys[i] <= std::get<2>(bounds.back())) {
+                    ++cnt;
+                    total += weights[i];
+                }
+                int px = std::get<0>(points[i]);
+                if (xl <= px && px < xr && yl <= keys[i] && keys[i] < yr) area += weights[i];
+            }
+            expected.emplace_back(cnt, total);
+            sums.push_back(area);
+            CHECK(rs.sum(xl, yl, xr, yr) == area);
+        }
+        CHECK(wm.count_sum_le_batch(bounds) == expected);
+        CHECK(rs.sum_batch(rects) == sums);
+    }
+}
+
 int main() {
     boundary_cases();
     random_cases();
+    batch_cases<false>();
+    batch_cases<true>();
 }
