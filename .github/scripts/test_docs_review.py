@@ -8,6 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
+from docs_plan import plan
 from docs_review import combine, request
 
 HEAD = "a" * 40
@@ -20,12 +21,16 @@ class ReviewTest(unittest.TestCase):
         report = {"head": HEAD, "findings": [B, A]}
         items = combine(HEAD, [report, {"head": HEAD, "findings": [A]}])
         text = request(HEAD, items)
-        self.assertTrue(text.startswith("@claude docs parallel docs/A.md docs/B.md\n"))
+        workers = plan(HEAD, text)["include"]
+        self.assertEqual([json.loads(w["paths"]) for w in workers], [["docs/A.md"], ["docs/B.md"]])
+        self.assertEqual([w["effort"] for w in workers], ["medium", "medium"])
         self.assertEqual(text.count(A["message"]), 1)
         self.assertEqual(text.count(B["message"]), 1)
         self.assertIn(HEAD, text)
         self.assertEqual(request(HEAD, combine(HEAD, [{"head": HEAD, "findings": []}])), "")
-        self.assertTrue(request(HEAD, items[:1]).startswith("@claude docs serial\n"))
+        single = request(HEAD, items[:1])
+        self.assertTrue(single.startswith("@claude docs serial effort=medium\n"))
+        self.assertEqual(plan(HEAD, single)["include"][0]["effort"], "medium")
 
     def test_stale_or_invalid(self):
         with self.assertRaises(ValueError):
