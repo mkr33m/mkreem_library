@@ -94,7 +94,11 @@ struct Writer {
     bool clipped = false;
 
     std::size_t remaining() const { return used < max_chars ? max_chars - used : 0; }
-    bool full() const { return !remaining(); }
+    bool can_write() {
+        if (remaining()) return true;
+        clipped = true;
+        return false;
+    }
     Writer& operator<<(SV s) {
         if (s.size() > remaining()) {
             s = s.substr(0, remaining());
@@ -110,11 +114,11 @@ struct Writer {
         return *this;
     }
     Writer& operator<<(char c) {
-        if (used < sizeof(buf) && !full()) buf[used++] = c;
+        if (used < sizeof(buf) && remaining()) buf[used++] = c;
         else *this << SV(&c, 1);
         return *this;
     }
-    template<class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
+    template<class T, std::enable_if_t<std::is_integral_v<T> && (sizeof(T) <= 8), int> = 0>
     Writer& operator<<(T n) {
         if (used + 20 <= sizeof(buf) && remaining() >= 20) {
             used = std::to_chars(buf + used, buf + used + 20, +n).ptr - buf;
@@ -167,7 +171,7 @@ template<class T> constexpr bool is_signed_int = std::is_signed_v<T> || std::is_
 inline void render_quoted(Writer& w, const char* data, std::size_t n,
                           char quote, bool c_string = false) {
     w << quote;
-    for (std::size_t i = 0; i < n && !w.full(); ++i) {
+    for (std::size_t i = 0; i < n && w.can_write(); ++i) {
         const unsigned char c = static_cast<unsigned char>(data[i]);
         if (c_string && c == 0) break;
         if (c == quote || c == '\\') {
@@ -193,9 +197,9 @@ auto magnitude(T x) {
     return n;
 }
 template<class T>
-void number(Writer& w, T x) {
+void number(Writer& w, T x, bool symbols = symbolic) {
     auto n = magnitude(x);
-    if (symbolic && (n == 1000390039ULL || n == 1000000039000000039ULL)) {
+    if (symbols && (n == 1000390039ULL || n == 1000000039000000039ULL)) {
         if constexpr (is_signed_int<T>) if (x < 0) w << '-';
         w << (n == 1000390039ULL ? "INF" : "LLINF");
     } else if constexpr (sizeof(T) <= 8) w << +x;
@@ -220,7 +224,7 @@ inline constexpr bool has<T, Probe, std::void_t<Probe<T>>> = true;
 
 template<class T> using Ref = const T&;
 template<class T> using Fields = decltype(std::declval<Ref<T>>().mkreem_debug_fields(std::declval<Writer&>(), 0));
-template<class T> using Mint = std::enable_if_t<std::is_integral_v<
+template<class T> using Mint = std::enable_if_t<integer<
     std::decay_t<decltype(std::declval<Ref<T>>().val())>>, decltype(T::mod())>;
 template<class T> using Printable = decltype(std::declval<std::ostream&>() << std::declval<Ref<T>>());
 template<class T> using Iterable = decltype(begin(std::declval<Ref<T>>()), end(std::declval<Ref<T>>()));
@@ -247,18 +251,18 @@ void range(Writer& w, const T& x, std::size_t depth) {
     std::size_t head = max_elements;
     if constexpr (both) if (std::size(x) > max_elements) head -= max_elements / 2;
     w << (has<T, Key> ? '{' : '[');
-    for (std::size_t i = 0; i < head && it != last && !w.full(); ++i, ++it) {
-        if (i) w << ", ";
+    for (std::size_t i = 0; i < head && it != last && w.can_write(); ++i, ++it) {
+        if (i) w << ',' << ' ';
         item(*it);
     }
-    bool more = it != last && !w.full();
+    bool more = it != last && w.can_write();
     if (more) {
         w << (head ? ", ..." : "...");
         if constexpr (both) {
             auto tail = last;
             for (std::size_t k = 0; k < max_elements / 2; ++k) --tail;
-            for (; tail != last && !w.full(); ++tail) {
-                w << ", ";
+            for (; tail != last && w.can_write(); ++tail) {
+                w << ',' << ' ';
                 item(*tail);
             }
         }
@@ -329,7 +333,7 @@ void extra(Writer& w, const std::variant<Ts...>& x, std::size_t depth) {
 }
 template<std::size_t N>
 void extra(Writer& w, const std::bitset<N>& x, std::size_t) {
-    for (std::size_t i = N; i && !w.full(); --i) w << (x[i - 1] ? '1' : '0');
+    for (std::size_t i = N; i && w.can_write(); --i) w << (x[i - 1] ? '1' : '0');
 }
 template<class T>
 void extra(Writer& w, const std::reference_wrapper<T>& x, std::size_t depth) {
@@ -344,7 +348,7 @@ void extra(Writer& w, const T& x, std::size_t) {
 
 template<class T>
 void render(Writer& w, const T& x, std::size_t depth) {
-    if (w.full()) return;
+    if (!w.can_write()) return;
     if (depth >= max_depth) {
         w << "...";
         return;
@@ -372,7 +376,7 @@ void render(Writer& w, const T& x, std::size_t depth) {
         } else if constexpr (std::is_function_v<std::remove_pointer_t<U>>) w << "<function>";
         else w.stream(const_cast<const void*>(static_cast<const volatile void*>(x)));
     } else if constexpr (has<U, Mint>) {
-        w << +x.val();
+        number(w, +x.val(), false);
     } else if constexpr (has<U, Iterable>) range(w, x, depth);
     else extra(w, x, depth);
 }
@@ -382,8 +386,8 @@ void view_slice(Writer& w, const T& x, int l, int r) {
     auto start = std::size_t(std::max(l, 0));
     auto stop = std::min<std::size_t>(std::max(r, 0), std::size(x));
     w << '[';
-    for (auto i = start; i < stop && !w.full(); ++i) {
-        if (i != start) w << ", ";
+    for (auto i = start; i < stop && w.can_write(); ++i) {
+        if (i != start) w << ',' << ' ';
         if (i - start >= max_elements) { w << "..."; break; }
         w << i << ": ";
         render(w, x[i], 1);
@@ -395,16 +399,16 @@ template<class Test>
 void bits(Writer& w, std::size_t n, Test test) {
     w << "0b";
     std::size_t count = 0;
-    for (auto i = n; i && !w.full(); --i) {
+    for (auto i = n; i && w.can_write(); --i) {
         const bool on = test(i - 1);
         count += on;
         w << (on ? '1' : '0');
     }
     w << " (popcount=" << count << ", set=[";
     std::size_t k = 0;
-    for (std::size_t i = 0; i < n && k < count && !w.full(); ++i) {
+    for (std::size_t i = 0; i < n && k < count && w.can_write(); ++i) {
         if (!test(i)) continue;
-        if (k) w << ", ";
+        if (k) w << ',' << ' ';
         if (k++ >= max_elements) { w << "..."; break; }
         w << i;
     }
@@ -469,20 +473,20 @@ void view_grid(Writer& w, const T& x, int top = 0, int bottom = std::numeric_lim
     }
     if (widths.empty() && rows.size() == r2 - r1 && !more_cols) { w << "[]"; return; }
     auto put = [&](SV s, std::size_t span) {
-        for (auto i = s.size(); i < span && !w.full(); ++i) w << ' ';
+        for (auto i = s.size(); i < span && w.can_write(); ++i) w << ' ';
         w << s;
     };
     const auto digits = std::to_string(r2 - 1).size();
     put("", digits);
     w << " |";
-    for (std::size_t j = 0; j < widths.size() && !w.full(); ++j)
+    for (std::size_t j = 0; j < widths.size() && w.can_write(); ++j)
         put(std::to_string(c1 + j), widths[j] + 1);
     if (more_cols) w << " ...";
-    for (std::size_t i = 0; i < rows.size() && !w.full(); ++i) {
+    for (std::size_t i = 0; i < rows.size() && w.can_write(); ++i) {
         w << '\n';
         put(std::to_string(r1 + i), digits);
         w << " |";
-        for (std::size_t j = 0; j < rows[i].size() && !w.full(); ++j) put(rows[i][j], widths[j] + 1);
+        for (std::size_t j = 0; j < rows[i].size() && w.can_write(); ++j) put(rows[i][j], widths[j] + 1);
         if (c1 + rows[i].size() < std::min(c2, width(r1 + i))) w << " ...";
     }
     if (rows.size() < r2 - r1) w << "\n...";
@@ -566,7 +570,7 @@ struct Diff {
     std::vector<std::size_t> path;
 
     bool next() {
-        if (++count > max_elements || w.full()) return false;
+        if (++count > max_elements || !w.can_write()) return false;
         w << "\n  ";
         for (auto index : path) w << '[' << index << ']';
         if (!path.empty()) w << ' ';
@@ -593,8 +597,6 @@ struct Diff {
         else if constexpr (char_array<B>) visit(a, text(b));
         else if constexpr (has<A, Iterable> && has<B, Iterable> &&
                       !has<A, Key> && !has<B, Key>) {
-            using std::begin;
-            using std::end;
             auto i = begin(a);
             auto j = begin(b);
             auto left = end(a);

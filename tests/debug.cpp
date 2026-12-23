@@ -134,6 +134,13 @@ void test_types() {
     expect({"-170141183460469231731687303715884105728",
             "340282366920938463463374607431768211455", "998244352"});
 
+    struct WideMint {
+        static __uint128_t mod() { return __uint128_t(1) << 110; }
+        __uint128_t val() const { return __uint128_t(1) << 100; }
+    };
+    debug(WideMint{});
+    expect({"1267650600228229401496703205376"});
+
     std::queue<int> q;
     std::stack<int> st;
     minpq<int> pq;
@@ -194,6 +201,14 @@ void test_limits() {
     debug(deep);
     expect({"98765"});
 
+    debug::set_max_chars(4);
+    int x = 1;
+    debug(x);
+    CHECK_TEST(log_stream.str() == "x...\n");
+    expect({});
+    debug::debug_print(std::bitset<8>(255));
+    CHECK_TEST(log_stream.str() == "1...");
+    expect({});
     debug::set_max_chars(80);
     std::string long_text(10000, 'x');
     debug(long_text);
