@@ -33,7 +33,7 @@ auto run_length_decode(const std::vector<std::pair<T, Count>>& runs) {
     std::conditional_t<std::is_void_v<Result>, Default, Result> a;
     std::size_t n = 0;
     for (const auto& run : runs) {
-        assert(run.second >= 0 && static_cast<std::size_t>(run.second) <= a.max_size() - n);
+        assert(run.second >= 0 && static_cast<unsigned __int128>(run.second) <= a.max_size() - n);
         n += run.second;
     }
     a.reserve(n);

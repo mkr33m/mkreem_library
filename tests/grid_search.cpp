@@ -25,6 +25,9 @@ int main() {
     assert(ring.bfs({0, 0}, '#', V{{1, 1}, {0, 2}, {INT_MAX, INT_MIN}})(0, 2) == 1);
     auto big = ring.dijkstra({0, 0}, [](P, P) { return LLONG_MAX - 1; });
     assert(big(0, 1) == LLONG_MAX - 1 && !big.reachable(0, 2));
+    assert(!ring.dijkstra<int>({0, 0}, [](P, P) { return 1LL << 32; }).reachable(0, 1));
+    assert(!ring.dijkstra({0, 0}, [](P, P) { return ULLONG_MAX; }).reachable(0, 1));
+    assert(ring.dijkstra<double>({0, 0}, [](P, P) { return 0.5; })(0, 2) == 1);
     auto none = ring.bfs({0, 0}, '#', G::dirs4, false);
     assert(none.prev.empty() && none.path_to({0, 1}).empty() && none(0, 1) == 1);
     G other({".#", "#."});

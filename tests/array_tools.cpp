@@ -149,6 +149,8 @@ int main() {
         auto lo = sliding_argmin(asc, k), hi = sliding_argmax(asc, k);
         for (int i = 0; i + k <= 2048; ++i) assert(lo[i] == i && hi[i] == i + k - 1);
     }
+    vector<long long> cancel{-LLONG_MAX, LLONG_MAX};
+    assert(subarray_min_sum(cancel) == -LLONG_MAX && subarray_max_sum(cancel) == LLONG_MAX);
     vector<int> rev(100000);
     iota(rev.rbegin(), rev.rend(), 0);
     assert(inversion_count(rev) == 4999950000LL);
@@ -181,6 +183,9 @@ int main() {
             assert(bit.upper_bound(target) == upper_bound(pref.begin(), pref.end(), target) - pref.begin());
         }
     }
+    const __int128 wide = __int128(1) << 126;
+    RangeAddFenwick<__int128> huge(vector<__int128>{-wide, wide});
+    assert(huge.all_sum() == 0 && huge.get(0) == -wide && huge.get(1) == wide);
     RangeAddFenwick<long long> limits(vector<long long>{LLONG_MIN, LLONG_MAX});
     assert(limits.all_sum() == -1);
     limits.add(0, 1, 3);

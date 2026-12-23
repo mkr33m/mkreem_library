@@ -4,10 +4,15 @@
 #include <cassert>
 #include <functional>
 #include <limits>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace monotonic_detail {
+// 最終結果が Sum に収まっても各項の積がはみ出すことがある。
+template<class Sum>
+using Accumulator = std::conditional_t<std::is_integral_v<Sum> &&
+    std::is_signed_v<Sum> && sizeof(Sum) <= 8, __int128, Sum>;
 template<class A>
 int length(const A& a) {
     assert(a.size() <= static_cast<std::size_t>(std::numeric_limits<int>::max()));
@@ -85,17 +90,19 @@ template<class A> auto subarray_max_counts(const A& a, bool leftmost = true) {
 
 template<class Sum = long long, class A>
 Sum subarray_min_sum(const A& a) {
-    Sum result{};
+    using Acc = monotonic_detail::Accumulator<Sum>;
+    Acc result{};
     monotonic_detail::contributions(a, std::less<>{}, true,
-        [&](int i, long long count) { result += Sum(a[i]) * Sum(count); });
-    return result;
+        [&](int i, long long count) { result += Acc(a[i]) * Acc(count); });
+    return Sum(result);
 }
 template<class Sum = long long, class A>
 Sum subarray_max_sum(const A& a) {
-    Sum result{};
+    using Acc = monotonic_detail::Accumulator<Sum>;
+    Acc result{};
     monotonic_detail::contributions(a, std::greater<>{}, true,
-        [&](int i, long long count) { result += Sum(a[i]) * Sum(count); });
-    return result;
+        [&](int i, long long count) { result += Acc(a[i]) * Acc(count); });
+    return Sum(result);
 }
 
 #endif // MonotonicStack_HPP

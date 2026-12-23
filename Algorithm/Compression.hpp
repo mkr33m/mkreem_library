@@ -19,7 +19,7 @@ template<class T>
 void normalize(std::vector<T>& a) {
     if (!std::is_sorted(a.begin(), a.end())) std::sort(a.begin(), a.end());
     a.erase(std::unique(a.begin(), a.end(),
-        [](const T& x, const T& y) { return !(x < y); }), a.end());
+        [](const T& x, const T& y) { return !(x < y) && !(y < x); }), a.end());
 }
 
 // rank[i] は a[i] の順位。必要なときだけ逆変換表も保存する。

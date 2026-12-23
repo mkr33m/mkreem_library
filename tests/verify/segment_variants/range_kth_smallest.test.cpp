@@ -1,6 +1,6 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/range_kth_smallest
+#include "../../../Algorithm/Compression.hpp"
 #include "../../../DataStructure/PersistentSegtree.hpp"
-#include <algorithm>
 #include <iostream>
 #include <vector>
 
@@ -14,14 +14,9 @@ int main() {
     std::cin >> n >> q;
     std::vector<int> a(n);
     for (int& x : a) std::cin >> x;
-    auto sorted = a;
-    std::sort(sorted.begin(), sorted.end());
-    sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+    auto [ids, sorted] = compress_with_values(a);
     PersistentSegtree<int, merge_count, zero> seg(int(sorted.size()));
-    for (int x : a) {
-        int i = int(std::lower_bound(sorted.begin(), sorted.end(), x) - sorted.begin());
-        seg.add(i, 1);
-    }
+    for (int i : ids) seg.add(i, 1);
     while (q--) {
         int l, r, k;
         std::cin >> l >> r >> k;

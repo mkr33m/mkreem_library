@@ -50,7 +50,7 @@ InversionCounts inversion_counts(const std::vector<T>& a) {
         InversionCounts result{std::vector<int>(n), std::vector<int>(n)};
         if (!n) return result;
         int m = 1 + *std::max_element(ids.begin(), ids.end());
-        std::vector<int> less(m + 1);
+        std::vector<int> less(std::size_t(m) + 1);
         for (int x : ids) ++less[x + 1];
         for (int i = 0; i < m; ++i) less[i + 1] += less[i];
         std::vector<int> seen(m);

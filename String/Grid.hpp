@@ -376,8 +376,20 @@ private:
                     if (!passable(rule, int(y), int(x))) continue;
                 } else {
                     if (out.dist[to] <= d) continue;
-                    cost = rule(Coord{i, j}, Coord{int(y), int(x)});
-                    if (cost < 0) continue;
+                    auto raw = rule(Coord{i, j}, Coord{int(y), int(x)});
+                    using Weight = decltype(raw);
+                    static_assert(!std::is_floating_point_v<Weight> || std::is_floating_point_v<Cost>,
+                                  "floating weights require dijkstra<double> or dijkstra<long double>");
+                    if constexpr (std::numeric_limits<Weight>::is_signed)
+                        if (raw < 0) continue;
+                    // 変換してから調べると大きい重みが小さな正数に化ける。
+                    if constexpr (std::is_floating_point_v<Weight>) {
+                        if (!(raw < Result::inf)) continue;
+                    } else if constexpr (std::numeric_limits<Cost>::is_integer &&
+                                         std::numeric_limits<Weight>::digits > std::numeric_limits<Cost>::digits) {
+                        if (raw >= Weight(Result::inf)) continue;
+                    }
+                    cost = Cost(raw);
                     if constexpr (Mode == Search::Binary) assert(cost == 0 || cost == 1);
                     if (cost >= Result::inf - d || out.dist[to] <= d + cost) continue;
                 }
