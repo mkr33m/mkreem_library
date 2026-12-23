@@ -21,36 +21,46 @@ documentation_of: //Algorithm/Doubling.hpp
 | 状態が整数でない、または範囲が巨大 | `SparseDoubling` |
 | 終端なしで $k$ が $2^{64}$ 近くになる、サイクルの情報が欲しい | `FunctionalGraph`, `FunctionalGraphMonoid`, `FunctionalGraphGroup` |
 | 木の祖先・パス上の移動と積 | `TreeDoubling` |
+| 次の頂点や値を途中で書き換える（`set_next`, `set_value`） | [DynamicDoubling](https://mkr33m.github.io/mkreem_library/Algorithm/DynamicDoubling.hpp.html)（本体は [DynamicFunctionalGraph](https://mkr33m.github.io/mkreem_library/Graph/DynamicFunctionalGraph.hpp.html)） |
+
+`Doubling` は構築後に表を書き換えられません。更新と問い合わせが交互に来るときは、上の動的版を使います。動的版は償却 $O(\log(N+1))$ ですが、静的な問い合わせだけなら `Doubling` の表引きの方が単純です。
 
 ## 使用例
 
 ```cpp
+#include <iostream>
 #include "Algorithm/Doubling.hpp"
-
-std::vector<int> p{1, 2, 0};          // 0 -> 1 -> 2 -> 0
-Doubling<> db(p, 100000);             // 100000 回まで問い合わせ可能
-int a = db.to(0, 4);                  // 1
-db.reserve(UINT64_MAX);               // 上限を 64 bit 全域へ拡張（不足段のみ追加）
-int b = db.to(0, UINT64_MAX);         // 0（UINT64_MAX は 3 の倍数）
 
 constexpr auto add = [](long long x, long long y) { return x + y; };
 constexpr auto zero = [] { return 0LL; };
-const Doubling<long long, add, zero> agg(p, {10, 20, 30}, 100);
-auto [v, sum] = agg.jump(0, 4);       // v = 1, sum = 10+20+30+10 = 70
-auto k = agg.max_right(0, [](long long s) { return s <= 55; }, 100);       // 2
-auto f = agg.first_false(0, [](long long s) { return s <= 55; }, 100);     // 3
-auto m = agg.min_steps(0, [](long long s) { return s >= 60; }, 100);       // 3
-auto [steps, dest, acc] =
-    agg.max_right_jump(0, [](long long s) { return s <= 55; }, 100);       // 2, 2, 30
+
+int main() {
+    std::vector<int> p{1, 2, 0};          // 0 -> 1 -> 2 -> 0
+    Doubling<> db(p, 100000);             // 100000 回まで問い合わせ可能
+    std::cout << db.to(0, 4) << "\n";     // 1
+    db.reserve(UINT64_MAX);               // 上限を 64 bit 全域へ拡張（不足段のみ追加）
+    std::cout << db.to(0, UINT64_MAX) << "\n";  // 0（UINT64_MAX は 3 の倍数）
+
+    const Doubling<long long, add, zero> agg(p, {10, 20, 30}, 100);
+    auto [v, sum] = agg.jump(0, 4);       // v = 1, sum = 10+20+30+10 = 70
+    std::cout << v << " " << sum << "\n";
+    auto k = agg.max_right(0, [](long long s) { return s <= 55; }, 100);       // 2
+    auto f = agg.first_false(0, [](long long s) { return s <= 55; }, 100);     // 3
+    auto m = agg.min_steps(0, [](long long s) { return s >= 60; }, 100);       // 3
+    std::cout << k << " " << *f << " " << *m << "\n";
+    auto [steps, dest, acc] =
+        agg.max_right_jump(0, [](long long s) { return s <= 55; }, 100);       // 2, 2, 30
+    std::cout << steps << " " << dest << " " << acc << "\n";
+
+    // 終端がある場合
+    const Doubling<long long, add, zero> t({1, -1}, {10, 20}, 8);
+    auto [v2, s2] = t.jump(0, 5);         // v2 = -1, s2 = 30（存在する頂点 0, 1 の値だけ）
+    auto path = t.get_path(0, 5);         // {0, 1}
+    std::cout << v2 << " " << s2 << " " << path.size() << "\n";
+}
 ```
 
-終端がある場合です。
-
-```cpp
-const Doubling<long long, add, zero> t({1, -1}, {10, 20}, 8);
-auto [v2, s2] = t.jump(0, 5);         // v2 = -1, s2 = 30（存在する頂点 0, 1 の値だけ）
-auto path = t.get_path(0, 5);         // {0, 1}
-```
+出力は `1`、`0`、`1 70`、`2 3 3`、`2 2 30`、`-1 30 2` の順です（コンパイル・実行はしていません。値は手計算です）。
 
 ## 構築
 
@@ -134,3 +144,9 @@ $N=200000$、`long long` の値（`next` は 4 バイト、`db` は 8 バイト�
 | `UINT64_MAX` | 64 | 153.6 |
 
 必要な回数だけを `max_k` に渡すと、省略時よりテーブルが約 70% 小さくなります。実行時間の比較は今回の改訂では測定していないので載せません。
+
+## 実装メモ
+
+- 構築では、各段の移動先と積を 1 回のループで同時に作ります。算術型（`bool` を除く）の `S` は行を先に確保して代入し、それ以外の型は既定構築を要求せずに値から作ります。
+- 移動先だけを持つ版は、終端 $-1$ が 1 つもなければ終端判定を省いた経路を使います。
+- `to_all`, `jump_all`, `prod_all` は立っているビットの段ごとに全頂点をまとめて進めます。結果は従来と同じです。
