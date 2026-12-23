@@ -58,8 +58,9 @@ template <int P>
 void mod_cases() {
     using T = atcoder::static_modint<P>;
     using M = Mat<T>;
-    for (int k : {1, 7, 8, 9, 10, 17, 33, 129, 257, 513}) {
+    for (int k : {1, 7, 8, 9, 10, 17, 32, 33, 129, 257, 513, 2048, 2049}) {
         int n = 19, m = k % 3 ? 31 : 131;
+        if (k >= 2048) m = 17;
         M a(n,k), b(k,m);
         for (int trial = 0; trial < 3; ++trial) {
             for (int i = 0; i < n; ++i)
@@ -79,6 +80,23 @@ void mod_cases() {
                 for (int j = 0; j < m; ++j) assert(z[i*m+j] == c(i,j));
         }
     }
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+    if (__builtin_cpu_supports("avx2")) {
+        // 再帰の葉を 6 行・8 列のどちらでも割り切れないサイズにする。
+        constexpr int n = 88;
+        M a(n,n), b(n,n);
+        std::vector<T> x(n*n), y(n*n), z(n*n), work(n*n);
+        for (int i = 0; i < n*n; ++i) {
+            x[i] = a(i/n,i%n) = rng()%3 ? rng() : P-1;
+            y[i] = b(i/n,i%n) = rng()%3 ? rng() : P-1;
+        }
+        auto expected = naive(a,b);
+        for (int depth : {1,2,3}) {
+            matrix_detail::strassen(x.data(), y.data(), z.data(), n, work.data(), depth);
+            for (int i = 0; i < n*n; ++i) assert(z[i] == expected(i/n,i%n));
+        }
+    }
+#endif
     if constexpr (matrix_detail::prime_mod(P)) {
         M a(55,55);
         for (int i = 0; i < 55; ++i)
@@ -438,6 +456,11 @@ void check_fast_paths() {
 }
 
 int main() {
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+    if (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512ifma"))
+        std::cout << "testing AVX-512 IFMA\n";
+    if (__builtin_cpu_supports("avx2")) std::cout << "testing AVX2 and Strassen\n";
+#endif
     check_fast_paths();
     check_panels<998244353>();
     check_panels<2147483647>();

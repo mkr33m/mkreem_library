@@ -34,6 +34,29 @@ Mat<T> generate(int n, int m) {
 int main() {
     auto a = generate(1024,1024), b = generate(1024,1024);
     run("product1024", [&] { return a*b; });
+#if defined(MEASURE_STRASSEN) && defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+    if (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512ifma"))
+        std::cerr << "AVX-512 IFMA enabled\n";
+    if (__builtin_cpu_supports("avx2")) {
+        for (int n : {256,512,1024}) {
+            std::vector<Mint> x(n*n), y(n*n), z(n*n), ref;
+            for (int i = 0; i < n*n; ++i) {
+                x[i] = a(i/n,i%n);
+                y[i] = b(i/n,i%n);
+            }
+            for (int depth = 0; depth <= 3; ++depth) {
+                auto name = "depth" + std::to_string(depth) + "_" + std::to_string(n);
+                run(name.c_str(), [&] {
+                    std::vector<Mint> work(depth ? n*n : 0);
+                    matrix_detail::strassen(x.data(), y.data(), z.data(), n, work.data(), depth);
+                    return z.data();
+                }, n == 256 ? 6 : 1);
+                if (!depth) ref = z;
+                else if (z != ref) throw std::logic_error("Strassen mismatch");
+            }
+        }
+    }
+#endif
     auto c = generate(511,517), d = generate(517,255);
     run("product511x517x255", [&] { return c*d; }, 3);
     auto e = generate<atcoder::modint1000000007>(512,512);

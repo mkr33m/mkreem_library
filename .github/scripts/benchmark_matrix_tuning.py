@@ -36,7 +36,8 @@ def main():
         for label, root in [("before", old), ("after", ROOT)]:
             exe, io = tmp / (label + ".exe"), tmp / (label + "_io.exe")
             includes = ["-I" + str(root), "-I."]
-            subprocess.run([*cmd, *includes, "benchmarks/matrix_tuning.cpp.in", "-o", exe], check=True)
+            extra = ["-DMEASURE_STRASSEN"] if label == "after" else []
+            subprocess.run([*cmd, *includes, *extra, "benchmarks/matrix_tuning.cpp.in", "-o", exe], check=True)
             subprocess.run([*cmd, *includes, root / driver, "-o", io], check=True)
             bins.append((exe, io))
         rng = random.Random(20261223)
@@ -65,8 +66,9 @@ def main():
                     for name, ms in results.items():
                         samples[index].setdefault(name, []).append(float(ms))
         print("operation,before_ms,after_ms,speedup,before_samples,after_samples")
-        for name, x in samples[0].items():
-            y = samples[1][name]
+        for name, y in samples[1].items():
+            # For recursion depths, use the new AVX2 kernel without splitting as baseline.
+            x = samples[1]["depth0_" + name.split("_")[1]] if name.startswith("depth") else samples[0][name]
             print(f"{name},{median(x):.4f},{median(y):.4f},{median(x)/median(y):.3f},"
                   + " ".join(f"{t:.4f}" for t in x) + "," + " ".join(f"{t:.4f}" for t in y))
 
