@@ -172,7 +172,7 @@ public:
         const int n = mkreem_sequence_detail::length(a);
         // 既存の接頭辞分を除くとノード数の上限に収まる場合がある。
         const std::size_t upper = nodes.size() - free_count + n;
-        if (upper > INT_MAX && upper - max_lcp(a) > INT_MAX)
+        if (upper > INT_MAX && nodes.size() > 1 && upper - max_lcp(a) > INT_MAX)
             throw std::length_error("SparseTrie too large");
         int v = 0;
         nodes[0].pass += copies;
