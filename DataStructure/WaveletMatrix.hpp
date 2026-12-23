@@ -13,6 +13,9 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
 namespace wavelet_detail {
 
@@ -30,6 +33,80 @@ inline int popcount(std::uint64_t x) {
     return int((((x + (x >> 4)) & 0x0f0f0f0f0f0f0f0fULL) * 0x0101010101010101ULL) >> 56);
 #endif
 }
+
+// ソート済み整数列の上位ビットで探索範囲を狭める。重複や偏りがあっても最悪 O(log n)。
+template <class T>
+class BucketIndex {
+    static constexpr bool integer = std::is_integral_v<T> && !std::is_same_v<T, bool> && sizeof(T) <= 8;
+    std::vector<int> offsets_;
+    int shift_ = 0;
+
+    static std::uint64_t distance_from(T x, T base) {
+        return std::uint64_t(x) - std::uint64_t(base);
+    }
+
+public:
+    void build(const std::vector<T>& a) {
+        if constexpr (integer) {
+            offsets_.clear();
+            if (a.size() < 256) return;
+            const int w = width(distance_from(a.back(), a.front()));
+            const int bits = std::min({w, 16, width(a.size()) - 2});
+            shift_ = w - bits;
+            const int n = int(a.size());
+            offsets_.resize((1 << bits) + 1);
+            int next = 0;
+            for (int i = 0; i < n; ++i) {
+                const int b = int(distance_from(a[i], a.front()) >> shift_);
+                while (next <= b) offsets_[next++] = i;
+            }
+            std::fill(offsets_.begin() + next, offsets_.end(), n);
+        }
+    }
+    std::size_t memory_usage() const { return offsets_.capacity() * sizeof(int); }
+
+    template <bool Upper>
+    int find(const std::vector<T>& a, const T& x) const {
+        int lo = 0, hi = int(a.size());
+        if constexpr (integer) {
+            if (!offsets_.empty()) {
+                if (x < a.front()) return 0;
+                if (a.back() < x) return hi;
+                const int b = int(distance_from(x, a.front()) >> shift_);
+                lo = offsets_[b];
+                hi = offsets_[b + 1];
+                if (hi - lo <= 8) {
+                    int i = lo;
+                    for (; lo < hi; ++lo) i += Upper ? !(x < a[lo]) : a[lo] < x;
+                    return i;
+                }
+            }
+        }
+        if constexpr (Upper) return int(std::upper_bound(a.begin() + lo, a.begin() + hi, x) - a.begin());
+        else return int(std::lower_bound(a.begin() + lo, a.begin() + hi, x) - a.begin());
+    }
+};
+
+#if defined(__AVX2__)
+// mask の立った位置を元の順序で詰めるための、8 要素分の置換表。
+inline constexpr auto shuffle_indices = [] {
+    struct Table { std::uint64_t lane[256]{}; } table;
+    for (int m = 0; m < 256; ++m) {
+        int shift = 0;
+        for (int i = 0; i < 8; ++i) {
+            if ((m >> i) & 1) {
+                table.lane[m] |= std::uint64_t(i) << shift;
+                shift += 8;
+            }
+        }
+    }
+    return table;
+}();
+
+inline __m256i permutation(int mask) {
+    return _mm256_cvtepu8_epi32(_mm_cvtsi64_si128(shuffle_indices.lane[mask]));
+}
+#endif
 
 // 各値の元の位置をソートする。大きな整数列では 8 bit ごとの安定な基数ソート。
 template <class T>
@@ -61,7 +138,7 @@ std::vector<int> sorted_indices(const std::vector<T>& a) {
             return order;
         }
     }
-    std::sort(order.begin(), order.end(), [&](int i, int j) { return a[i] < a[j]; });
+    std::stable_sort(order.begin(), order.end(), [&](int i, int j) { return a[i] < a[j]; });
     return order;
 }
 
@@ -107,6 +184,9 @@ class WaveletMatrix {
     std::vector<Layer> layers_;
     std::vector<int> original_;
     std::vector<T> keys_;
+    wavelet_detail::BucketIndex<T> bounds_;
+    // 圧縮版で各値の最下段の範囲を記録。頻度が低い値は元の添字だけで検索できる。
+    std::vector<std::pair<int, int>> leaves_;
     Key min_{}, max_{};
     U base_ = 0;
 
@@ -192,12 +272,32 @@ class WaveletMatrix {
         return s.k;
     }
 
+    bool locate_leaf(int& l, int& r, U q) const {
+        if (leaves_.empty()) return false;
+        const auto [first, last] = leaves_[q];
+        if (last - first > 64) return false;
+        if (last - first == 1) {
+            const int pos = original_[first];
+            r = first + int(l <= pos && pos < r);
+            l = first;
+        } else {
+            const auto begin = original_.begin();
+            const auto it = std::lower_bound(begin + first, begin + last, l);
+            l = int(it - begin);
+            r = int(std::lower_bound(it, begin + last, r) - begin);
+        }
+        return true;
+    }
+
     void locate(int& l, int& r, const T& x) const {
         check(l, r);
         U q;
         if (!find_key(x, q)) {
             r = l;
             return;
+        }
+        if constexpr (Compressed) {
+            if (locate_leaf(l, r, q)) return;
         }
         int h = levels();
         for (const Layer& a : layers_) {
@@ -217,9 +317,10 @@ class WaveletMatrix {
 
     // 複数問を同じ段で進め、独立した rank の読み出しを並行させる。
     enum class Op { Kth, Less, Equal };
-    template <Op op, class X, class R>
-    std::vector<R> batch(const std::vector<std::tuple<int, int, X>>& queries) const {
-        constexpr int block = 256;
+    template <class> friend class RangeDistinct;
+    template <Op op, class R, class Request>
+    std::vector<R> batch(const std::vector<Request>& queries) const {
+        constexpr int block = 1024;
         Query work[block];
         int ids[block];
         std::vector<R> out;
@@ -228,7 +329,12 @@ class WaveletMatrix {
             const int len = int(std::min<std::size_t>(queries.size() - start, block));
             int n = 0;
             for (int i = 0; i < len; ++i) {
-                const auto& [l, r, x] = queries[start + i];
+                const auto& request = queries[start + i];
+                const int l = std::get<0>(request), r = std::get<1>(request);
+                const auto& x = [&]() -> const auto& {
+                    if constexpr (std::tuple_size_v<Request> == 2) return std::get<0>(request);
+                    else return std::get<2>(request);
+                }();
                 check(l, r);
                 if constexpr (op == Op::Kth) {
                     assert(0 <= x && x < r - l);
@@ -239,14 +345,25 @@ class WaveletMatrix {
                     const bool active = op == Op::Less ? bound<false>(x, q, res, r - l) : find_key(x, q);
                     out.push_back(res);
                     if (active) {
+                        if constexpr (Compressed && op == Op::Equal) {
+                            int left = l, right = r;
+                            if (locate_leaf(left, right, q)) {
+                                out.back() = right - left;
+                                continue;
+                            }
+                        }
                         ids[n] = i;
                         work[n++] = {l, r, 0, q};
                     }
                 }
             }
+            if (!n) continue;
             int h = levels();
             for (const Layer& a : layers_) {
                 --h;
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC unroll 4
+#endif
                 for (int i = 0; i < n; ++i) {
                     Query& s = work[i];
                     if constexpr (op == Op::Kth) kth_step(s, a);
@@ -270,16 +387,20 @@ public:
     void build(const std::vector<T>& a) {
         assert(a.size() <= INT_MAX);
         const int n = int(a.size());
-        struct Item { U key; int index; };
-        std::vector<Item> cur(n);
+        std::vector<U> cur(n);
+        original_.resize(n);
+        std::iota(original_.begin(), original_.end(), 0);
         int height = 0;
         if constexpr (Compressed) {
             keys_.clear();
             for (int i : wavelet_detail::sorted_indices(a)) {
                 if (keys_.empty() || keys_.back() < a[i]) keys_.push_back(a[i]);
-                cur[i] = {U(keys_.size() - 1), i};
+                cur[i] = U(keys_.size() - 1);
             }
+            bounds_.build(keys_);
             if (n) height = wavelet_detail::width(keys_.size() - 1);
+            leaves_.clear();
+            if (height >= 7) leaves_.resize(keys_.size());
         } else if (n) {
             const auto mm = std::minmax_element(a.begin(), a.end());
             min_ = *mm.first;
@@ -292,10 +413,12 @@ public:
                 height = wavelet_detail::width(min_ ^ max_);
                 base_ = height == int(sizeof(U) * 8) ? U(0) : U((min_ >> height) << height);
             }
-            for (int i = 0; i < n; ++i) cur[i] = {U(U(a[i]) - base_), i};
+            for (int i = 0; i < n; ++i) cur[i] = U(U(a[i]) - base_);
         }
         layers_.resize(height);
-        std::vector<Item> ones(height ? n : 0);
+        if (!height) return;
+        std::vector<U> ones(n);
+        std::vector<int> indices(n);
         for (int d = 0; d < height; ++d) {
             const int h = height - 1 - d;
             Layer& layer = layers_[d];
@@ -305,12 +428,39 @@ public:
                 const int start = j * 64, len = std::min(64, n - start);
                 const int before = q;
                 std::uint64_t bits = 0;
-                for (int b = 0; b < len; ++b) {
-                    const Item v = cur[start + b];
-                    const int high = (v.key >> h) & 1;
+                int b = 0;
+#if defined(__AVX2__)
+                if constexpr (sizeof(U) == 4) {
+                    const auto shift = _mm_cvtsi32_si128(31 - h);
+                    for (; b + 8 <= len; b += 8) {
+                        const int i = start + b;
+                        const auto keys = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(cur.data() + i));
+                        const auto ids = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(original_.data() + i));
+                        const int mask = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_sll_epi32(keys, shift)));
+                        bits |= std::uint64_t(mask) << b;
+                        const auto left = wavelet_detail::permutation(mask ^ 255);
+                        const auto right = wavelet_detail::permutation(mask);
+                        // p, q <= i。両側に 8 個書いても未読領域に届かず、余分な分は次回上書きする。
+                        const auto put = [] (void* dst, __m256i v, __m256i perm) {
+                            _mm256_storeu_si256(static_cast<__m256i*>(dst), _mm256_permutevar8x32_epi32(v, perm));
+                        };
+                        put(cur.data() + p, keys, left);
+                        put(original_.data() + p, ids, left);
+                        put(ones.data() + q, keys, right);
+                        put(indices.data() + q, ids, right);
+                        const int cnt = __builtin_popcount(unsigned(mask));
+                        p += 8 - cnt;
+                        q += cnt;
+                    }
+                }
+#endif
+                for (; b < len; ++b) {
+                    const U v = cur[start + b];
+                    const int high = (v >> h) & 1;
                     bits |= std::uint64_t(high) << b;
                     // 0 は読み終えた領域へ書き戻す。分岐を避け、採用しない側は次に上書きする。
                     cur[p] = ones[q] = v;
+                    original_[p] = indices[q] = original_[start + b];
                     p += 1 - high;
                     q += high;
                 }
@@ -318,10 +468,20 @@ public:
             }
             layer.zeros = p;
             for (Word& w : layer.words) w.prefix[1] += p;
-            std::copy_n(ones.begin(), q, cur.begin() + p);
+            if (h || !leaves_.empty()) std::copy_n(ones.begin(), q, cur.begin() + p);
+            std::copy_n(indices.begin(), q, original_.begin() + p);
         }
-        original_.resize(n);
-        for (int i = 0; i < n; ++i) original_[i] = cur[i].index;
+        if constexpr (Compressed) {
+            if (!leaves_.empty()) {
+                int first = 0;
+                for (int i = 1; i < n; ++i) {
+                    if (cur[i] == cur[first]) continue;
+                    leaves_[cur[first]] = {first, i};
+                    first = i;
+                }
+                leaves_[cur[first]] = {first, n};
+            }
+        }
     }
 
     int size() const { return int(original_.size()); }
@@ -329,7 +489,8 @@ public:
     int levels() const { return int(layers_.size()); }
     std::size_t memory_usage() const {
         std::size_t bytes = layers_.capacity() * sizeof(Layer) + original_.capacity() * sizeof(int)
-                            + keys_.capacity() * sizeof(T);
+                            + keys_.capacity() * sizeof(T) + bounds_.memory_usage()
+                            + leaves_.capacity() * sizeof(std::pair<int, int>);
         for (const Layer& a : layers_) bytes += a.words.capacity() * sizeof(Word);
         return bytes;
     }
@@ -341,11 +502,11 @@ public:
     }
     int lower_id(const T& x) const {
         static_assert(Compressed);
-        return int(std::lower_bound(keys_.begin(), keys_.end(), x) - keys_.begin());
+        return bounds_.template find<false>(keys_, x);
     }
     int upper_id(const T& x) const {
         static_assert(Compressed);
-        return int(std::upper_bound(keys_.begin(), keys_.end(), x) - keys_.begin());
+        return bounds_.template find<true>(keys_, x);
     }
     int zero_count(int d) const { return layers_[d].zeros; }
     bool is_one(int d, int i) const { return layers_[d].test(i); }
@@ -435,13 +596,13 @@ public:
     }
 
     std::vector<T> kth_smallest_batch(const std::vector<std::tuple<int, int, int>>& v) const {
-        return batch<Op::Kth, int, T>(v);
+        return batch<Op::Kth, T>(v);
     }
     std::vector<int> count_lt_batch(const std::vector<std::tuple<int, int, T>>& v) const {
-        return batch<Op::Less, T, int>(v);
+        return batch<Op::Less, int>(v);
     }
     std::vector<int> count_batch(const std::vector<std::tuple<int, int, T>>& v) const {
-        return batch<Op::Equal, T, int>(v);
+        return batch<Op::Equal, int>(v);
     }
 
     // 各 a[i] ^ mask 自体を符号なし整数として比較し、その値を返す。
@@ -567,17 +728,12 @@ public:
 
     void build(const std::vector<T>& a) {
         assert(a.size() <= INT_MAX);
-        std::vector<int> prev(a.size()), id(a.size());
-        int groups = 0, last = -1;
+        std::vector<int> prev(a.size());
+        int last = -1;
+        // 安定ソートしてあるので同じ値の直前の要素がそのまま前回の出現位置になる。
         for (int i : wavelet_detail::sorted_indices(a)) {
-            if (last < 0 || a[last] < a[i]) ++groups;
-            id[i] = groups - 1;
+            prev[i] = last < 0 || a[last] < a[i] ? -1 : last;
             last = i;
-        }
-        std::vector<int> pos(groups, -1);
-        for (int i = 0; i < int(a.size()); ++i) {
-            prev[i] = pos[id[i]];
-            pos[id[i]] = i;
         }
         previous_.build(prev);
     }
@@ -585,6 +741,9 @@ public:
     int size() const { return previous_.size(); }
     bool empty() const { return previous_.empty(); }
     int count(int l, int r) const { return previous_.count_lt(l, r, l); }
+    std::vector<int> count_batch(const std::vector<std::pair<int, int>>& ranges) const {
+        return previous_.batch<WaveletMatrix<int>::Op::Less, int>(ranges);
+    }
 };
 
 #endif // WaveletMatrix_HPP

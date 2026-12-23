@@ -197,6 +197,56 @@ void compare(const std::vector<T>& a, const std::vector<T>& probes) {
     CHECK(wm.kth_largest_index(2, 5, 1) == 3);
 }
 
+static void indexed_queries() {
+    std::vector<long long> a;
+    for (int i = 0; i < 1024; ++i) {
+        const int reps = i == 4 ? 64 : i == 5 ? 65 : 1 + i % 3;
+        for (int j = 0; j < reps; ++j) a.push_back(i * 10000000001LL);
+    }
+    a.push_back(LLONG_MIN);
+    a.push_back(LLONG_MAX);
+    std::shuffle(a.begin(), a.end(), rng);
+    CompressedWaveletMatrix wm(a);
+    std::vector<long long> keys = a;
+    std::sort(keys.begin(), keys.end());
+    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+    std::vector<std::tuple<int, int, long long>> qs;
+    std::vector<int> expected;
+    const int n = int(a.size());
+    for (int i = 0; i < 4097; ++i) {
+        int l = pick(n + 1), r = pick(n + 1);
+        if (l > r) std::swap(l, r);
+        const long long x = i < n ? a[i] : i % 2 ? (4 + i % 4) * 10000000001LL : (long long)(rng() >> 1);
+        CHECK(wm.lower_id(x) == std::lower_bound(keys.begin(), keys.end(), x) - keys.begin());
+        CHECK(wm.upper_id(x) == std::upper_bound(keys.begin(), keys.end(), x) - keys.begin());
+        qs.emplace_back(l, r, x);
+        int count = 0;
+        for (int j = l; j < r; ++j) {
+            if (a[j] == x) CHECK(wm.select(l, r, x, count++) == j);
+        }
+        CHECK(wm.select(l, r, x, count) == -1 && wm.count(l, r, x) == count);
+        expected.push_back(count);
+    }
+    CHECK(wm.count_batch(qs) == expected);
+    const RangeDistinct<long long> distinct(a);
+    std::vector<std::pair<int, int>> ranges;
+    CHECK(distinct.count_batch(ranges).empty());
+    expected.clear();
+    std::vector<long long> tmp;
+    for (int i = 0; i < 513; ++i) {
+        auto [l, r, x] = qs[i];
+        ranges.emplace_back(l, r);
+        tmp.assign(a.begin() + l, a.begin() + r);
+        std::sort(tmp.begin(), tmp.end());
+        expected.push_back(int(std::unique(tmp.begin(), tmp.end()) - tmp.begin()));
+    }
+    CHECK(distinct.count_batch(ranges) == expected);
+    wm.build({1, 2, 1});
+    CHECK(wm.count(0, 3, 1) == 2 && wm.select(1, 1) == 2);
+    wm.build({});
+    CHECK(wm.count(0, 0, LLONG_MIN) == 0 && wm.lower_id(5) == 0);
+}
+
 static void large_boundaries() {
     // 長い 1 の列と長い 0 の列。word 境界の rank や 16 bit を超える累積値を調べる。
     constexpr int n = 1 << 18;
@@ -225,6 +275,7 @@ static void large_boundaries() {
 }
 
 int main() {
+    indexed_queries();
     large_boundaries();
     const std::vector<int> probes{INT_MIN, -2, -1, 0, 1, 2, INT_MAX};
     for (int n = 0, total = 1; n <= 4; ++n, total *= 3) {

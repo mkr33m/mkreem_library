@@ -152,7 +152,7 @@ Sample run(const std::vector<Key>& a, const Queries& queries) {
     split(3);
     for (auto [l, r, lo, hi] : queries.ranges) result.sums[3] += wm.range_freq(l, r, lo, hi);
     split(4);
-    if constexpr (std::is_same_v<Matrix, WaveletMatrix<Key>>) {
+    if constexpr (std::is_same_v<Matrix, WaveletMatrix<Key>> || std::is_same_v<Matrix, CompressedWaveletMatrix<Key>>) {
         std::array<std::uint64_t, 3> sums{};
         for (Key v : wm.kth_smallest_batch(queries.quantiles)) sums[0] += v;
         split(5);
@@ -187,14 +187,16 @@ void compare(int n, int q, int rounds) {
         queries.ranges.emplace_back(l, r, lo, hi);
     }
 
-    std::vector<double> samples[2][8];
-    std::size_t bytes[2]{};
+    std::vector<double> samples[3][8];
+    std::size_t bytes[3]{};
     std::array<std::uint64_t, 4> expected{};
-    // 0 周目をウォームアップに使い、以後は実行順を交互に切り替える。
+    // 0 周目をウォームアップに使い、以後は実行順を巡回させる。
     for (int round = 0; round <= rounds; ++round) {
-        for (int j = 0; j < 2; ++j) {
-            const int i = (round + j) % 2;
-            auto result = i ? run<WaveletMatrix<Key>>(a, queries) : run<PlainMatrix<Bits>>(a, queries);
+        for (int j = 0; j < 3; ++j) {
+            const int i = (round + j) % 3;
+            auto result = i == 0 ? run<PlainMatrix<Bits>>(a, queries)
+                        : i == 1 ? run<WaveletMatrix<Key>>(a, queries)
+                                 : run<CompressedWaveletMatrix<Key>>(a, queries);
             if (round == 0 && j == 0) expected = result.sums;
             if (result.sums != expected) throw std::runtime_error("checksum mismatch");
             bytes[i] = result.bytes;
@@ -203,8 +205,8 @@ void compare(int n, int q, int rounds) {
             }
         }
     }
-    for (int i = 0; i < 2; ++i) {
-        std::cout << Bits << ',' << n << ',' << q << ',' << (i ? "library" : "plain") << ',' << bytes[i];
+    for (int i = 0; i < 3; ++i) {
+        std::cout << Bits << ',' << n << ',' << q << ',' << (i == 0 ? "plain" : i == 1 ? "library" : "compressed") << ',' << bytes[i];
         for (auto& series : samples[i]) {
             std::cout << ',';
             if (series.empty()) continue;

@@ -38,31 +38,44 @@ class WaveletMatrixSum {
     template <class W>
     void build_rows(const std::vector<T>& keys, const std::vector<W>& weights, bool key_weights) {
         assert(keys.size() == weights.size());
-        rows_.clear();
         key_weights_ = key_weights;
         wm_.build(keys);
         const int h = wm_.levels(), n = size();
         rows_.resize(h + 1);
-        rows_[0].reserve(keys.size() + 1);
-        rows_[0].emplace_back();
-        for (const auto& w : weights) rows_[0].emplace_back(w);
+        // 根と最下段以外は 0 側の区間和だけで十分。1 側の和は親との差になる。
+        std::vector<Acc> cur;
+        cur.reserve(keys.size());
+        for (const auto& w : weights) cur.emplace_back(w);
+        std::vector<Acc> ones(h ? keys.size() : 0);
         for (int d = 0; d <= h; ++d) {
             auto& row = rows_[d];
-            if (d < h) {
-                auto& next = rows_[d + 1];
-                next.resize(row.size());
-                std::size_t pos[2] = {1, std::size_t(wm_.zero_count(d)) + 1};
-                for (int i = 0; i < n; ++i) next[pos[wm_.is_one(d, i)]++] = row[i + 1];
-            }
+            const int m = d && d < h ? wm_.zero_count(d - 1) : n;
+            row.resize(std::size_t(m) + 1);
+            row[0] = Acc{};
             if constexpr (Dynamic) {
-                // 子から親へ一度ずつ足し上げるので各段 O(n)。
+                std::copy_n(cur.begin(), m, row.begin() + 1);
                 for (std::size_t i = 1; i < row.size(); ++i) {
                     const auto j = i + (i & -i);
                     if (j < row.size()) row[j] += row[i];
                 }
             } else {
-                for (int i = 0; i < n; ++i) row[i + 1] += row[i];
+                Acc sum{};
+                for (int i = 0; i < m; ++i) {
+                    sum += cur[i];
+                    row[i + 1] = sum;
+                }
             }
+            if (d == h) break;
+            int p = 0, q = 0;
+            for (int i = 0; i < n; ++i) {
+                const int high = wm_.is_one(d, i);
+                // 0 は読み終えた領域を再利用。不要な側は次の要素で上書きする。
+                const Acc w = cur[i];
+                cur[p] = ones[q] = w;
+                p += 1 - high;
+                q += high;
+            }
+            std::copy_n(ones.begin(), q, cur.begin() + p);
         }
     }
 
@@ -80,66 +93,133 @@ class WaveletMatrixSum {
         }
     }
 
+    struct Query {
+        int l, r, limit, count;
+        Acc sum;
+    };
+
+    // d 段目で 1 側に降りるとき、0 側の全要素が上限未満と確定する。
+    void step(Query& q, int d, int shift) const {
+        const auto [a, b] = wm_.split(d, q.l, q.r);
+        const int mask = -((q.limit >> shift) & 1);
+        const int z = wm_.zero_count(d);
+        q.count += (b - a) & mask;
+        q.l = mask ? z + (q.l - a) : a;
+        q.r = mask ? z + (q.r - b) : b;
+        if constexpr (!Dynamic && std::is_integral_v<Acc>) {
+            const auto& row = rows_[d + 1];
+            q.sum += row[b & mask] - row[a & mask];
+        } else {
+            if (mask) q.sum += subtotal(d + 1, a, b);
+        }
+    }
+
     // 圧縮後の番号が limit 未満の個数と総和を同時に求める。
     std::pair<int, Acc> prefix(int l, int r, int limit) const {
         assert(0 <= l && l <= r && r <= size());
         if (limit == 0 || l == r) return {};
         if (limit == wm_.alphabet_size()) return {r - l, subtotal(0, l, r)};
-        int count = 0;
-        Acc total{};
         const int h = wm_.levels();
-        // 末尾の 0 の段では加算が発生しない。
         const int end = h - __builtin_ctz(unsigned(limit));
-        for (int d = 0; d < end && l < r; ++d) {
-            auto [a, b] = wm_.split(d, l, r);
-            if (limit >> (h - 1 - d) & 1) {
-                count += b - a;
-                total += subtotal(d + 1, a, b);
-                l = wm_.zero_count(d) + (l - a);
-                r = wm_.zero_count(d) + (r - b);
-            } else {
-                l = a;
-                r = b;
-            }
-        }
-        return {count, total};
+        Query q{l, r, limit, 0, {}};
+        for (int d = 0; d < end && q.l < q.r; ++d) step(q, d, h - 1 - d);
+        return {q.count, q.sum};
     }
 
-    // 先頭 k 個の和と、次の要素の最下段での位置。降順でも同値の順序を保つ。
+    // 段をそろえて重み表の局所性を高め、独立な rank と表の参照を並行させる。
+    template <bool Range, class F>
+    auto batch(std::size_t n, F get) const {
+        using Result = std::conditional_t<Range, S, std::pair<int, S>>;
+        std::vector<Result> out;
+        out.reserve(n);
+        constexpr int block = 16384;
+        std::vector<Query> work;
+        constexpr int per_query = Range ? 2 : 1;
+        const auto cap = std::min<std::size_t>(n, block / per_query) * per_query;
+        work.reserve(cap);
+        std::vector<int> ids(cap);
+        for (std::size_t start = 0; start < n; ) {
+            const int m = int(std::min<std::size_t>(n - start, block / per_query));
+            work.clear();
+            for (int i = 0; i < m; ++i) {
+                auto [l, r, a, b] = get(start + i);
+                assert(0 <= l && l <= r && r <= size());
+                if (a >= b || l == r) {
+                    out.emplace_back();
+                    continue;
+                }
+                if (b < wm_.alphabet_size()) {
+                    ids[work.size()] = i;
+                    work.push_back({l, r, b, 0, {}});
+                    out.emplace_back();
+                } else {
+                    if constexpr (Range) out.emplace_back(S(subtotal(0, l, r)));
+                    else out.emplace_back(r - l, S(subtotal(0, l, r)));
+                }
+                if constexpr (Range) {
+                    if (a) {
+                        ids[work.size()] = ~i;
+                        work.push_back({l, r, a, 0, {}});
+                    }
+                }
+            }
+            for (int d = 0; d < wm_.levels(); ++d) {
+                for (auto& q : work) step(q, d, wm_.levels() - 1 - d);
+            }
+            for (std::size_t j = 0; j < work.size(); ++j) {
+                const int i = ids[j];
+                if constexpr (Range) {
+                    if (i < 0) out[start + ~i] = S(Acc(out[start + ~i]) - work[j].sum);
+                    else out[start + i] = S(work[j].sum);
+                } else {
+                    out[start + i] = {work[j].count, S(work[j].sum)};
+                }
+            }
+            start += m;
+        }
+        return out;
+    }
+
+    template <class, class, bool> friend class RectangleSum;
+
+    // 先頭 k 個の和。昇順では次の要素の最下段での位置も返す。
     template <bool Descending>
     std::pair<Acc, int> take(int l, int r, int k) const {
         assert(0 <= l && l <= r && r <= size() && 0 <= k && k <= r - l);
         if (k == 0) return {};
         if (k == r - l) return {subtotal(0, l, r), -1};
+        // 降順では末尾の k 個を残す。境界と同値の要素は後ろから除き、入力順を守る。
         Acc total{};
+        if constexpr (Descending) {
+            total = subtotal(0, l, r);
+            k = r - l - k;
+        }
+        Acc skipped{};
         const int h = wm_.levels();
         for (int d = 0; d < h; ++d) {
-            auto [a, b] = wm_.split(d, l, r);
+            const auto [a, b] = wm_.split(d, l, r);
             const int z = wm_.zero_count(d);
-            int c = z + (l - a), e = z + (r - b);
-            if constexpr (Descending) {
-                std::swap(a, c);
-                std::swap(b, e);
-            }
             if (k < b - a) {
                 l = a;
                 r = b;
             } else {
-                total += subtotal(d + 1, a, b);
+                skipped += subtotal(d + 1, a, b);
                 k -= b - a;
-                l = c;
-                r = e;
+                l = z + (l - a);
+                r = z + (r - b);
             }
         }
-        total += subtotal(h, l, l + k);
-        return {total, l + k};
+        if constexpr (Descending) return {total - skipped - subtotal(h, r - k, r), -1};
+        skipped += subtotal(h, l, l + k);
+        return {skipped, l + k};
     }
 
     void update(int i, Acc delta) {
         key_weights_ = false;
         for (int d = 0; ; ++d) {
             auto& row = rows_[d];
-            for (std::size_t j = i + 1; j < row.size(); j += j & -j) row[j] += delta;
+            // 中間段の 1 側では i + 1 が row.size() 以上なので更新を飛ばす。
+            for (unsigned j = unsigned(i) + 1; j < row.size(); j += j & -j) row[j] += delta;
             if (d == wm_.levels()) break;
             const int z = wm_.rank_zero(d, i);
             i = wm_.is_one(d, i) ? wm_.zero_count(d) + (i - z) : z;
@@ -183,6 +263,13 @@ public:
     std::pair<int, S> count_sum_le(int l, int r, const T& x) const {
         return prefix(l, r, wm_.upper_id(x));
     }
+    std::vector<std::pair<int, S>> count_sum_le_batch(
+            const std::vector<std::tuple<int, int, T>>& queries) const {
+        return batch<false>(queries.size(), [&](std::size_t i) {
+            const auto& [l, r, x] = queries[i];
+            return std::make_tuple(l, r, 0, wm_.upper_id(x));
+        });
+    }
     S sum_lt(int l, int r, const T& x) const { return count_sum_lt(l, r, x).second; }
     S sum_le(int l, int r, const T& x) const { return count_sum_le(l, r, x).second; }
     S range_sum(int l, int r, const T& lo, const T& hi) const {
@@ -190,7 +277,29 @@ public:
         if (l == r || !(lo < hi)) return S{};
         const int a = wm_.lower_id(lo), b = wm_.lower_id(hi);
         if (a == b) return S{};
-        return S(prefix(l, r, b).second - prefix(l, r, a).second);
+        if (!a) return S(prefix(l, r, b).second);
+        if (b == wm_.alphabet_size()) return S(subtotal(0, l, r) - prefix(l, r, a).second);
+        const int h = wm_.levels();
+        // 共通の上位ビットでは加算分が相殺される。分岐後は両端を並行してたどる。
+        int d = 0;
+        for (int common = h - wavelet_detail::width(unsigned(a ^ b)); d < common; ++d) {
+            auto [u, v] = wm_.split(d, l, r);
+            if ((a >> (h - 1 - d)) & 1) {
+                l = wm_.zero_count(d) + (l - u);
+                r = wm_.zero_count(d) + (r - v);
+            } else {
+                l = u;
+                r = v;
+            }
+            if (l == r) return S{};
+        }
+        Query left{l, r, a, 0, {}}, right{l, r, b, 0, {}};
+        const int end = h - __builtin_ctz(unsigned(a | b));
+        for (; d < end; ++d) {
+            step(left, d, h - 1 - d);
+            step(right, d, h - 1 - d);
+        }
+        return S(right.sum - left.sum);
     }
     S sum_smallest(int l, int r, int k) const { return S(take<false>(l, r, k).first); }
     S sum_largest(int l, int r, int k) const { return S(take<true>(l, r, k).first); }
@@ -234,11 +343,12 @@ public:
 template <class T, class S = long long, bool Dynamic = false>
 class RectangleSum {
     std::vector<T> xs_;
+    wavelet_detail::BucketIndex<T> bounds_;
     std::vector<int> pos_;
     WaveletMatrixSum<T, S, Dynamic> wm_;
 
     int bound(const T& x) const {
-        return int(std::lower_bound(xs_.begin(), xs_.end(), x) - xs_.begin());
+        return bounds_.template find<false>(xs_, x);
     }
 
 public:
@@ -265,6 +375,7 @@ public:
             ys.push_back(y);
             weights.push_back(w);
         }
+        bounds_.build(xs_);
         wm_.build(ys, weights);
     }
     int size() const { return wm_.size(); }
@@ -276,6 +387,14 @@ public:
     S sum(const T& xl, const T& yl, const T& xr, const T& yr) const {
         if (!(xl < xr) || !(yl < yr)) return S{};
         return wm_.range_sum(bound(xl), bound(xr), yl, yr);
+    }
+    std::vector<S> sum_batch(const std::vector<std::tuple<T, T, T, T>>& queries) const {
+        return wm_.template batch<true>(queries.size(), [&](std::size_t i) {
+            const auto& [xl, yl, xr, yr] = queries[i];
+            if (!(xl < xr) || !(yl < yr)) return std::make_tuple(0, 0, 0, 0);
+            return std::make_tuple(bound(xl), bound(xr), wm_.matrix().lower_id(yl),
+                                   wm_.matrix().lower_id(yr));
+        });
     }
     void add(int i, const S& delta) {
         static_assert(Dynamic, "set Dynamic = true for point updates");

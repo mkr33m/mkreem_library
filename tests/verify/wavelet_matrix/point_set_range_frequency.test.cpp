@@ -1,27 +1,26 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/point_set_range_frequency
-#include <iostream>
+#include "fast_io.hpp"
 #include <vector>
 #include "../../../DataStructure/DynamicWaveletMatrix.hpp"
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
+    WaveletIO io;
     int n, q;
-    std::cin >> n >> q;
+    io.read(n, q);
     std::vector<int> a(n);
-    for (int& x : a) std::cin >> x;
+    for (int& x : a) io.read(x);
     DynamicWaveletMatrix<int> wm(a);
     while (q--) {
         int type;
-        std::cin >> type;
+        io.read(type);
         if (type == 0) {
             int i, x;
-            std::cin >> i >> x;
+            io.read(i, x);
             wm.set(i, x);
         } else {
             int l, r, x;
-            std::cin >> l >> r >> x;
-            std::cout << wm.count(l, r, x) << '\n';
+            io.read(l, r, x);
+            io.write(wm.count(l, r, x));
         }
     }
 }

@@ -1,6 +1,7 @@
 #include "../DataStructure/DynamicWaveletMatrix.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -124,7 +125,7 @@ static void exercise(int target) {
     for (T& x : a) x = value();
     wm = DynamicWaveletMatrix<T>(a);
     verify();
-    for (int i : {1, 63, 64, 65, 127, 128, 129, 255, 256, 257}) {
+    for (int i : {1, 63, 64, 65, 127, 128, 129, 255, 256, 257, 383, 384, 385, 511, 512, 513}) {
         erase(i);
         insert(i - 1, lo);
         verify();
@@ -136,7 +137,44 @@ static void exercise(int target) {
     verify();
 }
 
+// 同じ上位ビットの列で 512 bit の葉を満たし、挿入・削除・再利用の境界を通す。
+static void check_boundaries() {
+    std::mt19937_64 rng(141421);
+    for (int n : {511, 512, 513, 1024, 1025, 4096}) {
+        std::vector<int> a(n);
+        for (int i = 0; i < n; ++i) a[i] = i * 37 % 31;
+        DynamicWaveletMatrix<int> wm(a);
+        for (int i = 0; i < 3; ++i) {
+            const int pos = i == 0 ? n : i == 1 ? 0 : 256;
+            wm.insert(pos, INT_MIN);
+            a.insert(a.begin() + pos, INT_MIN);
+            CHECK(wm.count(0, n + 1, INT_MIN) == 1);
+            wm.set(pos, INT_MAX);
+            a[pos] = INT_MAX;
+            CHECK(wm.kth_largest(0, n + 1, 0) == INT_MAX);
+            CHECK(wm.erase(pos) == INT_MAX);
+            a.erase(a.begin() + pos);
+            CHECK(wm.count(0, n, INT_MAX) == 0);
+        }
+        // 複数の葉の境界をまたぐ set と同じ葉内の移動を両方向に行う。
+        for (int j = 0; j < 64; ++j) {
+            const int i = (j & 1) ? n - 1 - j : j;
+            const int x = j % 3 ? INT_MAX - j : INT_MIN + j;
+            wm.set(i, x);
+            a[i] = x;
+            CHECK(wm.count(i, i + 1, x) == 1);
+        }
+        for (int i = 0; i <= n; i += 64) {
+            const int l = std::max(0, i - 1), r = std::min(n, i + 1);
+            check_range(wm, a, l, r, a[l], 31, rng);
+            check_range(wm, a, i, n, a[l], INT_MAX, rng);
+        }
+        for (int i = 0; i < n; ++i) CHECK(wm[i] == a[i]);
+    }
+}
+
 int main() {
+    check_boundaries();
     exercise<int>(4097);
     exercise<unsigned long long>(2049);
 }
