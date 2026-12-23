@@ -1,18 +1,16 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/minimum_enclosing_circle
 #include "../../../Geometry/geometry_integer.hpp"
 
-#include <iostream>
+#include "checker_io.hpp"
 
 using namespace geom_int;
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-    int n;
-    std::cin >> n;
-    Polygon points(n);
-    for (auto& p : points) std::cin >> p.x >> p.y;
+    CheckerIO io;
+    Polygon points(io.read());
+    for (auto& p : points) p = {io.read(), io.read()};
     auto circle = minimum_enclosing_circle(points).value();
-    for (Point p : points) std::cout << (contains(circle, p) == BOUNDARY);
-    std::cout << '\n';
+    CirclePredicate classify(circle);
+    for (Point p : points) io.put(classify(p) == BOUNDARY ? '1' : '0');
+    io.put('\n');
 }

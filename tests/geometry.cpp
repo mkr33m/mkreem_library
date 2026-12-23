@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <random>
@@ -145,6 +146,110 @@ void check_boundary_cases() {
     assert(gi::contains(support, {0, 1 - r}) == gi::INSIDE);
 }
 
+gi::Wide exact_distance(gi::Point a, gi::Point b) {
+    gi::Wide x = gi::Wide(a.x) - b.x, y = gi::Wide(a.y) - b.y;
+    return x * x + y * y;
+}
+
+void check_integer_pairs(const gi::Polygon& p, gi::Wide nearest, gi::Wide farthest) {
+    auto check = [&](auto pair, gi::Wide expected) {
+        assert(pair && pair->first != pair->second);
+        assert(exact_distance(p.at(pair->first), p.at(pair->second)) == expected);
+    };
+    check(gi::closest_pair(p), nearest);
+    check(gi::farthest_pair(p), farthest);
+}
+
+void check_large_integer_sets() {
+    using I = std::int64_t;
+    constexpr I b = I{1} << 61, r = I{1} << 29;
+    constexpr gi::Wide square = gi::Wide(b) * b;
+    assert(!gi::closest_pair({}) && !gi::farthest_pair({{b, b}}));
+    assert(!gi::minimum_enclosing_circle({}, 0));
+    // The competing squared distances differ by only one, even beyond 64 bits.
+    check_integer_pairs({{0, 0}, {b, 1}, {-b, 0}}, square, 4 * square + 1);
+    check_integer_pairs({{-b, 0}, {b, 0}, {b, 1}}, 1, 4 * square + 1);
+
+    std::mt19937_64 rng(18051);
+    for (I limit : {I{1000000000}, (I{1} << 30) - 1, I{1} << 30, I{1} << 31, b}) {
+        std::uniform_int_distribution<I> coord(-limit, limit);
+        gi::Polygon p{{-limit, -limit}, {limit, limit}};
+        for (int i = 0; i < 1023; ++i) p.push_back({coord(rng), coord(rng)});
+        std::shuffle(p.begin(), p.end(), rng);
+        gi::Wide lo = exact_distance(p[0], p[1]), hi = lo;
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            for (std::size_t j = 0; j < i; ++j) {
+                gi::Wide d = exact_distance(p[i], p[j]);
+                lo = std::min(lo, d);
+                hi = std::max(hi, d);
+            }
+        }
+        check_integer_pairs(p, lo, hi);
+    }
+
+    // A dense grid has many tied nearest pairs and four long collinear sides.
+    constexpr I m = 1000000000, step = m / 64;
+    gi::Polygon grid, boundary, corners{{-m, -m}, {m, -m}, {m, m}, {-m, m}};
+    for (I x = -m; x <= m; x += step) {
+        for (I y = -m; y <= m; y += step) grid.push_back({x, y});
+    }
+    for (I i = -m; i < m; i += step) boundary.push_back({i, -m});
+    for (I i = -m; i < m; i += step) boundary.push_back({m, i});
+    for (I i = -m; i < m; i += step) boundary.push_back({-i, m});
+    for (I i = -m; i < m; i += step) boundary.push_back({-m, -i});
+    std::shuffle(grid.begin(), grid.end(), rng);
+    check_integer_pairs(grid, step * step, 8 * m * m);
+    grid.push_back(corners[0]);
+    check_integer_pairs(grid, 0, 8 * m * m);
+    assert(gi::convex_hull(grid) == corners && gi::convex_hull(grid, true) == boundary);
+
+    // All parabola samples are vertices. The apex and the bottom form the diameter.
+    gi::Polygon curve;
+    for (I i = -8192; i <= 8192; ++i) curve.push_back({i, i * i - b});
+    curve.push_back({0, b});
+    auto shuffled = curve;
+    std::shuffle(shuffled.begin(), shuffled.end(), rng);
+    assert(gi::convex_hull(shuffled) == curve);
+    check_integer_pairs(shuffled, 2, 4 * square);
+
+    // Exercise the narrow bucket sort with very small x span and many vertices.
+    curve.pop_back();
+    for (auto& a : curve) a.y += b;
+    shuffled = curve;
+    std::shuffle(shuffled.begin(), shuffled.end(), rng);
+    assert(gi::convex_hull(shuffled) == curve);
+    check_integer_pairs(shuffled, 2, gi::Wide(8192) * 8192 * (1 + 8192LL * 8192));
+
+    gi::Polygon line;
+    for (I i = -r; i <= r; i += r / 8192) line.push_back({-r, i});
+    shuffled = line;
+    std::shuffle(shuffled.begin(), shuffled.end(), rng);
+    assert((gi::convex_hull(shuffled) == gi::Polygon{line.front(), line.back()}));
+    assert(gi::convex_hull(shuffled, true) == line);
+    check_integer_pairs(shuffled, (r / 8192) * (r / 8192), 4 * r * r);
+    auto diameter = gi::minimum_enclosing_circle(shuffled, 7).value();
+    assert(diameter.size == 2 && gi::contains(diameter, {0, 0}) == gi::BOUNDARY);
+    assert(gi::contains(diameter, {0, 1}) == gi::OUTSIDE);
+    gi::Polygon same(16385, {-r, -r});
+    check_integer_pairs(same, 0, 0);
+    assert(gi::convex_hull(same, true) == gi::Polygon{same.front()});
+    assert(gi::minimum_enclosing_circle(same, 9).value().size == 1);
+
+    // Only the three vertices of this acute triangle lie on the circle (2, 0), radius 5k.
+    constexpr I k = (r - 2) / 5;
+    gi::Polygon triangle{{r, 0}, {2 - 3 * k, 4 * k}, {2 - 3 * k, -4 * k}};
+    for (I i = 1; i <= 8192; ++i) triangle.push_back({i + 2, 5 * k - 1});
+    for (unsigned seed : {0u, 1u, 42u}) {
+        auto circle = gi::minimum_enclosing_circle(triangle, seed).value();
+        assert(circle.size == 3);
+        for (std::size_t i = 0; i < triangle.size(); ++i) {
+            assert(gi::contains(circle, triangle[i]) == (i < 3 ? gi::BOUNDARY : gi::INSIDE));
+        }
+        assert(gi::contains(circle, {2, -5 * k}) == gi::BOUNDARY);
+        assert(gi::contains(circle, {3, -5 * k}) == gi::OUTSIDE);
+    }
+}
+
 bool brute_intersects(gi::Point a, gi::Point b, gi::Point c, gi::Point d) {
     // Project both segments onto each edge normal, and check the coordinate intervals too.
     gi::Point axes[]{{1, 0}, {0, 1}, {a.y - b.y, b.x - a.x}, {c.y - d.y, d.x - c.x}};
@@ -245,13 +350,30 @@ void check_random_cases() {
         Circle brute = brute_circle(p);
         auto circle = minimum_enclosing_circle(p, trial).value();
         auto exact = gi::minimum_enclosing_circle(q, trial).value();
+        const gi::CirclePredicate classify(exact);
         assert(equal(circle.r, brute.r) && std::abs(circle.p - brute.p) < EPS);
         for (std::size_t i = 0; i < p.size(); ++i) {
             auto expected = std::abs(std::abs(p[i] - brute.p) - brute.r) < 1e-10L
                 ? gi::BOUNDARY : gi::INSIDE;
             assert(gi::contains(exact, q[i]) == expected);
+            assert(classify(q[i]) == expected);
             assert(contains(circle, p[i]) != OUTSIDE);
         }
+    }
+}
+
+void check_circle_predicate() {
+    constexpr std::int64_t b = 1 << 29;
+    gi::Point a{b, 0}, opposite{-b, 0}, top{0, b};
+    const gi::CirclePredicate singleton(gi::CircleSupport{{a, top, opposite}, 1});
+    assert(singleton(a) == gi::BOUNDARY && singleton(top) == gi::OUTSIDE);
+    for (auto support : {gi::CircleSupport{{a, opposite, {}}, 2},
+                         gi::CircleSupport{{a, top, opposite}, 3},
+                         gi::CircleSupport{{a, opposite, top}, 3}}) {
+        const gi::CirclePredicate classify(support);
+        assert(classify({0, -b}) == gi::BOUNDARY);
+        assert(classify({b - 1, 0}) == gi::INSIDE);
+        assert(classify({b, 1}) == gi::OUTSIDE);
     }
 }
 
@@ -260,6 +382,8 @@ void check_random_cases() {
 int main() {
     assert(check_geometry_other_translation_unit() == 3);
     check_boundary_cases();
+    check_large_integer_sets();
     check_random_cases();
+    check_circle_predicate();
     std::cout << "Geometry boundary and multi-TU checks, 2000 random point sets and 16000 segment pairs passed.\n";
 }
