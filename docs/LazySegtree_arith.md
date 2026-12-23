@@ -16,6 +16,10 @@ arith::LazySegtree_arith<long long> seg(5);  // {0, 0, 0, 0, 0}
 seg.apply(1, 4, {2, 5});                    // {0, 5, 7, 9, 0}
 auto s = seg.prod(1, 4);                     // s.min == 5, s.max == 9, s.sum == 21
 seg.apply_idx(1, 4, {2, 5});                 // {0, 7, 9, 11, 0}
+
+arith::LazySegtree_arith<long long> init(std::vector<long long>{3, 1, 4});
+auto total = init.all_prod();                // total.min == 1, total.max == 4, total.sum == 8
+init.apply(0, 3, {0, 7});                    // {7, 7, 7}。all_prod().sum == 21
 ```
 
 ## 型と作用
@@ -46,21 +50,23 @@ template <typename T>
 struct LazySegtree_arith : lazy {
     using lazy::lazy;
     LazySegtree_arith(int N);
-    LazySegtree_arith(std::vector<T> v);
+    LazySegtree_arith(const std::vector<T>& v);
 
     void apply(int l, int r, F f);
     void apply_idx(int l, int r, F f);
 };
 ```
 
-`N` を渡すとゼロ列、`v` を渡すとその値で初期化します。`T` の値はリスト初期化で `ll` に変換可能である必要があります。基底から継承した `std::vector<S>` 版を使う場合は、各葉の端点を $[i,i+1)$ とします。空の木も構築できます。構築時間と空間は $O(N+1)$ です。
+`N` を渡すとゼロ列、`v` を渡すとその値で初期化します。どちらも各葉 $i$ を `S{x, x, x, i, i + 1}` として作った列を基底の `std::vector<S>` 版に直接渡して構築します。`T` の値は `ll` に暗黙に変換できる必要があります。基底から継承した `std::vector<S>` 版を使う場合は、各葉の端点を $[i,i+1)$ とします。空の木も構築できます。構築時間と空間は $O(N+1)$ です。要素数は `INF` 未満とします（`assert` で検査するのは、この独自コンストラクタだけです）。同梱の ACL は内部で `int` の `2 * size` を使うため、32bit の `int` では $N\le2^{29}$ も必要です。
 
 ## 区間更新
 
 - `apply` は各 $i\in[l,r)$ に $a(i-l)+b$ を代入します。$0\le l\le r\le N$ とし、空区間は変更しません。
 - `apply_idx` は各 $i\in[l,r)$ に $ai+b$ を代入します。$0\le l\le r\le N$ とし、空区間は変更しません。
 
-いずれも $O(\log(N+1))$ 時間です。端点を番兵と区別できるよう $0\le N<\texttt{INF}$ とします。値は $[-\texttt{LLINF},\texttt{LLINF}]$ に収め、区間和と `apply` の内部で求める $b-al$ は `ll` に収めます。`mapping` は空区間の集計をそのまま返します。
+係数 $a$ が `LLINF` の `F`（`id()`）は恒等作用で、どちらも何もしません。$a=-\texttt{LLINF}$ のように $a\ne\texttt{LLINF}$ なら通常の作用として扱います。
+
+いずれも $O(\log(N+1))$ 時間です。端点を番兵と区別できるよう $0\le N<\texttt{INF}$ とし、さらに同梱の ACL 内部の `int` の `2 * size` のため、32bit の `int` では $N\le2^{29}$ とします。値は $[-\texttt{LLINF},\texttt{LLINF}]$ に収め、区間和と `apply` の内部で求める $b-al$ は `ll` に収めます。`mapping` は空区間の集計をそのまま返します。
 
 ## ACL から継承する操作
 

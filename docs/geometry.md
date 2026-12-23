@@ -19,6 +19,10 @@ auto common = intersection(a, b);
 if (auto overlap = std::get_if<Segment>(&common)) {
     // overlap->a == Point(2, 0), overlap->b == Point(3, 0)
 }
+
+Segment s({0, 0}, {1, 0});
+auto ends = cross_point(Circle({0.5L, 0}, 0.5L), s);          // (0, 0), (1, 0) の 2 点。端点も含む。
+auto miss = cross_point(Circle({1 + 5e-8L, 0}, 1e-8L), s);    // 空。円周の交点は端点の外側 4e-8 以上離れる。
 ```
 
 ## 型と数値の扱い
@@ -78,6 +82,8 @@ if (auto overlap = std::get_if<Segment>(&common)) {
 ## 円と三角形
 
 円の交差・交点 API は **円周** を対象とします。線分全体が円の内部にある場合、円周と線分に共通点はありません。`contains` は内部・境界・外部を区別します。
+
+円と線分では、まず支持直線との交点を求め、線分に沿った位置が $[0,L]$（$L$ は線分長）から許容幅 $\mathrm{tol}$ 以内に収まる交点だけを残します。$\mathrm{tol}=\mathrm{EPS}\min(1,L,r)+8\epsilon(L+r+D)$ で、$r$ は円の半径、$D$ は線分の両端点から円の中心までの距離の大きい方、$\epsilon$ は `long double` の機械イプシロンです。端点付近の交点を拾うための幅で、小さな円や短い線分では $\mathrm{EPS}$ の項が $r$ や $L$ に比例して小さくなります。端点を入れ替えても同じ幅です。許容幅の内側にある交点は、座標を線分上に丸めずにそのまま返します。`is_intersect(Circle, Segment)` は、この交点が 1 つ以上あるかの判定です。
 
 | API | 結果 |
 | --- | --- |
