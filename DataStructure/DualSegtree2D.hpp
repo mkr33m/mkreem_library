@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <limits>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -18,15 +19,6 @@ class DualSegtree2D {
     std::vector<S> tags_;
 
     std::size_t base_of(unsigned row) const { return (row - 1) * stride_; }
-
-    void push(std::size_t p, std::size_t a, std::size_t b, const S& identity) {
-        if constexpr (std::is_integral_v<S>) {
-            if (tags_[p] == identity) return;
-        }
-        tags_[a] = op(tags_[a], tags_[p]);
-        tags_[b] = op(tags_[b], tags_[p]);
-        tags_[p] = identity;
-    }
 
 public:
     DualSegtree2D() : DualSegtree2D(0, 0) {}
@@ -100,43 +92,87 @@ public:
         assert(0 <= i && i < h_ && 0 <= j && j < w_);
         const unsigned x = static_cast<unsigned>(h_) + i, y = static_cast<unsigned>(w_) + j;
         const S identity = e();
-        // この点を含むタグだけ、まず行の葉へ、次にその行で列の葉へ降ろす。
-        for (int k = segtree2d_detail::high_bit(x); k > 0; --k) {
-            const auto p = base_of(x >> k), child = base_of(2 * (x >> k));
-            for (unsigned c = y; c; c >>= 1) push(p + c, child + c, child + stride_ + c, identity);
-        }
+        // 行の経路を一度だけ計算し、各列ノードで再利用する。
+        struct Step { std::size_t parent, sibling; };
+        Step path[std::numeric_limits<unsigned>::digits];
+        int height = 0;
+        for (unsigned p = x; p > 1; p >>= 1)
+            path[height++] = {base_of(p >> 1), base_of(p ^ 1u)};
         const auto base = base_of(x);
-        for (int k = segtree2d_detail::high_bit(y); k > 0; --k) {
+        // 列の各祖先について行の根から降り、経路外の兄弟だけに累積作用を渡す。
+        // 対象行の分は列の累積作用へ合流させ、同様に兄弟だけに渡す。
+        S horizontal = identity;
+        for (int k = segtree2d_detail::high_bit(y); k >= 0; --k) {
             const unsigned c = y >> k;
-            push(base + c, base + 2 * c, base + 2 * c + 1, identity);
+            S vertical = identity;
+            int d = height;
+            if constexpr (std::is_integral_v<S>) {
+                while (d && tags_[path[d - 1].parent + c] == identity) --d;
+            }
+            while (d) {
+                const auto step = path[--d];
+                const auto p = step.parent + c, q = step.sibling + c;
+                vertical = op(std::move(vertical), tags_[p]);
+                tags_[p] = identity;
+                tags_[q] = op(tags_[q], vertical);
+            }
+            if (!k) break;
+            horizontal = op(std::move(horizontal), op(std::move(vertical), tags_[base + c]));
+            tags_[base + c] = identity;
+            if constexpr (std::is_integral_v<S>) {
+                if (horizontal == identity) continue;
+            }
+            const auto sibling = base + ((y >> (k - 1)) ^ 1u);
+            tags_[sibling] = op(tags_[sibling], horizontal);
         }
         tags_[base + y] = std::move(value);
     }
 
-    // 行の根から現在のノードまでの累積値だけを作業領域に残し、葉で列方向を展開する。
+    // 列ノードを番号順に処理。内部節点の累積値は出力に置き、葉で順に上書きする。
+    // 葉 w+j の親は j 以上なので、その累積値は読み出し時にまだ残っている。
     std::vector<std::vector<S>> materialize() const {
         std::vector<std::vector<S>> out(h_);
         if (empty()) return out;
-        const unsigned h = h_;
-        std::vector<S> path(stride_ * (segtree2d_detail::high_bit(2 * h - 1) + 1) + 1, e());
-        auto visit = [&](auto&& self, unsigned row, std::size_t offset) -> void {
-            const auto base = base_of(row);
-            if (row == 1) {
-                std::copy_n(tags_.begin() + base + 1, stride_, path.begin() + 1);
-            } else {
-                for (std::size_t c = 1; c <= stride_; ++c)
-                    path[offset + c] = op(path[offset - stride_ + c], tags_[base + c]);
-            }
-            if (row < h) {
-                self(self, 2 * row, offset + stride_);
-                self(self, 2 * row + 1, offset + stride_);
-            } else {
-                for (std::size_t c = 2; c <= stride_; ++c)
-                    path[offset + c] = op(path[offset + c / 2], path[offset + c]);
-                out[row - h].assign(path.begin() + offset + w_, path.begin() + offset + stride_ + 1);
-            }
-        };
-        visit(visit, 1, 0);
+        const unsigned h = h_, w = w_;
+        const S identity = e();
+        // 行の経路上で保持する列数を制限し、作業領域を O(log H) に抑える。
+        const std::size_t block = std::min<std::size_t>(stride_, 2048);
+        std::vector<S> path(block * (segtree2d_detail::high_bit(2 * h - 1) + 1), identity);
+        for (std::size_t first = 1; first <= stride_; first += block) {
+            const std::size_t last = std::min(first + block, stride_ + 1);
+            auto visit = [&](auto&& self, unsigned row, std::size_t offset) -> void {
+                const auto base = base_of(row);
+                if (row < h) {
+                    for (std::size_t c = first; c < last; ++c)
+                        path[offset + block + (c - first)] = op(path[offset + (c - first)], tags_[base + c]);
+                    self(self, 2 * row, offset + block);
+                    self(self, 2 * row + 1, offset + block);
+                } else {
+                    auto& dest = out[row - h];
+                    if (first == 1) dest.assign(w, identity);
+                    // 兄弟 2 点で列の親の読み出しを共有する。両端の片方だけの点も処理する。
+                    auto expand = [&](std::size_t l, std::size_t r, std::size_t shift) {
+                        if (l >= r) return;
+                        auto write = [&](std::size_t c, const S& prefix) {
+                            dest[c - shift] = op(prefix, op(path[offset + (c - first)], tags_[base + c]));
+                        };
+                        if (l & 1) {
+                            write(l, dest[l / 2]);
+                            ++l;
+                        }
+                        for (; l + 1 < r; l += 2) {
+                            const S prefix = dest[l / 2];
+                            write(l, prefix);
+                            write(l + 1, prefix);
+                        }
+                        if (l < r) write(l, dest[l / 2]);
+                    };
+                    expand(first, std::min<std::size_t>(last, w), 0);
+                    expand(std::max<std::size_t>(first, w), last, w);
+                }
+            };
+            visit(visit, 1, 0);
+        }
         return out;
     }
 };
