@@ -153,59 +153,66 @@ void numeric_product(const T* a, const T* b, T* c, int n, int m, int l) {
         }
 }
 
-// 4 行 × 8 列の部分積をレジスタに保持。パネルの並べ替えで偶数・奇数レーンを分ける。
+// 2^32 の倍数 F を選ぶと s と s-F の下位 32 bit は一致する。
+// s < F から batch 項加えても s < 2F <= 2^64。符号なしの min で [0,F) に戻す。
 template <typename T>
 __attribute__((target("avx2")))
 void avx_product(const T* a, const T* b, T* c, int n, int m, int l) {
-    using Mod = LazyMod<T::mod()>;
-    const auto fold = _mm256_set1_epi64x(static_cast<long long>(Mod::fold));
+    constexpr U64 p = T::mod();
+    constexpr U64 fold = ((U64(1) << 31) / p * p) << 32;
+    constexpr U64 square = (p - 1) * (p - 1);
+    constexpr int batch = int(std::min<U64>(256, fold / (square ? square : 1)));
+    constexpr int height = 6;
+    const auto neg = _mm256_set1_epi64x(-static_cast<long long>(fold / 2) * 2);
+    const auto shuffle = _mm256_setr_epi32(0,4,1,5,2,6,3,7);
     std::vector<unsigned> panel(std::size_t(m) * 8);
-    for (int j = 0; j <= l - 8; j += 8) {
+    for (int j = 0; j < l;) {
+        int width = std::min(8, l - j);
         for (int k = 0; k < m; ++k) {
-            const T* p = b + std::size_t(k) * l + j;
-            for (int t = 0; t < 4; ++t) {
-                panel[std::size_t(k) * 8 + 2 * t] = p[t].val();
-                panel[std::size_t(k) * 8 + 2 * t + 1] = p[t + 4].val();
+            const T* row = b + std::size_t(k)*l + j;
+            unsigned v[8] = {};
+            if (width == 8) {
+                for (int t = 0; t < 8; ++t) v[t] = row[t].val();
+            } else {
+                for (int t = 0; t < width; ++t) v[t] = row[t].val();
             }
+            const auto packed = _mm256_permutevar8x32_epi32(
+                _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v)), shuffle);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(panel.data() + std::size_t(k)*8), packed);
         }
-        for (int i = 0; i <= n - 4; i += 4) {
-            __m256i s[8] = {};
+        for (int i = 0; i < n;) {
+            const int rows = std::min(height, n - i);
+            const T* src[height];
+            for (int r = 0; r < height; ++r)
+                src[r] = a + std::size_t(i + (r < rows ? r : 0))*m;
+            __m256i s[height*2] = {};
             for (int k = 0; k < m;) {
-                const int end = k + std::min(m - k, Mod::batch);
+                const int end = k + std::min(m - k, batch);
                 for (; k < end; ++k) {
                     const auto v = _mm256_loadu_si256(
-                        reinterpret_cast<const __m256i*>(panel.data() + std::size_t(k) * 8));
+                        reinterpret_cast<const __m256i*>(panel.data() + std::size_t(k)*8));
                     const auto w = _mm256_srli_epi64(v, 32);
-                    #pragma GCC unroll 4
-                    for (int r = 0; r < 4; ++r) {
-                        const auto x = _mm256_set1_epi32(a[std::size_t(i + r) * m + k].val());
+                    #pragma GCC unroll 6
+                    for (int r = 0; r < height; ++r) {
+                        const auto x = _mm256_set1_epi32(src[r][k].val());
                         s[2*r] = _mm256_add_epi64(s[2*r], _mm256_mul_epu32(x, v));
                         s[2*r+1] = _mm256_add_epi64(s[2*r+1], _mm256_mul_epu32(x, w));
                     }
                 }
-                #pragma GCC unroll 8
-                for (int t = 0; t < 8; ++t) {
-                    auto mask = _mm256_cmpgt_epi64(_mm256_setzero_si256(), s[t]);
-                    s[t] = _mm256_sub_epi64(s[t], _mm256_and_si256(mask, fold));
-                }
+                #pragma GCC unroll 12
+                for (int t = 0; t < 2*height; ++t)
+                    s[t] = _mm256_min_epu32(s[t], _mm256_add_epi32(s[t], neg));
             }
-            for (int r = 0; r < 4; ++r) {
+            for (int r = 0; r < rows; ++r) {
                 alignas(32) U64 tmp[8];
                 _mm256_store_si256(reinterpret_cast<__m256i*>(tmp), s[2*r]);
                 _mm256_store_si256(reinterpret_cast<__m256i*>(tmp+4), s[2*r+1]);
-                for (int t = 0; t < 8; ++t)
-                    c[std::size_t(i + r) * l + j + t] = T::raw(tmp[t] % T::mod());
+                for (int t = 0; t < width; ++t)
+                    c[std::size_t(i+r)*l + j + t] = T::raw(tmp[t] % p);
             }
+            i += rows;
         }
-    }
-    int h = n / 4 * 4;
-    if (n != h) mod_product(a + std::size_t(h)*m, b, c + std::size_t(h)*l, n-h, m, l);
-    for (int i = 0; i < h; ++i) {
-        for (int j = l / 8 * 8; j < l; ++j) {
-            T x = 0;
-            for (int k = 0; k < m; ++k) x += a[std::size_t(i)*m+k] * b[std::size_t(k)*l+j];
-            c[std::size_t(i)*l+j] = x;
-        }
+        j += width;
     }
 }
 #endif

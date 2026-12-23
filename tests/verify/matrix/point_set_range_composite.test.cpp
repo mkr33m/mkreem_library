@@ -1,7 +1,6 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/point_set_range_composite
-#include <atcoder/modint>
+#include "yosupo_io.hpp"
 #include <atcoder/segtree>
-#include <iostream>
 #include "../../../Math/StaticMatrix.hpp"
 
 using M = StaticMatrix<AddMulOps<atcoder::modint998244353>, 2>;
@@ -14,21 +13,17 @@ M affine(int a, int b) {
 }
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-    int n, q;
-    std::cin >> n >> q;
+    using namespace matrix_io;
+    int n = in.read(), q = in.read();
     std::vector<M> a(n);
     for (auto& f : a) {
-        int x, y;
-        std::cin >> x >> y;
+        int x = in.read(), y = in.read();
         f = affine(x,y);
     }
     atcoder::segtree<M, compose, identity> seg(a);
     while (q--) {
-        int t, x, y, z;
-        std::cin >> t >> x >> y >> z;
+        int t = in.read(), x = in.read(), y = in.read(), z = in.read();
         if (t == 0) seg.set(x, affine(y,z));
-        else std::cout << seg.prod(x,y).apply({z,1})[0].val() << '\n';
+        else out.write(seg.prod(x,y).apply({z,1})[0].val());
     }
 }

@@ -1,16 +1,13 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/matrix_product
 #include "../../../Math/Matrix.hpp"
-#include <atcoder/modint>
-#include <iostream>
+#include "yosupo_io.hpp"
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-    using mint = atcoder::modint998244353;
-    using M = Mat<mint>;
-    int n, m, k;
-    std::cin >> n >> m >> k;
+    using namespace matrix_io;
+    using M = Mat<Mint>;
+    int n = in.read(), m = in.read(), k = in.read();
     M a(n, m), b(m, k);
-    std::cin >> a >> b;
-    std::cout << a * b << '\n';
+    in.matrix(a);
+    in.matrix(b);
+    out.matrix(a * b);
 }

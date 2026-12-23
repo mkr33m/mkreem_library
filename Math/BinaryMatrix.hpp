@@ -1,8 +1,11 @@
 #ifndef BinaryMatrix_HPP
 #define BinaryMatrix_HPP
 
-#include <array>
+#include <algorithm>
 #include <string>
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+#include <immintrin.h>
+#endif
 #include "Matrix.hpp"
 
 class BinaryMatrix {
@@ -12,8 +15,100 @@ class BinaryMatrix {
     Word* ptr(int i) { return data.data() + std::size_t(i) * stride; }
     const Word* ptr(int i) const { return data.data() + std::size_t(i) * stride; }
     static Word mask(int j) { return Word(1) << (j % 64); }
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+    // 64 桁ずつ検査・変換する。'0' と '1' は最下位ビットだけが異なる。
+    __attribute__((target("avx2")))
+    static bool pack_words(const char* s, Word* dst, int words) {
+        const auto zero = _mm256_set1_epi8('0'), one = _mm256_set1_epi8('1');
+        for (int i = 0; i < words; ++i, s += 64) {
+            auto lo = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s));
+            auto hi = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(s + 32));
+            auto diff = _mm256_or_si256(_mm256_xor_si256(lo, zero), _mm256_xor_si256(hi, zero));
+            if (!_mm256_testz_si256(diff, _mm256_set1_epi8(-2))) return false;
+            unsigned l = _mm256_movemask_epi8(_mm256_cmpeq_epi8(lo, one));
+            unsigned h = _mm256_movemask_epi8(_mm256_cmpeq_epi8(hi, one));
+            dst[i] = (Word(h) << 32) | l;
+        }
+        return true;
+    }
+    __attribute__((target("avx2")))
+    static void unpack_words(const Word* src, char* s, int words) {
+        const auto index = _mm256_set_epi64x(0x0303030303030303LL, 0x0202020202020202LL,
+                                              0x0101010101010101LL, 0);
+        const auto bits = _mm256_set1_epi64x(0x8040201008040201ULL);
+        for (int i = 0; i < words; ++i) {
+            for (int j : {0, 32}) {
+                auto x = _mm256_set1_epi32(int(src[i] >> j));
+                auto y = _mm256_and_si256(_mm256_shuffle_epi8(x, index), bits);
+                auto digits = _mm256_sub_epi8(_mm256_set1_epi8('0'), _mm256_cmpeq_epi8(y, bits));
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(s + 64*i + j), digits);
+            }
+        }
+    }
+#endif
+    bool read_row(const std::string& s, Word* dst) const {
+        int j = 0;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+        if (__builtin_cpu_supports("avx2")) {
+            if (!pack_words(s.data(), dst, m / 64)) return false;
+            j = m / 64 * 64;
+        }
+#endif
+        while (j < m) {
+            Word x = 0;
+            int len = std::min(m - j, 64);
+            for (int b = 0; b < len; ++b) {
+                unsigned d = s[j+b] - '0';
+                if (d > 1) return false;
+                x |= Word(d) << b;
+            }
+            dst[j/64] = x;
+            j += len;
+        }
+        return true;
+    }
+    void write_row(int i, std::string& s) const {
+        int j = 0;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+        if (m >= 64 && __builtin_cpu_supports("avx2")) {
+            unpack_words(ptr(i), s.data(), m / 64);
+            j = m / 64 * 64;
+        }
+#endif
+        for (; j < m; ++j) s[j] = char('0' + get(i, j));
+    }
     static void add_row(Word* dst, const Word* src, int words) {
         for (int k = 0; k < words; ++k) dst[k] ^= src[k];
+    }
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+    __attribute__((target("avx2")))
+    static void add_four_avx2(Word* dst, const Word* a, const Word* b,
+                              const Word* c, const Word* d, int words) {
+        int k = 0;
+        for (; k <= words - 4; k += 4) {
+            auto x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + k));
+            auto y = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + k));
+            auto z = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(c + k));
+            auto w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(d + k));
+            auto v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(dst + k));
+            auto sum = _mm256_xor_si256(_mm256_xor_si256(x, y), _mm256_xor_si256(z, w));
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + k), _mm256_xor_si256(v, sum));
+        }
+        for (; k < words; ++k) dst[k] ^= a[k] ^ b[k] ^ c[k] ^ d[k];
+    }
+#endif
+    // M4RM と M4RI で 8 列 × 4 表を共有し、更新先の行の読み書きを 1 回にまとめる。
+    void add_four(Word* dst, const Word* table, unsigned x, int first) const {
+        const Word* a = table + (x & 255) * stride + first;
+        const Word* b = table + (256 + ((x >> 8) & 255)) * stride + first;
+        const Word* c = table + (512 + ((x >> 16) & 255)) * stride + first;
+        const Word* d = table + (768 + (x >> 24)) * stride + first;
+        dst += first;
+        const int words = stride - first;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+        if (__builtin_cpu_supports("avx2")) return add_four_avx2(dst, a, b, c, d, words);
+#endif
+        for (int k = 0; k < words; ++k) dst[k] ^= a[k] ^ b[k] ^ c[k] ^ d[k];
     }
     void swap_rows(int i, int j) {
         if (i != j) std::swap_ranges(ptr(i), ptr(i) + stride, ptr(j));
@@ -25,27 +120,27 @@ class BinaryMatrix {
         while (bits) {
             unsigned bit_value = bits & -bits;
             auto* src = ptr(start++);
-            unsigned subset = done;
+            unsigned subset = 0;
             for (;;) {
                 auto* dst = table + std::size_t(subset | bit_value) * stride;
                 auto* prev = table + std::size_t(subset) * stride;
                 for (int k = first; k < stride; ++k) dst[k] = prev[k] ^ src[k];
-                if (!subset) break;
-                subset = (subset - 1) & done;
+                if (subset == done) break;
+                subset = (subset - done) & done;
             }
             done |= bit_value;
             bits ^= bit_value;
         }
     }
 
-    // 8 列以内のマスクだけで独立な行を選び、小ブロック内を簡約してから一括消去する。
+    // 32 列以内のマスクだけで独立な行を選び、小ブロック内を簡約してから一括消去する。
     void panel(int col, int width, bool reduced, std::vector<int>& pivots, std::vector<Word>& table) {
         int start = int(pivots.size()), end = start;
         int first = col / 64;
-        unsigned mask8 = (1u << width) - 1;
-        unsigned basis[8] = {};
+        unsigned columns = width == 32 ? ~0u : (1u << width) - 1;
+        unsigned basis[32] = {};
         for (int i = start; i < n && end - start < width; ++i) {
-            unsigned x = (ptr(i)[first] >> (col % 64)) & mask8;
+            unsigned x = (ptr(i)[first] >> (col % 64)) & columns;
             while (x) {
                 int b = __builtin_ctz(x);
                 if (!basis[b]) {
@@ -68,13 +163,19 @@ class BinaryMatrix {
             bits |= 1u << (j - col);
             pivots.push_back(j);
         }
-        build_table(table.data(), start, col, bits);
+        int pivot = start;
+        for (int j = 0; j < width; j += 8) {
+            unsigned subset = (bits >> j) & 255;
+            build_table(table.data() + (j / 8) * 256 * stride, pivot, col, subset);
+            pivot += __builtin_popcount(subset);
+        }
         for (int i = reduced ? 0 : end; i < n; ++i) {
             if (i == start) i = end;
             if (i == n) break;
             auto* dst = ptr(i);
             unsigned x = (dst[first] >> (col % 64)) & bits;
-            if (x) add_row(dst + first, table.data() + std::size_t(x)*stride + first, stride-first);
+            if (x && width == 32) add_four(dst, table.data(), x, first);
+            else if (x) add_row(dst + first, table.data() + std::size_t(x)*stride + first, stride-first);
         }
     }
 
@@ -82,9 +183,18 @@ class BinaryMatrix {
         std::vector<int> pivots;
         if (!n || !limit) return pivots;
         if (n >= 256 && limit >= 256 && stride <= 4096) {
-            std::vector<Word> table(256 * stride);
-            for (int j = 0; j < limit && int(pivots.size()) < n; j += 8)
-                panel(j, std::min(limit - j, 8), reduced, pivots, table);
+            bool group = n >= 768 && stride <= 128;
+            std::vector<Word> table((group ? 1024 : 256) * stride);
+            int j = 0;
+            if (group) {
+                for (; j <= limit - 32 && int(pivots.size()) < n; j += 32)
+                    panel(j, 32, reduced, pivots, table);
+            }
+            while (j < limit && int(pivots.size()) < n) {
+                int len = std::min(limit - j, 8);
+                panel(j, len, reduced, pivots, table);
+                j += len;
+            }
         } else {
             for (int j = 0; j < limit && int(pivots.size()) < n; ++j) {
                 int r = int(pivots.size()), p = r;
@@ -143,10 +253,7 @@ public:
         : BinaryMatrix(matrix_detail::dimension(a.size()), a.empty() ? 0 : matrix_detail::dimension(a[0].size())) {
         for (int i = 0; i < n; ++i) {
             if (a[i].size() != std::size_t(m)) throw std::invalid_argument("ragged matrix");
-            for (int j = 0; j < m; ++j) {
-                if (a[i][j] == '1') set(i, j, true);
-                else if (a[i][j] != '0') throw std::invalid_argument("invalid bit");
-            }
+            if (m && !read_row(a[i], ptr(i))) throw std::invalid_argument("invalid bit");
         }
     }
     static BinaryMatrix identity(int n) {
@@ -182,9 +289,14 @@ public:
         BinaryMatrix c(n, b.m);
         if (!n || !m || !b.m) return c;
         int count = 0;
-        for (int i = 0; i < 64; ++i)
-            count += __builtin_popcountll(data[std::size_t(i) * data.size() / 64]);
-        if (n >= 128 && m >= 64 && count >= 800 && b.stride <= 4096) {
+        if (n >= 128 && m >= 64 && b.stride <= 4096) {
+            // 先頭列だけが 0 のときも同じワードに偏らないように調べる。
+            for (int i = 0; i < 64; ++i) {
+                auto pos = (data.size() / 64 * i + data.size() % 64 * i / 64 + 17*i) % data.size();
+                count += __builtin_popcountll(data[pos]);
+            }
+        }
+        if (count >= 800) {
             // M4RM。行数が少ないときは 4 ビット表に抑える。
             int width = n >= 768 ? 8 : 4;
             // 4 組を同時に処理すると、結果行列への読み書きは 1/4 になる。
@@ -197,13 +309,8 @@ public:
                     for (int t = 0; t < 4; ++t)
                         b.build_table(table.data() + t*pitch, j + t*8, 0, 255);
                     for (int i = 0; i < n; ++i) {
-                        Word x = ptr(i)[j/64] >> (j%64);
-                        auto* dst = c.ptr(i);
-                        const Word* src[4];
-                        for (int t = 0; t < 4; ++t)
-                            src[t] = table.data() + t*pitch + ((x >> (8*t)) & 255)*b.stride;
-                        for (int k = 0; k < b.stride; ++k)
-                            dst[k] ^= src[0][k] ^ src[1][k] ^ src[2][k] ^ src[3][k];
+                        unsigned x = ptr(i)[j/64] >> (j%64);
+                        c.add_four(c.ptr(i), table.data(), x, 0);
                     }
                 }
             }
@@ -335,14 +442,15 @@ public:
         return basis;
     }
     friend std::istream& operator>>(std::istream& in, BinaryMatrix& a) {
-        if (!a.m) return in;
+        if (!a.m || !a.n) return in;
         std::string s;
+        std::vector<Word> row(a.stride);
         for (int i = 0; i < a.n; ++i) {
-            if (!(in >> s) || s.size() != std::size_t(a.m) || s.find_first_not_of("01") != std::string::npos) {
+            if (!(in >> s) || s.size() != std::size_t(a.m) || !a.read_row(s, row.data())) {
                 in.setstate(std::ios::failbit);
                 break;
             }
-            for (int j = 0; j < a.m; ++j) a.set(i, j, s[j] == '1');
+            std::copy(row.begin(), row.end(), a.ptr(i));
         }
         return in;
     }
@@ -350,7 +458,7 @@ public:
         std::string s(a.m, '0');
         for (int i = 0; i < a.n; ++i) {
             if (i) out << '\n';
-            for (int j = 0; j < a.m; ++j) s[j] = char('0' + a.get(i, j));
+            a.write_row(i, s);
             out << s;
         }
         return out;

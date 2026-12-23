@@ -1,16 +1,12 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/matrix_det
 #include "../../../Math/Matrix.hpp"
-#include <atcoder/modint>
-#include <iostream>
+#include "yosupo_io.hpp"
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-    using mint = atcoder::modint998244353;
-    using M = Mat<mint>;
-    int n;
-    std::cin >> n;
+    using namespace matrix_io;
+    using M = Mat<Mint>;
+    int n = in.read();
     M a(n, n);
-    std::cin >> a;
-    std::cout << a.det().val() << '\n';
+    in.matrix(a);
+    out.write(a.det().val());
 }

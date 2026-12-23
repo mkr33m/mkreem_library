@@ -1,18 +1,19 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/pow_of_matrix
 #include "../../../Math/MatrixPower.hpp"
-#include <atcoder/modint>
-#include <iostream>
+#include "yosupo_io.hpp"
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-    using mint = atcoder::modint998244353;
-    using M = Mat<mint>;
-    int n;
-    long long k;
-    std::cin >> n >> k;
+    using namespace matrix_io;
+    using M = Mat<Mint>;
+    int n = in.read();
+    long long k = in.read<long long>();
     M a(n, n);
-    std::cin >> a;
-    MatrixPower<AddMulOps<mint>> powers(a, k);
-    std::cout << powers.pow(k) << '\n';
+    in.matrix(a);
+    // 小さい指数では二分累乗の前計算も検証し、大きい指数では単発向けの窓法を使う。
+    if (k < 65536) {
+        MatrixPower<AddMulOps<Mint>> powers(a, k);
+        out.matrix(powers.pow(k));
+    } else {
+        out.matrix(a.pow(k));
+    }
 }
