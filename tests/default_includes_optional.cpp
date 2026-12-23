@@ -2,6 +2,7 @@
 #include "../DataStructure/UnionFind.hpp"
 #include "../String/RollingHash.hpp"
 #include "../Math/Matrix.hpp"
+#include "../Others/Ops.hpp"
 #include "../Algorithm/Doubling.hpp"
 #include "../String/RollingHash.hpp"
 
