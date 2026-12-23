@@ -5,27 +5,54 @@ documentation_of: //default_includes.hpp
 
 ## 概要
 
-普段のコンテストでは `default_includes.hpp` を使うと、登録した常用ライブラリだけをまとめてインクルードできます。
-必要に応じて RollingHash や Matrix などの個別ヘッダーを追加してください。
-全ライブラリの一括インクルード・コンパイル検証には従来どおり `all_includes.hpp` を使えます。
+`default_includes.hpp` は、どの問題でも使う `Others/Debug.hpp`、`Others/Input.hpp`、`Others/macros.hpp` の3件だけをまとめてインクルードします。
+UnionFind や RollingHash などそれ以外のライブラリは、必要な問題ごとに各ヘッダーを直接 `#include` してください。
+全ライブラリの一括インクルード・コンパイル検証には `all_includes.hpp` を使います。`default_includes.hpp` はこのファイルを読みません。
 
 ## 使用例
 
+頂点数 $N$ と辺数 $M$、続いて $M$ 本の辺を読み、UnionFind で連結成分を調べる例です。
+`UnionFind` は `default_includes.hpp` に含まれないため、`DataStructure/UnionFind.hpp` を明示的にインクルードします。
+
 ```cpp
-#include <bits/stdc++.h>
 #include "default_includes.hpp"
-#include "String/RollingHash.hpp"
+#include "DataStructure/UnionFind.hpp"
 using namespace std;
 
 int main() {
-    UnionFind uf(3);  // 常用ライブラリ
-    uf.merge(0, 1);
-    cout << uf.same(0, 1) << '\n';  // 1
-
-    RollingHash rh("abcabc");  // 個別に追加したライブラリ
-    cout << (rh.get(0, 3) == rh.get(3, 6)) << '\n';  // 1
+    INT(n, m);
+    VI2_(a, b, int, m);  // m 本の辺 (a[i], b[i])
+    UnionFind uf(n);
+    rep(i, 0, m) uf.unite(a[i], b[i]);
+    cout << uf.size(0) << '\n';
+    cout << uf.same(0, 2) << ' ' << uf.same(2, 3) << '\n';
 }
 ```
+
+入力:
+
+```
+5 3
+0 1
+1 2
+3 4
+```
+
+出力:
+
+```
+3
+1 0
+```
+
+頂点 $0$ を含む連結成分の大きさは $3$ です。頂点 $0$ と $2$ は同じ成分、$2$ と $3$ は別の成分です。
+
+## 128 bit 整数の入出力
+
+`Others/Input.hpp` は内部で `Others/INT128.hpp` を読み込みます。`INT128.hpp` を直接登録していなくても、`default_includes.hpp` や `Input.hpp` だけで符号付き 128 bit 整数（`__int128_t`）を `input::read` で読み、`cout` で書けます。
+詳しくは [INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) を参照してください。
+
+## 提出用ファイルの生成
 
 インクルードパスにライブラリのルートを指定すると、たとえば次のコマンドで単一の提出用ソースを生成できます。
 
@@ -55,12 +82,12 @@ oj-bundle -I /path/to/mkreem_library -I /path/to/mkreem_library/ac-library main.
 
 ## 初期設定
 
+`default_libraries.txt` の初期登録は次の3件だけです。
+
 | 用途 | 登録済みライブラリ |
 | --- | --- |
-| 基本機能 | macros, Input, Ops, INT128, Debug |
-| 数学・探索 | math, bisect |
-| データ構造 | UnionFind, Segtree |
-| グラフ・グリッド | Graph, Tree, Grid |
+| 基本機能 | `Others/Debug.hpp`, `Others/Input.hpp`, `Others/macros.hpp` |
 
-表は明示的に登録されたライブラリです。各ヘッダー内でインクルードしている依存ライブラリも展開されます。
-その他のライブラリは個別にインクルードするか、常用リストに追加してください。
+表は明示的に登録されたライブラリです。各ヘッダー内でインクルードしている依存ライブラリ（`Input.hpp` が読む `INT128.hpp` など）も展開されます。
+その他のライブラリは各問題で直接インクルードするか、`gen.py add` で常用リストに追加してください。
+`tests/default_includes_optional.cpp` は、UnionFind、RollingHash、Matrix などを個別にインクルードして併用できることを確認しています。
