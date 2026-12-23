@@ -18,10 +18,11 @@ int main() {
 
     osa_k table(limit);
     long long ans = 0;
+    std::vector<long long> d;
     for (int x = 1; x <= limit; ++x) {
         if (!freq[x]) continue;
         // 昇順の両端から順に掛けると積が x になる。
-        const auto d = table.enum_divisors(x);
+        table.enum_divisors_into(x, d);
         for (std::size_t i = 0; i < d.size(); ++i)
             ans += 1LL * freq[x] * freq[d[i]] * freq[d[d.size() - 1 - i]];
     }
