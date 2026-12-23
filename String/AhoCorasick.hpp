@@ -345,6 +345,7 @@ public:
     }
     void build() {
         assert(!built);
+        if constexpr (!Edges::dense) edges.prepare();
         fail.resize(size());
         order.reserve(size());
         order.push_back(0);
@@ -369,6 +370,7 @@ public:
             }
             edges.complete(v, fail, order);
         }
+        if constexpr (Edges::dense) edges.only.clear();
         built = true;
     }
 
@@ -472,8 +474,14 @@ public:
     }
     template<class S>
     int count_distinct(const S& s) const {
+        std::vector<unsigned char> seen(size()), found(id_count());
+        tally(s, [&](int v) { seen[v] = 1; });
+        for (int i = size() - 1; i > 0; --i) seen[fail[order[i]]] |= seen[order[i]];
         int n = 0;
-        for (auto x : count_each(s)) n += x != 0;
+        for (auto a : entries) if (seen[a.state] && !found[a.id]) {
+            found[a.id] = 1;
+            ++n;
+        }
         return n;
     }
 
@@ -580,15 +588,26 @@ struct AhoCorasick : aho_corasick_detail::Automaton<aho_corasick_detail::Dense<s
         result.terminal.reserve(patterns.size());
         for (const auto& s : patterns) {
             int v = 0;
+            bool fresh = false;
             for (auto x : sequence(s)) {
                 const int c = mapper(x);
                 if (unsigned(c) >= unsigned(siz)) throw std::out_of_range("AhoCorasick symbol");
-                const int u = trie.insert(v, c);
-                if (u == int(letter.size())) {
-                    result.parent.push_back(v);
-                    letter.push_back(Code(c));
+                if (!fresh) {
+                    const int u = trie.insert(v, c);
+                    if (u < int(letter.size())) {
+                        v = u;
+                        continue;
+                    }
+                    fresh = true;
+                } else {
+                    // 新しい辺の先は全て未登録。探索なしで 1 本の鎖を伸ばす。
+                    if (letter.size() == INT_MAX) throw std::length_error("AhoCorasick states");
+                    trie.nodes.back() = {c, int(letter.size())};
+                    trie.nodes.emplace_back();
                 }
-                v = u;
+                result.parent.push_back(v);
+                v = int(letter.size());
+                letter.push_back(Code(c));
             }
             result.terminal.push_back(v);
         }
@@ -647,6 +666,7 @@ struct AhoCorasick : aho_corasick_detail::Automaton<aho_corasick_detail::Dense<s
         if (Mod == 1 || k > length) return 0;
         const int longest = k ? this->depth(words[0]) : 0;
         if (longest > length) return 0;
+        if (longest && longest == length) return k == 1;
         auto power = [length](U a) {
             U r = 1;
             for (int e = length; e; e >>= 1) {
@@ -680,23 +700,30 @@ struct AhoCorasick : aho_corasick_detail::Automaton<aho_corasick_detail::Dense<s
         const std::size_t rows = std::size_t(longest) + 1;
         if (rows > std::vector<unsigned>().max_size() / stride)
             throw std::length_error("AhoCorasick DP");
-        std::vector<unsigned> dp(rows * stride);
         struct Pattern {
             std::size_t offset;
             std::vector<std::size_t> overlap;
         };
         std::vector<Pattern> patterns(k);
+        long long minimum = 0;
         for (int i = 0; i < k; ++i) {
             const int n = this->depth(words[i]);
+            int need = n;
             patterns[i].offset = n * stride;
             for (int v = this->parent(words[i]); v; v = this->parent(v)) {
                 if (!suffix[v]) continue;
-                const auto back = (n - this->depth(v)) * stride;
+                const int extra = n - this->depth(v);
+                if (suffix[v] & ~(U(1) << i)) need = std::min(need, extra);
+                const auto back = extra * stride;
                 for (int j = 0; j < k; ++j) if ((suffix[v] >> j) & 1)
                     patterns[i].overlap.push_back(back - (j + 1));
             }
+            // 極大な語の出現を終点順に選ぶと、各語は少なくとも need 文字を追加する。
+            minimum += need;
         }
+        if (minimum > length) return 0;
 
+        std::vector<unsigned> dp(rows * stride);
         U ans = power(siz);
         for (U mask = 1; mask < (U(1) << k); ++mask) {
             std::array<int, 64> active;

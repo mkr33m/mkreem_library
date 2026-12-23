@@ -25,6 +25,26 @@ struct Sparse {
     std::vector<Key> incoming;
     std::vector<std::map<Key, int>> forks;
 
+    // 整数の辺が小区間に密集した分岐だけ、探索を配列参照に置き換える。
+    struct Table { std::uint64_t base; std::vector<int> next; };
+    std::vector<Table> tables;
+    void prepare() {
+        if constexpr (std::is_integral_v<Key> && sizeof(Key) <= 8) {
+            tables.resize(forks.size());
+            for (std::size_t i = 0; i < forks.size(); ++i) {
+                auto& m = forks[i];
+                if (m.size() < 8) continue;
+                auto& t = tables[i];
+                t.base = std::uint64_t(m.begin()->first);
+                const auto span = std::uint64_t(m.rbegin()->first) - t.base;
+                if (span >= 2 * m.size()) continue;
+                t.next.assign(span + 1, -1);
+                for (const auto& [c, u] : m) t.next[std::uint64_t(c) - t.base] = u;
+                m.clear();
+            }
+        }
+    }
+
     void reserve(int n) {
         rows.reserve(n);
         incoming.reserve(n);
@@ -38,6 +58,13 @@ struct Sparse {
     int edge(int v, const Key& c) const {
         const int k = rows[v].slot;
         if (k >= 0) return k && same(k, c) ? k : -1;
+        if constexpr (std::is_integral_v<Key> && sizeof(Key) <= 8) {
+            if (!tables.empty() && !tables[~k].next.empty()) {
+                const auto& t = tables[~k];
+                auto i = std::uint64_t(c) - t.base;
+                return i < t.next.size() ? t.next[i] : -1;
+            }
+        }
         const auto& row = forks[~k];
         auto it = row.find(c);
         return it == row.end() ? -1 : it->second;
@@ -81,7 +108,10 @@ struct Sparse {
     void neighbors(int v, F f) const {
         int k = rows[v].slot;
         if (k > 0) f(k);
-        if (k < 0) for (const auto& e : forks[~k]) f(e.second);
+        if (k < 0) {
+            if (!tables.empty()) for (int u : tables[~k].next) if (u >= 0) f(u);
+            for (const auto& e : forks[~k]) f(e.second);
+        }
     }
 };
 } // namespace aho_corasick_detail

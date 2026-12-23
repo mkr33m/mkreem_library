@@ -301,6 +301,11 @@ void deep_chain() {
     check(ac.depth(n) == n && ac.output_link(n) == 1);
     check(ac.subtree_range(1) == std::make_pair(1, n + 1));
     check(ac.match_ids(n).size() == n + 1 && ac.find_first(s)->id == 0);
+
+    // 先に登録した語から未確定の失敗リンクを n 個たどる。
+    auto links = AhoCorasick<3, 'a'>::build_links(Strings{"b" + s + "c", s});
+    check(links.fail[n + 1] == 2 * n + 2 && links.fail[n + 2] == 0);
+    check(links.fail[2 * n + 2] == 2 * n + 1);
 }
 
 // 全ての文字を根ともう一つの頂点の子にして、文字種数の境界と高次数を調べる。
@@ -379,6 +384,24 @@ void other_symbols() {
     auto links = AC::build_links(p);
     check(links.terminal == std::vector<int>({3, 0, 5, 3}));
     check(links.fail == std::vector<int>({0, 0, 4, 5, 0, 0}));
+
+    bool invalid = false;
+    try { AC::build_links(std::vector<std::vector<int>>{{-2, -1, 1}}); }
+    catch (const std::out_of_range&) { invalid = true; }
+    check(invalid);
+
+    // 整数キーが密集する区間、穴、両端の巨大な差を同じ Trie に混ぜる。
+    SparseAhoCorasick<> numeric;
+    for (long long x = -4; x <= 4; ++x) if (x) numeric.add(std::vector<long long>{x, x});
+    for (long long x = -4; x <= 4; ++x) numeric.add(std::vector<long long>{1, x});
+    numeric.add(std::vector<long long>{LLONG_MIN});
+    numeric.add(std::vector<long long>{LLONG_MAX});
+    int a = numeric.to(0, 1);
+    check(numeric.to(a, -2) >= 0);
+    numeric.build();
+    check(numeric.to(a, -2) == numeric.getID(10));
+    check(numeric.to(a, LLONG_MAX) == numeric.getID(18));
+    check(numeric.count(std::vector<long long>{1, 1, LLONG_MIN, LLONG_MAX}) == 4);
 
     // 順序だけで同値性が決まるキー。既定構築、ハッシュ、operator== は不要。
     struct Key {
@@ -512,6 +535,7 @@ void split_scan() {
             }
             check(ac.count(text) == total && ac.count_each(text) == freq);
             check(ac.count(std::string_view(text)) == total);
+            check(ac.count_distinct(text) == int(p.size()));
         }
     }
     AhoCorasick<4, 0> empty(Strings{"", ""});
