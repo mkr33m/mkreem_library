@@ -14,16 +14,19 @@ namespace divisors_detail {
 template<class T>
 void double_block(T* a, const T* work, std::size_t n, T scale) {
     std::size_t i = 0;
-    // 長い列は前半 n 個をさらに 2 分し、2 か所のマージを並行して進める。
-    // 最初の half 個に含まれる元の列の個数を二分探索する。
+    // 前半 n 個を等分し、マージの開始位置を二分探索で求める。
+    // 各区間は独立しているので、同じループで並行して進める。
     if (n >= 128) {
-        const std::size_t half = n / 2;
-        std::size_t lo = half / 2, hi = half;
-        while (lo < hi) {
-            const std::size_t mid = (lo + hi) / 2;
-            if (work[mid] < work[half - 1 - mid] * scale) lo = mid + 1;
-            else hi = mid;
-        }
+        // 先頭 k 個に含まれる元の列の要素数を返す。
+        auto split = [&](std::size_t k) {
+            std::size_t lo = k / 2, hi = k;
+            while (lo < hi) {
+                const std::size_t mid = (lo + hi) / 2;
+                if (work[mid] < work[k - 1 - mid] * scale) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        };
         auto merge_one = [&](std::size_t k, std::size_t& i, std::size_t& j) {
             const T x = work[i], y = work[j] * scale;
             a[k] = std::min(x, y);
@@ -31,12 +34,32 @@ void double_block(T* a, const T* work, std::size_t n, T scale) {
             i += x < y;
             j += x > y;
         };
-        std::size_t j = 0, u = lo, v = half - lo;
-        for (std::size_t k = 0; k < half; ++k) {
-            merge_one(k, i, j);
-            merge_one(half + k, u, v);
+        if (n < 2048) {
+            const std::size_t half = n / 2;
+            std::size_t j = 0, u = split(half), v = half - u;
+            for (std::size_t k = 0; k < half; ++k) {
+                merge_one(k, i, j);
+                merge_one(half + k, u, v);
+            }
+            if (n % 2) merge_one(n - 1, u, v);
+            return;
         }
-        if (n % 2) merge_one(n - 1, u, v);
+        constexpr int parts = 4;
+        const std::size_t width = n / parts;
+        std::size_t left[parts]{}, right[parts]{};
+        for (int j = 1; j < parts; ++j) {
+            left[j] = split(width * j);
+            right[j] = width * j - left[j];
+        }
+        for (std::size_t k = 0; k < width; ++k) {
+#if defined(__GNUC__) && __GNUC__ >= 8
+#pragma GCC unroll 4
+#endif
+            for (int j = 0; j < parts; ++j) merge_one(k + width * j, left[j], right[j]);
+        }
+        // 4 等分の余りは最後の区間の続きとして処理する。
+        for (std::size_t k = width * parts; k < n; ++k)
+            merge_one(k, left[parts - 1], right[parts - 1]);
         return;
     }
     T* right = a + 2 * n;
