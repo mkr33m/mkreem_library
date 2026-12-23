@@ -83,7 +83,7 @@ void enum_divisors_into(T N, std::vector<T>& out);
 
 `enum_divisors` は $N$ の正の約数を昇順に並べて返します。$N=1$ なら `{1}`、$N\le0$ なら空です。`T` は 64 bit 以下の整数型を想定します。約数は `T` に収まる必要があります。
 
-`enum_divisors_into` は同じ結果を `out` に書き込みます。`out` の元の内容は捨てられ、$N=1$ なら `{1}`、$N\le0$ なら空になります。`out.capacity()` が $\tau(N)$ 以上なら、`out` の再確保は起こりません。足りなければ通常の `std::vector` と同様に確保し直します。引数の `T` は `N` から推論されるので、`out` の要素型は `N` と一致させてください。
+`enum_divisors_into` は同じ結果を `out` に書き込みます。`out` の元の内容は捨てられ、$N=1$ なら `{1}`、$N\le0$ なら空になります。`out.capacity()` が $\tau(N)$ 以上なら、`out` の再確保は起こりません。足りなければ通常の `std::vector` と同様に確保し直します。テンプレート引数 `T` は `N` と `out` の両方から推論されるため、`N` の型と `out` の要素型は一致させてください。一致しないと推論に失敗します（例: `int` の `N` に `std::vector<long long>` は渡せません）。
 
 時間は素因数分解と列挙の和です。素因数分解は [共通実装](detail/factorization.hpp.html) による単発用の高速な方式です。分解後の列挙は $O(\tau(N))$ 時間です。$\tau(N)$ は正の約数の個数です。
 

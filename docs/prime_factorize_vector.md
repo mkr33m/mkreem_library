@@ -28,7 +28,7 @@ int main() {
     const std::vector<std::pair<long long, int>> expected{ {a, 1}, {b, 1} };
     assert(prime_factorize_vector(a * b) == expected);
 
-    // 出力を使い回す。64 bit 以下なら素因数は高々 15 個なので、先に確保できる。
+    // 出力を使い回す。64 bit 以下なら相異なる素因数は高々 15 個なので、先に確保できる。
     std::vector<std::pair<long long, int>> factors;
     factors.reserve(15);
     for (long long n : {60LL, 1LL, 1000000LL}) {
