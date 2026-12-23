@@ -59,9 +59,8 @@ int main() {
 
 `MKREEM_ZETA_PORTABLE` を全翻訳単位で定義すると明示的な AVX2 実装を無効にできます。
 
-ベンチマークは、従来の [zeta_mobius の測定](https://github.com/mkr33m/mkreem_library/blob/main/benchmarks/zeta_mobius.md) に加え、[mobius の測定](https://github.com/mkr33m/mkreem_library/blob/main/benchmarks/mobius.md) もあります。これらは変換そのものの時間です。ジャッジでの実時間は、入出力、型、コンパイル条件によって異なり、同じ比にはなりません。
+ベンチマークと再現方法は [zeta_mobius の測定](https://github.com/mkr33m/mkreem_library/blob/main/benchmarks/zeta_mobius.md) と [mobius の測定](https://github.com/mkr33m/mkreem_library/blob/main/benchmarks/mobius.md) にあります。mobius の測定は変換単体に加え、AND 畳み込み（順変換 2 回、点ごとの積、逆変換）も対象です。どちらも入出力は時間に含めません。ジャッジでの実時間は、入出力、型、コンパイル条件によって異なり、同じ比にはなりません。
 
 - 集合の和・積・対称差による畳み込みには [ビット演算の畳み込み](bitwise_convolution.hpp.html) を使います。
 - 要素数別の和や互いに素な分割には [部分集合畳み込み](subset_convolution.hpp.html) を使います。
 - 整数の約数・倍数についての和には [整除関係の変換](divisor_transform.hpp.html) を使います。
-- ベンチマークと再現方法: [zeta_mobius](https://github.com/mkr33m/mkreem_library/blob/main/benchmarks/zeta_mobius.md)、[mobius](https://github.com/mkr33m/mkreem_library/blob/main/benchmarks/mobius.md)
