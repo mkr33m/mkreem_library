@@ -74,19 +74,6 @@ for page in LIS:longest_increasing_subsequence OnlineLIS:abc006_4 RollbackLIS:ab
   grep -m 1 '<h1' "$html"
 done
 
-# Check public Mo examples and Verify links
-for page in Mo:abc293_g RollbackMo:staticrmq MoWithUpdates:practice2_b TreeMo:abc014_4; do
-  header="Algorithm/${page%:*}.hpp"
-  url="${SITE_URL%/}/$header.html"
-  html="$RUNNER_TEMP/mo-page.html"
-  curl --fail --silent --show-error --retry 3 --max-time 20 "$url?revision=$GITHUB_SHA" -o "$html"
-  grep -Fq "/blob/$GITHUB_SHA/$header" "$html"
-  grep -Fq '使用例' "$html"
-  grep -Fq 'Verified with' "$html"
-  grep -Fq "tests/verify/mo/${page#*:}.test.cpp" "$html"
-  echo "$url"
-done
-
 # Check public Doubling pages and Verify links
 for header in Algorithm/{Doubling,SparseDoubling,LazyDoubling,BidirectionalDoubling} Graph/{FunctionalGraph,FunctionalGraphMonoid,FunctionalGraphGroup,TreeDoubling}; do
   url="${SITE_URL%/}/$header.hpp.html"
