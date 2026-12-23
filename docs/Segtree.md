@@ -29,6 +29,7 @@ int main() {
     seg.add(2, 1);                            // {2, 5, 4, 4}
     int r = seg.max_right<le7>(0);            // 2。[0,2) の和は 7、[0,3) では 11
     int l = seg.min_left<le7>(4);             // 3。[3,4) の和は 4、[2,4) では 8
+    seg.clear();                              // 長さ 4 のまま全要素が 0
 
     // 非可換な例: 文字列の連結（添字の昇順に畳み込む）
     Segtree<std::string, cat, nil> t(std::vector<std::string>{"a", "b", "c"});
@@ -52,6 +53,7 @@ $N$ は配列の長さです。
 | --- | --- | --- |
 | `Segtree()` | 長さ $0$ の空の列を作ります。 | $O(1)$ |
 | `size()` / `empty()` | 長さ、長さが $0$ かどうかを返します。 | $O(1)$ |
+| `clear()` | 長さを保ったまま、全要素を `e()` に再設定します。 | $O(1+N)$ |
 | `get(i)` | 添字 `i` の値を返します。 | $O(1)$ |
 | `set(i, s)` | 添字 `i` の値を `s` に置き換えます。 | $O(\log(N+2))$ |
 | `add(i, s)` | 添字 `i` の値を `op(get(i), s)` に更新します。 | $O(\log(N+2))$ |
@@ -93,6 +95,7 @@ Segtree(const std::vector<S>& vec);
 int size() const;
 bool empty() const;
 S get(int i) const;
+void clear();
 void set(int i, S s);
 void add(int i, S s);
 S prod(int l, int r) const;
@@ -105,6 +108,7 @@ template <auto f> int min_left(int R) const;
 
 読み取り操作はすべて `const` です。添字は $0\le i<N$、区間は $0\le l\le r\le N$、$0\le L,R\le N$ で、区間は半開 $[l,r)$ です。範囲外は `assert` で検査します。
 
+- `clear()` は長さ `size()` を変えず、全要素を `e()` に再設定します。内部配列は再確保せず、そのまま使い回します。時間は $O(1+N)$ です。
 - `add(i, s)` は `op(get(i), s)` の順で適用します。`s` は右側です。非可換な演算では順序に注意してください。
 - `prod` は非可換な演算に対応し、必要なノードだけを左から右の順に `op` で結びます。実際に使うノードが $k$ 個なら `op` は $k-1$ 回です。空区間と全区間は `op` を呼びません。
 - 区間の片端が $0$ または $N$ の `prod(0, r)` と `prod(l, N)` は、片側のビットだけを走査します。`prod(l, N)` は末尾の単位元（パディング部分）を含んでもよいので、通常の区間分解より少ないノードで済むことがあります。例えば $N=13$ の `prod(8, 13)` は、実データを含む $1$ ノードだけで `op` を $0$ 回しか呼びません。

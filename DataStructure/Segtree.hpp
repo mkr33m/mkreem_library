@@ -1,6 +1,7 @@
 #ifndef Segtree_HPP
 #define Segtree_HPP
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <limits>
@@ -141,6 +142,7 @@ public:
 
     int size() const { return siz; }
     bool empty() const { return siz == 0; }
+    void clear() { std::fill(seg.begin(), seg.end(), e()); }
 
     S get(int i) const {
         assert(0 <= i && i < siz);
