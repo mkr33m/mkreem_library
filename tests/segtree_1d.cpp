@@ -1,5 +1,6 @@
 #include "../DataStructure/CompressedSegtree.hpp"
 #include "../DataStructure/DualSegtree.hpp"
+#include "../DataStructure/Segtree.hpp"
 #include <algorithm>
 #include <climits>
 #include <cstdlib>
@@ -7,7 +8,6 @@
 #include <numeric>
 #include <optional>
 #include <random>
-#include <stdexcept>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -21,6 +21,8 @@ int pick(int n) { return int(rng() % n); }
 constexpr int sizes[] = {0, 1, 2, 3, 5, 7, 8, 9, 15, 16, 17, 31, 63, 64, 65, 137, 257};
 I add(I a, I b) { return a + b; }
 I zero() { return 0; }
+int smaller(int a, int b) { return std::min(a, b); }
+int infinity() { return INT_MAX; }
 std::string concat(const std::string& a, const std::string& b) { return a + b; }
 std::string blank() { return {}; }
 
@@ -90,6 +92,77 @@ void compressed() {
     }
 }
 
+void check_index(const std::vector<I>& x) {
+    std::vector<std::pair<I, I>> input;
+    for (I v : x) input.emplace_back(v, 1);
+    CompressedSegtree<I, add, zero> seg(input);
+    CHECK(seg.size() == int(x.size()));
+    auto probe = [&](I v) {
+        int l = int(std::lower_bound(x.begin(), x.end(), v) - x.begin());
+        int r = int(std::upper_bound(x.begin(), x.end(), v) - x.begin());
+        CHECK(seg.lower_bound(v) == l && seg.upper_bound(v) == r);
+        CHECK(seg.id(v) == (l == r ? -1 : l) && seg.get(v) == r - l);
+        CHECK(seg.prod(LLONG_MIN, v) == l);
+    };
+    for (I v : {LLONG_MIN, -1LL, 0LL, 1LL, LLONG_MAX}) probe(v);
+    for (I v : x) {
+        if (v != LLONG_MIN) probe(v - 1);
+        probe(v);
+        if (v != LLONG_MAX) probe(v + 1);
+    }
+    for (int i = 0; i < seg.size(); ++i) {
+        seg.set(x[i], i + 2);
+        seg.add(x[i], 1);
+        CHECK(seg.get_by_id(i) == i + 3);
+    }
+}
+
+void integer_index() {
+    check_index({});
+    // 最後の区画に 1～5 点。末尾の短い区画で範囲外を読まないことも確認する。
+    for (int k = 1; k <= 5; ++k) {
+        std::vector<I> x;
+        for (int i = 0; i < 128 - k; ++i) x.push_back(15 * i);
+        for (int i = 0; i < k; ++i) x.push_back(2016 + 3 * i);
+        check_index(x);
+    }
+    // 同じ上位ビットを持つ 63/64/65 点と、離れた複数の密集区間・両端の外れ値。
+    for (int k : {63, 64, 65, 513, 4096}) {
+        std::vector<I> x;
+        for (I base : {LLONG_MIN, -(1LL << 50), 0LL, LLONG_MAX - 1000000})
+            for (int i = 0; i < k; ++i) x.push_back(base + (base == 0 ? i : 17 * i));
+        x.push_back(LLONG_MAX);
+        check_index(x);
+        x = {LLONG_MIN};
+        for (int i = 0; i < k; ++i) x.push_back(i - k / 2);
+        x.push_back(LLONG_MAX);
+        check_index(x);
+    }
+}
+
+void reset_trees() {
+    for (int n : sizes) {
+        std::vector<I> coords(n);
+        for (int i = 0; i < n; ++i) coords[i] = 13LL * i;
+        Segtree<int, smaller, infinity> plain(std::vector<int>(n, -1));
+        CompressedSegtree<int, smaller, infinity> sparse(coords);
+        for (int rep = 0; rep < 3; ++rep) {
+            plain.clear();
+            sparse.clear();
+            CHECK(plain.size() == n && sparse.size() == n);
+            CHECK(plain.all_prod() == INT_MAX && sparse.all_prod() == INT_MAX);
+            for (int i = 0; i < n; ++i) {
+                CHECK(plain.get(i) == INT_MAX && sparse.get_by_id(i) == INT_MAX);
+                CHECK(sparse.id(coords[i]) == i && sparse.point(i) == coords[i]);
+                plain.add(i, i + rep);
+                sparse.add(coords[i], i + rep);
+            }
+            CHECK(plain.prod(0, n) == (n ? rep : INT_MAX));
+            CHECK(sparse.prod(0, 13LL * n) == plain.all_prod());
+        }
+    }
+}
+
 struct Key {
     int x;
     bool operator<(Key other) const { return x < other.x; }
@@ -105,6 +178,12 @@ void ordered_keys() {
     auto ok = [](const std::string& s) { return s.find("CD") == std::string::npos; };
     CHECK(seg.max_right({-2}, ok).value().x == 8);
     CHECK(seg.min_left({9}, ok).value().x == 4);
+    Tree sorted(std::vector<std::pair<Key, std::string>>{
+        {{-2}, "A"}, {{-2}, "B"}, {{4}, "C"}, {{9}, "D"}, {{9}, "E"}});
+    CHECK(sorted.size() == 3 && sorted.all_prod() == "ABCDE");
+    CHECK(sorted.get({-2}) == "AB" && sorted.prod({4}, {10}) == "CDE");
+    sorted.clear();
+    CHECK(sorted.id({9}) == 2 && sorted.get({-2}).empty() && sorted.all_prod().empty());
 
     std::vector<std::pair<int, std::string>> v;
     std::vector<std::string> expected(67);
@@ -165,7 +244,7 @@ void dual() {
     init.clear();
     CHECK(init.get(2) == 0);
     try {
-        Sum invalid(-1);
+        Action invalid(-1);
         CHECK(false);
     } catch (const std::length_error&) {}
     for (int n : sizes) {
@@ -210,6 +289,66 @@ void dual() {
     }
 }
 
+bool bit_flip(bool a, bool b) { return a != b; }
+bool off() { return false; }
+struct Delta { int value; };
+I translate(Delta f, I x) { return x + f.value; }
+Delta combine(Delta f, Delta g) { return {f.value + g.value}; }
+Delta no_change() { return {0}; }
+
+void commutative() {
+    DualSegtreeAction<int, int, smaller, smaller, infinity, true> init(5);
+    CHECK(init.materialize() == std::vector<int>(5, 0));
+    init.apply_all(-7);
+    init.clear();
+    CHECK(init.materialize() == std::vector<int>(5, 0));
+    for (int n : sizes) {
+        DualSegtree<int, smaller, infinity, true> mn(n);
+        std::vector<int> a(n, INT_MAX);
+        std::vector<bool> b(n, true);
+        DualSegtree<bool, bit_flip, off, true> bits(b);
+        std::vector<I> c(n, -3);
+        DualSegtreeAction<I, Delta, translate, combine, no_change, true> acc(c);
+        auto check = [&] {
+            CHECK(std::as_const(mn).materialize() == a);
+            CHECK(std::as_const(bits).materialize() == b);
+            CHECK(std::as_const(acc).materialize() == c);
+        };
+        check();
+        for (int it = 0; it < 120; ++it) {
+            int l = pick(n + 1), r = pick(n + 1);
+            if (l > r) std::swap(l, r);
+            if (it % 3 == 0) { l = 0; r = n; }
+            int d = pick(51) - 25;
+            mn.apply(l, r, d);
+            bits.apply(l, r, true);
+            acc.apply(l, r, {d});
+            for (int i = l; i < r; ++i) {
+                a[i] = std::min(a[i], d);
+                b[i] = !b[i];
+                c[i] += d;
+            }
+            check();
+            if (n) {
+                // 奇数長では上書きする葉の兄弟が内部節点のこともある。
+                int i = it % 4 == 0 ? 0 : it % 4 == 1 ? n - 1 : pick(n);
+                CHECK(mn(i) == a[i] && bits[i] == b[i] && acc.get(i) == c[i]);
+                mn.set(i, 100); a[i] = 100;
+                bits.set(i, true); b[i] = true;
+                acc.set(i, -1); c[i] = -1;
+                check();
+            }
+        }
+        mn.apply_all(-99);
+        mn.clear();
+        CHECK(mn.materialize() == std::vector<int>(n, INT_MAX));
+        bits.clear();
+        CHECK(bits.materialize() == std::vector<bool>(n, false));
+        acc.clear();
+        CHECK(acc.materialize() == std::vector<I>(n, 0));
+    }
+}
+
 void mixed_depths() {
     // [n, 2n) の途中で葉の深さが変わる境界に、整列した区間と端数を重ねる。
     for (int n : {100003, 131071, 131073}) {
@@ -234,9 +373,12 @@ void mixed_depths() {
 
 int main() {
     compressed();
+    integer_index();
+    reset_trees();
     ordered_keys();
     ordered_tags();
     dual();
+    commutative();
     mixed_depths();
     std::cout << "compressed and dual segtrees ok\n";
 }
