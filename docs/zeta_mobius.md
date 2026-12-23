@@ -55,9 +55,13 @@ int main() {
 
 ## 高速化と関連操作
 
-下位ビットの処理を最大 32 KiB のブロックにまとめます。x86-64 の GCC / Clang では、長さ 64 以上の 32・64 ビット整数および ACL の 32 ビット `static_modint` に対し、実行時に AVX2 の有無を判定します。ほかの型や演算指定時は汎用版を使います。`MKREEM_ZETA_PORTABLE` を全翻訳単位で定義すると明示的な AVX2 実装を無効にできます。
+第 2 引数を省略した 1 引数呼び出しでは、x86-64 の GCC / Clang で、長さ 64 以上の 32・64 ビット整数および ACL の 32 ビット `static_modint` に対し、実行時に AVX2 の有無を判定します。AVX2 が使えるときは、下位ビットを 16 KiB ごとのブロックで処理し、更新しない側にゼロを入れるシフトと複数段の融合で高速化します。それ以外の型・長さ・環境では汎用版を使い、下位ビットを最大 32 KiB のブロックで処理します。第 2 引数に演算を指定した場合は、型や長さによらず汎用版です。公開 API、要件、計算量、例外は変わりません。
+
+`MKREEM_ZETA_PORTABLE` を全翻訳単位で定義すると明示的な AVX2 実装を無効にできます。
+
+ベンチマークは、従来の [zeta_mobius の測定](https://github.com/mkr33m/mkreem_library/blob/main/benchmarks/zeta_mobius.md) に加え、[mobius の測定](https://github.com/mkr33m/mkreem_library/blob/main/benchmarks/mobius.md) もあります。これらは変換そのものの時間です。ジャッジでの実時間は、入出力、型、コンパイル条件によって異なり、同じ比にはなりません。
 
 - 集合の和・積・対称差による畳み込みには [ビット演算の畳み込み](bitwise_convolution.hpp.html) を使います。
 - 要素数別の和や互いに素な分割には [部分集合畳み込み](subset_convolution.hpp.html) を使います。
 - 整数の約数・倍数についての和には [整除関係の変換](divisor_transform.hpp.html) を使います。
-- [ベンチマークと再現方法](https://github.com/mkr33m/mkreem_library/blob/main/benchmarks/zeta_mobius.md)
+- ベンチマークと再現方法: [zeta_mobius](https://github.com/mkr33m/mkreem_library/blob/main/benchmarks/zeta_mobius.md)、[mobius](https://github.com/mkr33m/mkreem_library/blob/main/benchmarks/mobius.md)
