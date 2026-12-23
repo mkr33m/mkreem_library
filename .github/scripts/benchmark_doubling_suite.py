@@ -31,7 +31,7 @@ def benchmark(tmp, repeat, base):
         flags = ["-DDOUBLING_BASELINE"] if label == "before" else []
         subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-O3", "-march=native",
                         "-DNDEBUG", *flags, "-I", str(includes), "-I", str(ROOT / "ac-library"),
-                        "benchmarks/doubling_suite.cpp", "-o", str(exe)], cwd=ROOT, check=True)
+                        "-x", "c++", "benchmarks/doubling_suite.cpp.in", "-o", str(exe)], cwd=ROOT, check=True)
         programs[label] = str(exe)
 
     print("case,version,build_clock_ms,run_clock_ms,linux_peak_KiB,checksum", flush=True)
