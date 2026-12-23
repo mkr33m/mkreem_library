@@ -1,21 +1,19 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/closest_pair
 #include "../../../Geometry/geometry_integer.hpp"
 
-#include <iostream>
+#include "checker_io.hpp"
 
 using namespace geom_int;
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-    int t;
-    std::cin >> t;
+    CheckerIO io;
+    int t = io.read();
+    Polygon points;
     while (t--) {
-        int n;
-        std::cin >> n;
-        Polygon points(n);
-        for (auto& p : points) std::cin >> p.x >> p.y;
+        points.resize(io.read());
+        for (auto& p : points) p = {io.read(), io.read()};
         auto [i, j] = closest_pair(points).value();
-        std::cout << i << ' ' << j << '\n';
+        io.write(i, ' ');
+        io.write(j, '\n');
     }
 }
