@@ -23,7 +23,7 @@ documentation_of: //Algorithm/Doubling.hpp
 | 木の祖先・パス上の移動と積 | `TreeDoubling` |
 | 次の頂点や値を途中で書き換える（`set_next`, `set_value`） | [DynamicDoubling](https://mkr33m.github.io/mkreem_library/Algorithm/DynamicDoubling.hpp.html)（本体は [DynamicFunctionalGraph](https://mkr33m.github.io/mkreem_library/Graph/DynamicFunctionalGraph.hpp.html)） |
 
-`Doubling` は構築後に表を書き換えられません。更新と問い合わせが交互に来るときは、上の動的版を使います。動的版は償却 $O(\log(N+1))$ ですが、静的な問い合わせだけなら `Doubling` の表引きの方が単純です。
+`Doubling` は構築後に表を書き換えられません。更新と問い合わせが交互に来るときは、上の動的版を使います。動的版は、更新と移動先の問い合わせだけなら償却 $O(\log(N+1))$ です（積や探索は、これに $O(\log(k+1))$ が加わります）。ただし、静的な問い合わせだけなら `Doubling` の表引きの方が単純です。
 
 ## 使用例
 
@@ -60,7 +60,7 @@ int main() {
 }
 ```
 
-出力は `1`、`0`、`1 70`、`2 3 3`、`2 2 30`、`-1 30 2` の順です（コンパイル・実行はしていません。値は手計算です）。
+出力は `1`、`0`、`1 70`、`2 3 3`、`2 2 30`、`-1 30 2` の順です（`g++ -std=c++20` でコンパイル・実行して確認済みです）。
 
 ## 構築
 
@@ -143,7 +143,7 @@ $N=200000$、`long long` の値（`next` は 4 バイト、`db` は 8 バイト�
 | 200000 | 18 | 43.2 |
 | `UINT64_MAX` | 64 | 153.6 |
 
-必要な回数だけを `max_k` に渡すと、省略時よりテーブルが約 70% 小さくなります。実行時間の比較は今回の改訂では測定していないので載せません。
+上の $K=200000$ の例では、必要な回数だけを `max_k` に渡すと、省略時よりテーブルが約 70% 小さくなります。
 
 ## 実装メモ
 

@@ -11,7 +11,7 @@ documentation_of: //Algorithm/LazyDoubling.hpp
 - 頂点が整数で、触れる頂点が少ない・$N$ が巨大: `LazyDoubling`
 - 状態が整数でない、または範囲が決まらない: `SparseDoubling`
 
-内部は `SparseDoubling<int, ...>` に、範囲検査と終端処理を加えたものです。`SparseDoubling` は状態に ID を振って段の表を ID で引くので、段ごとにハッシュを引くことはありません。
+内部は `SparseDoubling<int, ...>` に、範囲検査と終端処理を加えたものです。`SparseDoubling` は状態に ID を振って段の表を ID で引くので、段ごとにハッシュを引くことはありません（ハッシュを引くのは、始点と、第 0 段を作るときの遷移先の登録だけです）。
 
 ## 使用例
 
@@ -33,7 +33,7 @@ int main() {
 }
 ```
 
-出力は `0`、`-1 60`、`50` の順です（コンパイル・実行はしていません。値は手計算です）。頂点の次の値や内容を後から書き換えたい場合は、[DynamicDoubling](https://mkr33m.github.io/mkreem_library/Algorithm/DynamicDoubling.hpp.html) を使います。
+出力は `0`、`-1 60`、`50` の順です。頂点の次の値や内容を後から書き換えたい場合は、[DynamicDoubling](https://mkr33m.github.io/mkreem_library/Algorithm/DynamicDoubling.hpp.html) を使います。
 
 ## 構築
 
@@ -85,4 +85,4 @@ LazyDoubling(const std::vector<int>& P, const std::vector<S>& V);            // 
 
 ## 計算量
 
-配列版の構築は $O(N)$ 時間・空間、関数版の構築は $N$ に依存しません。問い合わせ 1 回の平均時間は、その問い合わせで新たに記憶された (頂点, 段) の組の数を $M$ として $O(M+1+\operatorname{popcount}(k))$、空間は登録された状態数と記憶された組の総数に比例します（ハッシュ表を使うので平均計算量です）。遷移関数、値関数、`op`、コピーは定数時間とします。$M$ は新規の状態数とは別で、1 つの状態から最大 64 組が作られます。
+配列版の構築は $O(N)$ 時間・空間、関数版の構築は $N$ に依存しません。問い合わせ 1 回の時間は、その問い合わせで新たに記憶された (頂点, 段) の組の数を $M$ として $O(M+1+\operatorname{popcount}(k))$、空間は登録された状態数と記憶された組の総数に比例します。ハッシュ表の再確保や rehash があるため、いずれも平均償却時間です。区間 $[l,r)$ の `prod(v,l,r)` では $\operatorname{popcount}(k)$ の部分が $\operatorname{popcount}(l)+\operatorname{popcount}(r-l)$ になります。遷移関数、値関数、`op`、コピーは定数時間とします。$M$ は新規の状態数とは別で、1 つの状態から最大 64 組が作られます。

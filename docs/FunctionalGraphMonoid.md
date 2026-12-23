@@ -11,7 +11,7 @@ documentation_of: //Graph/FunctionalGraphMonoid.hpp
 - 逆元がある（和、XOR、群の積など）: 保持する値が少ない [FunctionalGraphGroup](https://mkr33m.github.io/mkreem_library/Graph/FunctionalGraphGroup.hpp.html) も使えます。
 - 移動先だけ、サイクル情報だけが必要: [FunctionalGraph](https://mkr33m.github.io/mkreem_library/Graph/FunctionalGraph.hpp.html)
 - 終端 $-1$ がある、または $k$ が小さい: [Doubling](https://mkr33m.github.io/mkreem_library/Algorithm/Doubling.hpp.html)
-- 辺や値を途中で更新する、または終端 $-1$ がある: [DynamicFunctionalGraph](https://mkr33m.github.io/mkreem_library/Graph/DynamicFunctionalGraph.hpp.html)（[DynamicDoubling](https://mkr33m.github.io/mkreem_library/Algorithm/DynamicDoubling.hpp.html) も同じもの）。計算量は償却になります。
+- 辺や値を途中で更新する、または終端 $-1$ がある: [DynamicFunctionalGraph](https://mkr33m.github.io/mkreem_library/Graph/DynamicFunctionalGraph.hpp.html)。[DynamicDoubling](https://mkr33m.github.io/mkreem_library/Algorithm/DynamicDoubling.hpp.html) は別名ではなく、その派生クラスです。計算量は償却になります。
 
 経路を「サイクルに入るまでの部分」「サイクルの残りの部分」「サイクルの整数周回」「余り」に分けます。周回は同じ積の繰り返し二乗で計算します。
 
@@ -63,7 +63,7 @@ int main() {
 }
 ```
 
-手で追った結果は次のとおりです（この環境では実行していません）。
+出力は次のとおりです。
 
 ```
 2 24999999999999980
@@ -93,7 +93,7 @@ void build(const std::vector<int>& P, const std::vector<S>& V);
 - $P_i$ は $0\le P_i<N$ です（$-1$ は不可）。外れると `std::invalid_argument` です。`V.size() != P.size()` も `std::invalid_argument` です。
 - `op` は結合的な二項演算で、`e()` は単位元を返す関数です。どちらも関数として渡します（非型テンプレート引数）。交換法則は不要で、`S` は既定構築できなくても構いません。
 - `op`、`e`、`S` のコピーと代入は定数時間で、例外を投げないものとします。
-- `build` を呼び直すと全体を作り直し、以前に得た `graph()` の参照や中身は無効になります。
+- `build` を呼び直すと全体を作り直します。`graph()` が返す参照は同じメンバを指し続けますが、中身は作り直されるため、以前に得たサイクルなどへの個別の参照は無効になります。
 - 空のグラフ（$N=0$）も作れますが、問い合わせられる頂点がありません。
 
 ## 操作
@@ -107,7 +107,7 @@ void build(const std::vector<int>& P, const std::vector<S>& V);
 | `prod(v,k)` | 通った最初の $k$ 頂点（$v$ を含み移動先を含まない）の積 | 同上 |
 | `prod(v,l,r)` | 訪問順の半開区間 $[l,r)$ の積 | 同上（$k$ を $r-l$ とする） |
 
-（$c$ は $v$ が行き着くサイクルの長さ。時間は `op` の回数と同じ順序です。）
+（$c$ は $v$ が行き着くサイクルの長さ。`to` は `op` を呼びません。）
 
 - 回数は `uint64_t` です。符号付きの負数を渡すと、エラーにならずに大きな値に変換されます。0 回の積は `e()` です。
 - $l>r$ は `std::invalid_argument`、頂点が $0..N-1$ の外なら `std::out_of_range` です（$k=0$ でも検査されます）。
@@ -118,7 +118,7 @@ void build(const std::vector<int>& P, const std::vector<S>& V);
 
 - 構築は時間・空間とも $O(N)$ で、`op` を $O(N)$ 回呼びます。保持する値は約 $4N$ 個です（入口までの積または累積積 $N$、先頭側の積 $N$、区間木 $2N$）。`FunctionalGraph` 自体も $O(N)$ です。
 - `to` は、流入木の中を進むときに重い道を乗り換える回数が $O(\log N)$、サイクルに着いた後は剰余だけなので $O(1)$ です。
-- `jump` と `prod` は、$k$ が入口までの距離より小さければ $O(1+\log N)$ 回の `op` です。それ以上なら、入口までの積、サイクルの接尾積、接頭積で定数回、周回で $O(\log(k/c+1))$ 回の `op` を使います。サイクルの入口の途中で $k$ が尽きる場合だけ、区間木の問い合わせで $O(\log N)$ 回かかります。周回の `op` は $k=2^{64}-1$ でも 128 回未満です。
+- `jump` と `prod` は、$k$ が入口までの距離より小さければ $O(1+\log N)$ 回の `op` です。それ以上なら、入口までの積、サイクルの接尾積、接頭積で定数回、周回で $O(\log(k/c+1))$ 回の `op` を使います。最初の接尾の途中で移動が終わる場合（$k-d$ 頂点分だけ進む場合）は、入口が位置 $s=0$ なら接頭積で済み、$s>0$ なら区間木の問い合わせで $O(\log N)$ 回かかります。進む頂点が 0 個なら、入口までの積（$d=0$ なら単位元）だけです。周回の `op` は $k=2^{64}-1$ でも 128 回未満です。
 - 表の時間はすべて最悪時間で、償却ではありません。
 
 ## アルゴリズム
@@ -137,7 +137,7 @@ $d$ を `dist_to_cycle(v)`、$c$ をサイクルの長さ、$s$ を入口のサ�
 1. $k<d$（まだ流入木の中）: 重い道を乗り換えながら、道の先頭までの積をつないで上ります。最後の端数だけ区間木で求めます。乗り換え（軽い辺）は $O(\log N)$ 回です。
 2. $k\ge d$:
    1. 入口までの積。$d=0$ なら単位元です。
-   2. サイクルの位置 $s$ から末尾までの接尾積。途中で $k$ が尽きるなら、区間木で $k$ 頂点分だけです。
+   2. サイクルの位置 $s$ から末尾までの接尾積。途中で尽きるなら、$k-d$ 頂点分だけを求めます（$s=0$ なら接頭積、区間木は $s>0$ のとき。0 頂点なら単位元で、入口までの積だけが残ります）。
    3. この時点で位置 0 に戻っているので、残りを $c$ 頂点ごとに分けます。位置 0 から始まる 1 周の積を、周回数だけ繰り返し二乗で掛けます。
    4. 余りは、位置 0 からの接頭積です。
 

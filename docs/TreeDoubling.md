@@ -13,7 +13,7 @@ documentation_of: //Graph/TreeDoubling.hpp
 - 重みの総和が $W$ 以下で最も上の祖先: `weighted_ancestor`
 - 祖先方向の積が条件を満たす限界の祖先: `max_right_ancestor`
 
-頂点の値と辺の値のどちらで集計するかは、コンストラクタで選びます。値の更新はできません（構築時に固定）。親の付け替えや値の更新が必要で、$k$ 個先の頂点や積だけでよい場合は、根の遷移先を $-1$ にした [DynamicFunctionalGraph](https://mkr33m.github.io/mkreem_library/Graph/DynamicFunctionalGraph.hpp.html)（[DynamicDoubling](https://mkr33m.github.io/mkreem_library/Algorithm/DynamicDoubling.hpp.html)）を使えます。LCA、距離、パス全体の積などの木の機能はありません。
+頂点の値と辺の値のどちらで集計するかは、コンストラクタで選びます。値の更新はできません（構築時に固定）。親の付け替えや値の更新が必要で、$k$ 個先の頂点や積だけでよい場合は、根の遷移先を $-1$ にした [DynamicFunctionalGraph](https://mkr33m.github.io/mkreem_library/Graph/DynamicFunctionalGraph.hpp.html)（[DynamicDoubling](https://mkr33m.github.io/mkreem_library/Algorithm/DynamicDoubling.hpp.html)）を使えます。動的版にも向きのある `dist(u,v)`（$u$ から動いて $v$ に着くまでの回数）はありますが、任意の 2 頂点の無向木としての距離、LCA、パス全体の積には対応しません。
 
 ## 使用例
 
@@ -116,7 +116,7 @@ static TreeDoubling from_edges(const Tree<T>& tree, const std::vector<S>& up,
 
 - 回数の引数は `uint64_t` です。負の `int` を渡すと大きな値に変換されます。`kth_ancestor` では $-1$ が返りますが、`ancestor_prod` では `std::out_of_range` です。
 - モノイド版の内部は、祖先表 `next` と上り方向の値表 `db`（内部の `Doubling`）、および下り方向の値表 `down` です。`next` は 1 つで、値表だけが 2 つなので、全メモリが `Doubling` の 2 倍になるわけではありません。非モノイド版は `next` だけです。
-- 表の段数は最大深さ $D$ で決まり、頂点数には依存しません。移動だけの版と辺の値では $\max(1,\lceil\log_2(D+1)\rceil)$ 段、頂点の値では根を含めて $D+1$ 個まで積を取るので $\max(1,\lceil\log_2(D+2)\rceil)$ 段です。パス状の木ほど段数が増え、星のような浅い木では 1 段です。
+- 表の段数は最大深さ $D$ で決まり、頂点数には依存しません。移動だけの版と辺の値では $\max(1,\lceil\log_2(D+1)\rceil)$ 段、頂点の値では根を含めて $D+1$ 個まで積を取るので $\max(1,\lceil\log_2(D+2)\rceil)$ 段です。パス状の木ほど段数が増えます。中心が根の星（$D=1$）では、移動と辺の値は 1 段、頂点の値は 2 段です。
 - `ancestor_jump(v,k)` は頂点の値で $k=\mathrm{depth}(v)+1$（祖先の頂点積が $\mathrm{depth}(v)+1$ 個）のとき、行き先が $-1$ になります。このとき積は根までのすべての頂点の値です。辺の値では $k\le\mathrm{depth}(v)$ なので行き先は常に実在する頂点です。
 - 値の積が長くなる型（`long long` の和など）では、符号付きオーバーフローは値次第で起こりえます（必ず起こるわけではありません）。`unsigned` 型の加算は数学上の和ではなく $2^w$ を法とする剰余です。
 
