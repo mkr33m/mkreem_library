@@ -16,6 +16,10 @@ arith_add::LazySegtree_arith<long long> seg(std::vector<long long>{1, 1, 1, 1});
 seg.apply(1, 4, {2, 5});  // {1, 6, 8, 10}
 auto sum = seg.prod(1, 4).sum;  // 24
 seg.apply_idx(1, 4, {0, -1});  // {1, 5, 7, 9}
+
+arith_add::LazySegtree_arith<long long> zero(4);  // {0, 0, 0, 0}
+zero.apply_idx(1, 3, {3, 1});  // 添字 1, 2 に 3i+1 を足す: {0, 4, 7, 0}
+auto value = zero.get(2).sum;  // 7
 ```
 
 ## 型と作用
@@ -46,21 +50,21 @@ template <typename T>
 struct LazySegtree_arith : lazy {
     using lazy::lazy;
     LazySegtree_arith(int N);
-    LazySegtree_arith(std::vector<T> v);
+    LazySegtree_arith(const std::vector<T>& v);
 
     void apply(int l, int r, F f);
     void apply_idx(int l, int r, F f);
 };
 ```
 
-`N` を渡すとゼロ列、`v` を渡すとその値で初期化します。`T` の値はリスト初期化で `ll` に変換可能である必要があります。基底から継承した `std::vector<S>` 版を使う場合は、各葉の端点を $[i,i+1)$ とします。空の木も構築できます。構築時間と空間は $O(N+1)$ です。
+`N` を渡すとゼロ列、`v` を渡すとその値で初期化します。どちらも葉の列を直接作って ACL の基底に渡すため、完成した木を複製しません。`v` の要素は代入形式の初期化で `ll` に暗黙変換できる型 `T` とします。基底から継承した `std::vector<S>` 版を使う場合は、各葉の端点を $[i,i+1)$ とします。空の木も構築できます。構築時間と空間は $O(N+1)$ です。独自コンストラクタ（`N` または `v` を渡す版）は `assert` で $N<\texttt{INF}$ を検査します。基底から継承した `std::vector<S>` 版ではこの検査をしないため、呼び出し側で守ってください。
 
 ## 区間更新
 
 - `apply` は各 $i\in[l,r)$ に $a(i-l)+b$ を加算します。$0\le l\le r\le N$ とし、空区間は変更しません。
 - `apply_idx` は各 $i\in[l,r)$ に $ai+b$ を加えます。$0\le l\le r\le N$ で、空区間も有効です。
 
-いずれも $O(\log(N+1))$ 時間です。端点を番兵と区別できるよう $0\le N<\texttt{INF}$ とします。区間和、作用の合成後の係数、`apply` の内部で求める $b-al$ は `ll` に収めます。`mapping` は空区間の集計をそのまま返します。
+いずれも $O(\log(N+1))$ 時間です。端点を番兵と区別できるよう $0\le N<\texttt{INF}$ とします。さらに同梱の ACL 内部で `int` の `2 * size`（`size` は $N$ 以上の最小の 2 冪）を使うため、32 bit の `int` では $N\le2^{29}$ とします。区間和、作用の合成後の係数、`apply` の内部で求める $b-al$ は `ll` に収めます。`mapping` と $b-al$ の途中計算は `__int128` で行うため、最終値が収まれば途中の積で溢れません。`mapping` は空区間の集計をそのまま返します。
 
 ## ACL から継承する操作
 

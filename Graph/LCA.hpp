@@ -14,10 +14,23 @@ private:
     int N, LOG;
     std::vector<std::vector<int>> par;
 
+    int lift(int v, int k) const {
+#if defined(__GNUC__) || defined(__clang__)
+        for (; k; k &= k - 1) v = par[__builtin_ctz(unsigned(k))][v];
+#else
+        for (int i = 0; k; ++i, k >>= 1) {
+            if (k & 1) v = par[i][v];
+        }
+#endif
+        return v;
+    }
+
 public:
     LCA(const Tree<T>& tree) : tree(tree), N(tree.size()) {
         LOG = 1;
-        while ((1LL << LOG) <= N) {
+        int height = 0;
+        for (int v = 0; v < N; ++v) height = std::max(height, tree.get_depth(v));
+        while ((1LL << LOG) <= height) {
             LOG++;
         }
         par.assign(LOG, std::vector<int>(N, -1));
@@ -40,11 +53,7 @@ public:
             std::swap(u, v);
         }
         int diff = tree.get_depth(u) - tree.get_depth(v);
-        for (int i = 0; i < LOG; i++) { // u を持ち上げる
-            if ((diff >> i) & 1) {
-                u = par[i][u];
-            }
-        }
+        u = lift(u, diff);
         if (u == v) {
             return u;
         }
@@ -96,7 +105,13 @@ public:
      * @brief u, v 間に p があるかを判定する
      */
     bool is_on_path(int u, int v, int p) {
-        return (long long)get_dist(u, p) + get_dist(p, v) == get_dist(u, v);
+        if (p == u || p == v) return true;
+        bool a = is_ancestor(p, u), b = is_ancestor(p, v);
+        if (a != b) return true;
+        if (!a || is_ancestor(u, v) || is_ancestor(v, u)) return false;
+        // 両方とも p の真の子孫なら、別々の子部分木に属するかを判定する。
+        int child = lift(u, tree.get_depth(u) - tree.get_depth(p) - 1);
+        return !is_ancestor(child, v);
     }
     /**
      * @brief v の k 個上の祖先を返す
@@ -105,18 +120,15 @@ public:
         if (k < 0 || k > tree.get_depth(v)) {
             return -1;
         }
-        for (int i = 0; i < LOG; i++) {
-            if ((k >> i) & 1) {
-                v = par[i][v];
-            }
-        }
-        return v;
+        return lift(v, k);
     }
     /**
      * @brief u が v の祖先かを判定する
      */
     bool is_ancestor(int u, int v) {
-        return lca(u, v) == u;
+        auto [l, r] = tree.get_subtree_range(u);
+        int i = tree.get_subtree_range(v).first;
+        return l <= i && i < r;
     }
     /**
      * @brief u から v への単純パス上で、u から k 個進んだ頂点を返す
