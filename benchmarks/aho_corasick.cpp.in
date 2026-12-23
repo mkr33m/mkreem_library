@@ -1,12 +1,8 @@
-// git show d5bd1347:String/AhoCorasick.hpp > baseline.hpp
-// g++ -I. -x c++ -std=c++17 -O3 -DNDEBUG -funsigned-char benchmarks/aho_corasick.cpp.in -o ac
-// 同じコマンドに -DAC_BASELINE を加えて旧版を作る。各実行は独立プロセス。
+// g++ -I. -x c++ -std=c++17 -O3 -DNDEBUG benchmarks/aho_corasick.cpp.in -o ac
+// 旧版は git archive 484c3d93 String | tar x -C old で展開し、-Iold -I. で比較。
 // ./ac 26 1000000 5000000 1   (文字種数、目標頂点数、本文長、事前確保の有無)
-#ifdef AC_BASELINE
-#include "baseline.hpp"
-#else
-#include "String/AhoCorasick.hpp"
-#endif
+// -DAC_SPARSE を加えると SparseAhoCorasick で測定する。
+#include "String/SparseAhoCorasick.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <random>
@@ -52,12 +48,12 @@ int run(int target, int n, bool preallocate) {
     for (int i = 0; i < target / 12 + 100; ++i)
         patterns.push_back(generate(i % 8 ? 40 : 3));
     auto start = Clock::now();
-    AhoCorasick<Sigma, 0> ac(int(patterns.size()));
-#ifndef AC_BASELINE
-    if (preallocate) ac.reserve_nodes(target + 40);
+#ifdef AC_SPARSE
+    SparseAhoCorasick<int> ac(int(patterns.size()));
 #else
-    (void)preallocate;
+    AhoCorasick<Sigma, 0> ac(int(patterns.size()));
 #endif
+    if (preallocate) ac.reserve_nodes(target + 40);
     int m = 0;
     while (ac.size() < target && m < int(patterns.size())) {
         ac.add(patterns[m], m);
@@ -68,18 +64,16 @@ int run(int target, int n, bool preallocate) {
     ac.build();
     auto built = Clock::now();
     long long checksum = 0;
-    for (int repeat = 0; repeat < 3; ++repeat) {
-        int v = 0;
-        for (unsigned char c : text) {
-            v = ac.to(v, c);
-            checksum += ac.get_cnt(v);
-        }
-    }
+    for (int repeat = 0; repeat < 3; ++repeat) checksum += ac.count(text);
+    auto scanned = Clock::now();
+    long long each = 0;
+    for (auto x : ac.count_each(text)) each += x;
+    if (each * 3 != checksum) return 3;
     auto done = Clock::now();
-    std::cout << "sigma V M N add_ms build_ms scan_ms peak_KiB checksum\n"
+    std::cout << "sigma V M N add_ms build_ms count_ms each_ms peak_KiB checksum\n"
               << Sigma << ' ' << ac.size() << ' ' << m << ' ' << n << ' '
               << ms(start, inserted) << ' ' << ms(inserted, built) << ' '
-              << ms(built, done) / 3 << ' ' << peak_kib() << ' ' << checksum << '\n';
+              << ms(built, scanned) / 3 << ' ' << ms(scanned, done) << ' ' << peak_kib() << ' ' << checksum << '\n';
     return 0;
 }
 
