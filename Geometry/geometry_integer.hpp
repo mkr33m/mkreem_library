@@ -2,6 +2,8 @@
 #define MKREEM_GEOMETRY_INTEGER_HPP
 
 #include "detail/point_set.hpp"
+#include "detail/closest_integer.hpp"
+#include "detail/hull_integer.hpp"
 
 #include <algorithm>
 #include <array>
@@ -138,18 +140,26 @@ inline Wide edge_cross(Point a, Point b, Point c, Point d) {
 
 inline Polygon convex_hull(const Polygon& p, bool keep_boundary = false) {
     Polygon hull;
+    if (!keep_boundary) {
+        auto vertices = detail::strict_hull<detail::HullVertex>(p);
+        if (!vertices.empty()) {
+            hull.reserve(vertices.size());
+            for (auto q : vertices) hull.push_back({q.x, q.y});
+            return hull;
+        }
+    }
     for (int i : detail::hull_indices(p, keep_boundary)) hull.push_back(p[i]);
     return hull;
 }
 
 inline std::optional<std::pair<int, int>> closest_pair(const Polygon& p) {
-    return geometry_detail::closest_indices(static_cast<int>(p.size()),
-        [&](int i) { return Wide(p[i].x); }, [&](int i) { return Wide(p[i].y); },
-        [&](int i, int j) { return distance_squared(p[i], p[j]); });
+    return detail::closest_integer(p);
 }
 
 inline std::optional<std::pair<int, int>> farthest_pair(const Polygon& p) {
     if (p.size() < 2) return std::nullopt;
+    auto vertices = detail::strict_hull(p);
+    if (!vertices.empty()) return detail::hull_diameter(vertices);
     auto hull = detail::hull_indices(p, false);
     if (hull.size() == 1) return std::pair{0, 1};
     auto [a, b] = geometry_detail::diameter_indices(static_cast<int>(hull.size()),
@@ -185,8 +195,9 @@ inline Containment contains(const CircleSupport& circle, Point p) {
     return (det > 0) == (turn > 0) ? INSIDE : OUTSIDE;
 }
 
-inline std::optional<CircleSupport> minimum_enclosing_circle(const Polygon& points,
-                                                             unsigned seed = std::random_device{}()) {
+namespace detail {
+
+inline std::optional<CircleSupport> incremental_circle(const Polygon& points, unsigned seed) {
     auto diameter = [](Point a, Point b) { return CircleSupport{{a, b, {}}, 2}; };
     return geometry_detail::enclosing_circle(points, seed,
         [](Point p) { return CircleSupport{{p, {}, {}}, 1}; }, diameter,
@@ -197,6 +208,107 @@ inline std::optional<CircleSupport> minimum_enclosing_circle(const Polygon& poin
             return CircleSupport{{a, b, c}, 3};
         },
         [](const CircleSupport& c, Point p) { return contains(c, p) == OUTSIDE; });
+}
+
+// In coordinates relative to a, the center is (nx, ny) / (2 * d).
+// The signed power times d orders points by distance without division.
+template <class Int>
+struct CirclePower {
+    Point origin;
+    Int d = 1, nx = 0, ny = 0;
+
+    explicit CirclePower(const CircleSupport& circle) : origin(circle.points[0]) {
+        if (circle.size == 1) return;
+        const auto& [a, b, c] = circle.points;
+        Int x1 = b.x - a.x, y1 = b.y - a.y;
+        if (circle.size == 2) {
+            nx = x1;
+            ny = y1;
+            return;
+        }
+        Int x2 = c.x - a.x, y2 = c.y - a.y;
+        Int u = x1 * x1 + y1 * y1, v = x2 * x2 + y2 * y2;
+        d = x1 * y2 - y1 * x2;
+        assert(circle.size == 3 && d != 0);
+        nx = u * y2 - v * y1;
+        ny = v * x1 - u * x2;
+        if (d < 0) {
+            d = -d;
+            nx = -nx;
+            ny = -ny;
+        }
+    }
+
+    Int operator()(Point p) const {
+        // |coordinate| <= 2^29, so the squared distance fits in int64_t.
+        std::int64_t x = p.x - origin.x, y = p.y - origin.y;
+        return d * (x * x + y * y) - nx * x - ny * y;
+    }
+};
+
+template <class Int>
+inline const Point* farthest_outside(const Polygon& points, const CircleSupport& circle) {
+    CirclePower<Int> power(circle);
+    Int best = 0;
+    const Point* result = nullptr;
+    for (const auto& p : points) {
+        Int value = power(p);
+        if (value > best) {
+            best = value;
+            result = &p;
+        }
+    }
+    return result;
+}
+
+inline std::optional<CircleSupport> enclosing_integer(const Polygon& points, unsigned seed) {
+    if (points.size() < 64) return incremental_circle(points, seed);
+    Point left = points[0], right = left, bottom = left, top = left;
+    Point sw = left, ne = left, nw = left, se = left;
+    for (Point p : points) {
+        if (p.x < left.x) left = p;
+        if (p.x > right.x) right = p;
+        if (p.y < bottom.y) bottom = p;
+        if (p.y > top.y) top = p;
+        if (p.x + p.y < sw.x + sw.y) sw = p;
+        if (p.x + p.y > ne.x + ne.y) ne = p;
+        if (p.x - p.y < nw.x - nw.y) nw = p;
+        if (p.x - p.y > se.x - se.y) se = p;
+    }
+    if (left.x == right.x && bottom.y == top.y) return CircleSupport{{left, {}, {}}, 1};
+    // With coordinate spans <= M the absolute sum of terms is <= 12 M^4.
+    const bool narrow = right.x - left.x <= 28000 && top.y - bottom.y <= 28000;
+    Polygon candidates{left, right, bottom, top, sw, ne, nw, se};
+    // A subset's minimum circle is optimal as soon as it covers all points.
+    // Bound the number of scans to preserve the expected linear time.
+    for (int step = 0; step < 8; ++step) {
+        auto circle = incremental_circle(candidates, seed);
+        const Point* p = narrow ? farthest_outside<std::int64_t>(points, *circle)
+                                : farthest_outside<Wide>(points, *circle);
+        if (!p) return circle;
+        candidates.push_back(*p);
+    }
+    return incremental_circle(points, seed);
+}
+
+} // namespace detail
+
+class CirclePredicate {
+    detail::CirclePower<Wide> power;
+
+public:
+    explicit CirclePredicate(const CircleSupport& circle) : power(circle) {}
+
+    Containment operator()(Point p) const {
+        Wide value = power(p);
+        if (value == 0) return BOUNDARY;
+        return value < 0 ? INSIDE : OUTSIDE;
+    }
+};
+
+inline std::optional<CircleSupport> minimum_enclosing_circle(const Polygon& points,
+                                                             unsigned seed = std::random_device{}()) {
+    return detail::enclosing_integer(points, seed);
 }
 
 } // namespace geom_int
