@@ -91,8 +91,8 @@ class SparseTrie;
 ```
 
 - `Alphabet > 0` が必要です（`static_assert`）。記号は $[\mathrm{Base},\mathrm{Base}+\mathrm{Alphabet})$ に入る必要があり、$\mathrm{Base}+\mathrm{Alphabet}$ が `int` を超えてもかまいません（内部では `long long` で比べます）。たとえば `SparseTrie<INT_MAX, INT_MAX>` は $[2^{31}-1,\,2^{32}-2)$ の `unsigned` を扱えます。
-- **範囲外の入力**: 範囲外の記号を `insert` に渡すと `assert` に失敗します（`NDEBUG` を定義すると未定義動作）。一方、`count`・`contains`・`erase`・`erase_all`・`count_prefix` などの検索側は、範囲外の記号を「存在しない」として扱い、`0` や `-1` を返します。`for_each_prefix`・`longest_prefix`・`max_lcp`・`lcp_sum` は範囲外の記号の手前までを調べます。たとえば `SparseTrie<3, -1>` に $\{-1\}$ だけがあるとき、`count(std::vector<int>{2})` は $0$、`max_lcp(std::vector<int>{-1, 2})` は $1$ です。
-- **幅の大きい整数型**: 記号が `long long`, `unsigned long long`, `__int128`, `unsigned __int128` のときも、範囲外の値は切り詰めたり折り返したりせず、範囲外として扱います。たとえば `SparseTrie<3, -1>` に $\{-1\}$ があっても、`unsigned long long` の最大値や $2^{80}-1$ の `__int128` は一致しません（`Base` が負でも、大きな `unsigned` が負の側に折り返りません）。
+- **範囲外の入力**: 範囲外の記号を `insert` に渡すと `assert` に失敗します（`NDEBUG` を定義すると未定義動作）。一方、`count`・`contains`・`erase`・`erase_all`・`count_prefix` などの検索側は、範囲外の記号を「存在しない」として扱い、`0` や `-1` を返します。`for_each_prefix`・`longest_prefix`・`max_lcp`・`lcp_sum` は範囲外の記号の手前までを調べます。たとえば `SparseTrie<3, -1>` に `std::vector<int>{-1}` だけがあるとき、`count(std::vector<int>{2})` は $0$、`max_lcp(std::vector<int>{-1, 2})` は $1$ です。
+- **幅の大きい整数型**: 記号が `long long`, `unsigned long long`, `__int128`, `unsigned __int128` のときも、範囲外の値は切り詰めたり折り返したりせず、範囲外として扱います。たとえば `SparseTrie<3, -1>` に `std::vector<int>{-1}` があっても、`unsigned long long` の最大値や $2^{80}-1$ の `__int128` は一致しません（`Base` が負でも、大きな `unsigned` が負の側に折り返りません）。
 - **多重度**: `insert` の `copies` は正、`erase` の `copies` は $0$ 以上でなければなりません。`insert` の後の総数が `int` に収まる必要があります（`copies <= INT_MAX - size()`）。`erase` は登録数を超えて削除せず、`erase(s, 0)` や未登録の `s` では $0$ を返します。
 - **空文字列**: 登録できます。`count_prefix("")` は常に `size()` と一致し、`for_each_prefix` は空文字列が登録されていれば長さ $0$ の項目を最初に渡します。`longest_prefix` も、空文字列だけが登録済みなら $0$ を返します。
 - **LCP**: `max_lcp` と `lcp_sum` は、検索文字列自身を登録済みなら自分自身との LCP（$n$）も数えます。「これまでに入れた文字列との LCP の総和」を逐次求めるなら、`lcp_sum(s)` を呼んでから `insert(s)` します。
