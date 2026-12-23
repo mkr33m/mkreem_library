@@ -5,9 +5,12 @@ for name in WaveletMatrix WaveletMatrixSum DynamicWaveletMatrix; do
     case "$name" in
         WaveletMatrix)
             grep -Fq 'kth_smallest_batch' "$html"
+            grep -Fq 'count_batch' "$html"
             problems="abc364_d range_kth_smallest static_range_count_distinct static_range_frequency" ;;
         WaveletMatrixSum)
             grep -Fq 'RectangleSum' "$html"
+            grep -Fq 'count_sum_le_batch' "$html"
+            grep -Fq 'sum_batch' "$html"
             problems="abc281_e abc339_g point_add_rectangle_sum rectangle_sum static_range_sum_with_upper_bound" ;;
         DynamicWaveletMatrix)
             grep -Fq 'insert' "$html"
