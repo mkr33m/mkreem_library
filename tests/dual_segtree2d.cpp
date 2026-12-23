@@ -71,14 +71,78 @@ void run(int h, int w) {
         }
     }
 }
+
+// 既定構築と等値比較のない型。単位元も 0 以外にする。
+struct Cell {
+    int value;
+    explicit Cell(int v) : value(v) {}
+    explicit operator int() const { return value; }
+};
+Cell merge(Cell a, Cell b) { return Cell(a.value + b.value + 5); }
+Cell identity() { return Cell(-5); }
+
+template <class S, auto op, auto e>
+void overwrite(int h, int w) {
+    DualSegtree2D<S, op, e> tree(h, w);
+    const auto& view = tree;
+    std::vector<std::vector<S>> a(h, std::vector<S>(w, e()));
+    auto verify = [&] {
+        auto before = view.materialize();
+        CHECK(int(before.size()) == h);
+        for (int i = 0; i < h; ++i) {
+            CHECK(int(before[i].size()) == w);
+            for (int j = 0; j < w; ++j) {
+                CHECK(int(before[i][j]) == int(a[i][j]));
+                CHECK(int(view.get(i, j)) == int(a[i][j]));
+                CHECK(int(view(i, j)) == int(a[i][j]));
+            }
+        }
+        auto after = view.materialize();
+        for (int i = 0; i < h; ++i)
+            for (int j = 0; j < w; ++j) CHECK(int(after[i][j]) == int(a[i][j]));
+    };
+    auto apply = [&](int t, int b, int l, int r, S v) {
+        tree.apply(t, b, l, r, v);
+        for (int i = t; i < b; ++i)
+            for (int j = l; j < r; ++j) a[i][j] = op(a[i][j], v);
+    };
+    verify();
+    // 奇数長では、葉の兄弟が内部節点になる。行と列の両方で全位置を上書きする。
+    for (int i = 0; i < h; ++i) for (int j = 0; j < w; ++j) {
+        apply(0, h, 0, w, S(1));
+        apply(0, i + 1, j, w, S(3));
+        apply(i, h, 0, j + 1, S(7));
+        verify();
+        tree.set(i, j, S(0));
+        a[i][j] = S(0);
+        verify();
+        tree.set(i, j, S(1));
+        tree.apply(i, j, S(2));
+        a[i][j] = op(S(1), S(2));
+    }
+    verify();
+    tree.clear();
+    for (auto& row : a) std::fill(row.begin(), row.end(), e());
+    verify();
+}
 } // namespace
 
 int main() {
+    for (int h : {0, 1, 2, 5, 9})
+        for (int w : {0, 1, 3, 8, 13}) {
+            overwrite<bool, flip, off>(h, w);
+            overwrite<Cell, merge, identity>(h, w);
+        }
+
     for (int h : {0, 1, 2, 3, 4, 5, 8, 11, 17, 32})
         for (int w : {0, 1, 2, 3, 7, 8, 9, 16, 23}) {
             run<add, zero>(h, w);
             run<minimum, inf>(h, w);
         }
+    // 列方向の作業領域を複数回使い回し、区切りが内部節点と葉の境目をまたぐ場合。
+    for (int w : {15, 16, 17, 1024, 1025, 2049}) run<add, zero>(5, w);
+    overwrite<bool, flip, off>(1, 1025);
+    overwrite<Cell, merge, identity>(1, 129);
 
     using Tree = DualSegtree2D<int, add, zero>;
     CHECK(Tree().materialize().empty());
