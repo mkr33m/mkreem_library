@@ -121,7 +121,7 @@ inline Wide edge_cross(Point a, Point b, Point c, Point d) {
 inline Polygon convex_hull(const Polygon& p, bool keep_boundary = false) {
     Polygon hull;
     if (!keep_boundary) {
-        auto vertices = detail::strict_hull(p);
+        auto vertices = detail::strict_hull<detail::HullVertex>(p);
         if (!vertices.empty()) {
             hull.reserve(vertices.size());
             for (auto q : vertices) hull.push_back({q.x, q.y});

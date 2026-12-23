@@ -1,7 +1,7 @@
 #ifndef MKREEM_TEST_GEOMETRY_CHECKER_IO_HPP
 #define MKREEM_TEST_GEOMETRY_CHECKER_IO_HPP
 
-#include <charconv>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <cstdint>
@@ -26,10 +26,11 @@ class CheckerIO {
     }
 
 public:
+    CheckerIO() { refill(); }
     ~CheckerIO() { flush(); }
 
+    template <bool long_numbers = true>
     int read() {
-        if (pos == end) refill();
         while (input[pos] <= ' ') {
             if (pos == end) {
                 refill();
@@ -44,7 +45,7 @@ public:
         int x = 0;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
         // Decode eight ASCII digits together, reducing pairs, then groups of four.
-        if (end - pos >= 8) {
+        if (long_numbers && end - pos >= 8) {
             std::uint64_t v;
             std::memcpy(&v, input + pos, 8);
             if (!(((v + 0x4646464646464646ULL) | (v - 0x3030303030303030ULL)) & 0x8080808080808080ULL)) {
@@ -59,6 +60,7 @@ public:
         while (input[pos] >= '0' && input[pos] <= '9') {
             x = 10 * x + input[pos++] - '0';
         }
+        if (pos < end) ++pos;  // Consume one delimiter.
         return negative ? -x : x;
     }
 
@@ -69,7 +71,39 @@ public:
 
     void write(int value, char delimiter) {
         if (capacity - used < 16) flush();
-        used = int(std::to_chars(output + used, output + capacity - 1, value).ptr - output);
+        // Write groups of four decimal digits, with leading zeros after the first.
+        static constexpr auto digits = [] {
+            std::array<char, 40000> table{};
+            for (int i = 0; i < 10000; ++i) {
+                int x = i;
+                for (int j = 3; j >= 0; --j) {
+                    table[4 * i + j] = char('0' + x % 10);
+                    x /= 10;
+                }
+            }
+            return table;
+        }();
+        if (value < 0) {
+            output[used++] = '-';
+            value = -value;
+        }
+        auto four = [&](int x) {
+            std::memcpy(output + used, digits.data() + 4 * x, 4);
+            used += 4;
+        };
+        if (value >= 100000000) {
+            int first = value / 100000000;
+            if (first == 10) output[used++] = '1';
+            output[used++] = char('0' + first % 10);
+            four(value / 10000 % 10000);
+            four(value % 10000);
+        } else {
+            int first = value < 10000 ? value : value / 10000;
+            int pad = (first < 1000) + (first < 100) + (first < 10);
+            std::memcpy(output + used, digits.data() + 4 * first + pad, 4 - pad);
+            used += 4 - pad;
+            if (value >= 10000) four(value % 10000);
+        }
         output[used++] = delimiter;
     }
 };

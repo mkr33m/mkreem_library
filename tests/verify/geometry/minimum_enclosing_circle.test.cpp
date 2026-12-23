@@ -7,8 +7,8 @@ using namespace geom_int;
 
 int main() {
     CheckerIO io;
-    Polygon points(io.read());
-    for (auto& p : points) p = {io.read(), io.read()};
+    Polygon points(io.read<false>());
+    for (auto& p : points) p = {io.read<false>(), io.read<false>()};
     auto circle = minimum_enclosing_circle(points).value();
     CirclePredicate classify(circle);
     for (Point p : points) io.put(classify(p) == BOUNDARY ? '1' : '0');
