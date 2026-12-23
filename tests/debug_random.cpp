@@ -4,9 +4,7 @@
 #include <bitset>
 #include <cstdint>
 #include <cstdlib>
-#include <functional>
 #include <iostream>
-#include <queue>
 #include <random>
 #include <sstream>
 #include <string>
@@ -24,24 +22,22 @@ void expect(const std::string& expected) {
     out.str("");
 }
 
-template<class Compare>
-void check_heap(const std::vector<int>& a, std::size_t k, Compare cmp) {
-    std::priority_queue<int, std::vector<int>, Compare> heap(cmp, a);
-    auto copy = heap;
+void check_bounded(std::vector<int>& a, std::size_t k) {
+    const auto original = a;
     debug::set_max_elements(k);
-    debug::debug_print(heap);
-    std::string s = "priority_queue[";
-    for (std::size_t i = 0; !copy.empty(); ++i) {
-        if (heap.empty() || heap.top() != copy.top()) std::abort();
-        if (i < k) s += (i ? ", " : "") + std::to_string(copy.top());
-        heap.pop();
-        copy.pop();
+    debug(a);
+    if (a != original) std::abort();
+
+    std::string s = "a = [";
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        const bool skip = i >= (k + 1) / 2 && a.size() - i > k / 2;
+        if (skip && i != (k + 1) / 2) continue;
+        if (i) s += ", ";
+        s += skip ? "..." : std::to_string(a[i]);
     }
-    if (!heap.empty()) std::abort();
-    if (a.size() > k) s += k ? ", ..." : "...";
     s += ']';
     if (a.size() > k) s += " (size=" + std::to_string(a.size()) + ")";
-    expect(s);
+    expect(s + '\n');
 }
 
 void check_slice(const std::vector<int>& a) {
@@ -95,12 +91,11 @@ void check_diff() {
 int main() {
     debug::set_output(out);
     debug::set_show_line(false);
-    debug::set_expand_adapters(true);
     for (int t = 0; t < 1000; ++t) {
         std::vector<int> a(rng() % 65);
         for (int& x : a) x = int(rng() % 31) - 15;
-        check_heap(a, rng() % 24, std::less<int>{});
-        check_heap(a, rng() % 24, std::greater<int>{});
+        check_bounded(a, rng() % 24);
+        check_bounded(a, a.size());
         debug::set_max_elements(64);
         check_slice(a);
         check_bits();
