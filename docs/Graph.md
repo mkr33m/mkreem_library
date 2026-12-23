@@ -5,52 +5,127 @@ documentation_of: //Graph/Graph.hpp
 
 ## 概要
 
-辺を追加してグラフを作り、一つの始点からの最短距離や経路を求めます。重みなしなら `BFS`、重みが $0$ または $1$ なら `BFS01`、任意の非負重みなら `Dijkstra`、負辺を含む場合は `bellman_ford` を使います。
+辺を追加して隣接リストのグラフを作り、最短路、DAG の処理、閉路の復元、最小全域森などを求めます。頂点は $0$ 始まりの整数、`T` は辺の重みと距離の型です。C++17 以降で使えます。
+
+最短路は、辺の重みで API を選びます。
+
+| 条件 | 使う API |
+| --- | --- |
+| 重みなし（辺数が最短） | `BFS` |
+| 重みが $0$ か $1$ | `BFS01` |
+| 重みが非負 | `Dijkstra` |
+| 負の重みがある（始点が一つ） | `bellman_ford` / `bellman_ford_with_negative_cycle` |
+| 全頂点対の距離（$N$ が小さいとき） | `warshall_floyd` |
+| 辺数が最短の経路の本数 | `count_shortest_paths`（重みは無視） |
+| DAG の最長路・経路数 | `dag_longest_path` / `dag_path_count` |
+
+`BFS`、`BFS01`、`Dijkstra` と `count_shortest_paths` は、始点を複数まとめて渡す多始点にも対応します。
 
 ## 使用例
 
 ```cpp
+#include <iostream>
 #include "Graph/Graph.hpp"
 
-Graph<long long> g(3);
-g.add_edge(0, 1, 2);           // 無向辺
-g.add_directed_edge(1, 2, 3);  // 有向辺 1 → 2
-auto [dist, prev] = g.Dijkstra(0);
-auto route = g.path(0, 2, prev);
-// dist[2] == 5。route は辺 0 → 1 と 1 → 2 の列。
+int main() {
+    Graph<long long> g(4);
+    g.add_edge(0, 1, 2);           // 無向辺。辺 ID 0
+    g.add_directed_edge(1, 2, 3);  // 有向辺 1 → 2。辺 ID 1
+    g.add_directed_edge(2, 3, 1);  // 有向辺 2 → 3。辺 ID 2
+
+    auto [dist, prev] = g.Dijkstra(0);
+    // dist == {0, 2, 5, 6}
+    auto route = g.path(0, 3, prev);
+    // route は辺 0→1、1→2、2→3 の列。各辺の id は 0, 1, 2
+
+    auto [far, none] = g.Dijkstra(3);
+    // 3 から出る辺はないので far == {max, max, max, 0}（max は到達不能の値）
+    auto empty = g.path(3, 0, none);
+    // empty は空（到達不能）
+
+    std::cout << dist[3] << ' ' << route.size() << '\n';  // 6 3
+}
 ```
 
-## 最短路と経路復元
+多始点の最短路、DAG、閉路の復元は次のように使います。
 
 ```cpp
-std::pair<std::vector<T>, std::vector<Edge>> BFS(const int& start);
-std::pair<std::vector<T>, std::vector<Edge>> BFS01(const int& start);
-std::pair<std::vector<T>, std::vector<Edge>> Dijkstra(int start);
-std::pair<std::vector<T>, bool> bellman_ford(int start);
-std::vector<Edge> path(const int& start, const int& target, const std::vector<Edge>& prev_edges);
+#include <iostream>
+#include "Graph/Graph.hpp"
+
+int main() {
+    // 多始点: 各頂点について、0 から・3 からの最短距離の小さい方
+    Graph<int> h(5);
+    h.add_directed_edge(0, 1, 4);
+    h.add_directed_edge(3, 1, 1);
+    h.add_directed_edge(1, 2, 2);
+    auto [d, p] = h.Dijkstra({0, 3});
+    // d == {0, 1, 3, 0, max}。頂点 4 には到達できない
+    auto r = h.path(2, p);
+    // r は辺 3→1、1→2。始点（直前の辺がない頂点）まで戻る
+
+    // DAG: 辺の重みの和が最大の経路
+    Graph<int> dag(4);
+    dag.add_directed_edge(0, 1, 2);
+    dag.add_directed_edge(0, 2, 5);
+    dag.add_directed_edge(1, 3, 4);
+    dag.add_directed_edge(2, 3, 3);
+    auto order = dag.topological_sort();
+    // order.order == {0, 1, 2, 3}, is_dag == true, unique == false
+    auto [longest, from] = dag.dag_longest_path(0);
+    // longest == {0, 2, 5, 8}。頂点 3 へは 0→2→3（重み 8）が最長
+
+    // 閉路: 有向グラフなら true
+    Graph<int> cyc(3);
+    cyc.add_directed_edge(0, 1);
+    cyc.add_directed_edge(1, 2);
+    cyc.add_directed_edge(2, 0);
+    auto cycle = cyc.find_cycle(true);
+    // cycle.size() == 3。辺は 0→1、1→2、2→0 の順
+
+    std::cout << d[2] << ' ' << longest[3] << ' ' << cycle.size() << '\n';  // 3 8 3
+}
 ```
 
-`BFS`, `BFS01`, `Dijkstra` は距離配列と、各頂点への経路上の直前の辺の配列をこの順に返します。始点の距離は $0$、到達不能な頂点の距離は `std::numeric_limits<T>::max()` です。始点と到達不能な頂点の直前の辺はデフォルト構築された `Edge` です。距離の加算が `T` に収まり、有限の距離が到達不能の番兵と衝突しないことが必要です。
+## 操作早見表
 
-| 操作 | 重みと戻り値 | 時間 | 追加空間 |
-| --- | --- | --- | --- |
-| `BFS` | 各辺を長さ $1$ として幅優先探索します。 | $O(N+M)$ | $O(N)$ |
-| `BFS01` | 重み $0,1$ を許す deque を使った探索です。 | $O(N+M)$ | 上界 $O(N+M)$ |
-| `Dijkstra` | 非負重みをヒープで処理します。 | $O(N+M\log(M+2))$ | $O(N+M)$ |
-| `bellman_ford` | 負辺を許します。距離配列と、始点から到達可能な負閉路が検出されたかを返します。無向辺は二方向に緩和します。 | $O(N(M+1))$ | $O(N+M)$ |
+$N$ は頂点数、$M$ は `add_edge` と `add_directed_edge` で追加した辺の本数です。無向辺は隣接リストに二つ入りますが、$M$ は $1$ 本と数えます。
 
-`bellman_ford` では、負閉路が検出された場合の配列は有限な最短距離を保証しません。負の無向辺はその辺の往復で負閉路を作ります。
+| 操作 | 内容 | 時間 |
+| --- | --- | --- |
+| `Graph(N)` | 頂点数 $N$、辺なしのグラフを作る | $O(N+1)$ |
+| `add_edge(u, v, w)` / `add_directed_edge(u, v, w)` | 無向辺 / 有向辺を追加する（既定の重みは $1$） | 償却 $O(1)$ |
+| `read(M, weighted, directed, padding)` | 標準入力から $M$ 本の辺を読む | 償却 $O(M+1)$ |
+| `size()` / `edge_count()` | 頂点数 / 辺数 | $O(1)$ |
+| `operator[](v)` | 頂点 `v` から出る辺の列 | $O(1)$ |
+| `edges()` | 辺 ID 順に一辺一要素の配列 | $O(N+M+1)$ |
+| `reversed()` | 辺の向きを逆にした新しいグラフ（辺 ID は保つ） | $O(N+M+1)$ |
+| `BFS` | 各辺を長さ $1$ として最短距離と直前の辺 | $O(S+N+M)$ |
+| `BFS01` | 重み $0$ か $1$ の最短距離と直前の辺 | $O(S+N+M)$ |
+| `Dijkstra` | 非負重みの最短距離と直前の辺 | 64 bit 以下の整数型: $O(S+(N+M)w)$、他: $O(S+(N+M)\log(N+M+2))$ |
+| `bellman_ford` | 負辺ありの最短距離と、負閉路が影響するか | $O(N(M+1))$ |
+| `bellman_ford_with_negative_cycle` | 同上。頂点ごとの影響の有無も返す | $O(N(M+1))$ |
+| `warshall_floyd` | 全頂点対の最短距離 | $O(N^3+M)$ |
+| `path(start, target, prev)` / `path(target, prev)` | 最短路探索の `prev` から辺列を復元 | 経路長 $k$ に対し $O(k+1)$ |
+| `count_shortest_paths` | 辺数が最短の経路の本数（重みは無視） | $O(S+N+M)$ |
+| `topological_sort(lexicographical)` | トポロジカル順序と、DAG か・一意か | $O(N+M)$、辞書順は $O(M+N\log(N+2))$ |
+| `dag_longest_path(start)` | DAG の最長路（重みの和が最大） | $O(N+M)$ |
+| `dag_path_count(start)` | DAG の `start` からの経路数 | $O(N+M)$ |
+| `find_cycle(directed)` | 閉路を一つ辺列で返す | $O(N+M)$ |
+| `connected_components()` | （弱）連結成分 | $O((N+M)\alpha(N))$ |
+| `bipartite_coloring()` | 二部グラフの $0/1$ 彩色 | $O(N+M)$ |
+| `minimum_spanning_forest()` | 最小全域森（Kruskal 法） | $O(M\log(M+2)+(N+M)\alpha(N))$ |
 
-`path` は、同じ `start` で上記の最短路探索から得た `prev_edges` をたどり、`target` への辺列を始点側から順に返します。到達不能または始点と終点が同じ場合は空です。経路長 $k$ に対して時間・出力空間は $O(k+1)$ です。
+$S$ は多始点で渡した始点列の長さで、重複した始点も数えます（単一始点なら $1$）。`Dijkstra` の $w$ は `T` のビット幅です。時間の式の $+1$ や $+2$ は、$N=0$ や $M=0$ でも定数時間が必要なことを表します。
 
 ## 仕様
-
-頂点番号は $0$ 始まりです。`T` は辺の重みと距離の型です。
 
 ```cpp
 template <typename T = int>
 struct Graph;
 ```
+
+頂点番号は $[0,N)$ です。`T` は辺の重みと距離の型で、`BFS` でも距離は `T` で返します。辺の追加では端点を検査しません。探索の始点などは一部を `assert` で検査します。いずれも範囲内の番号を渡してください。
 
 ## 辺
 
@@ -78,15 +153,261 @@ void add_edge(const int& u, const int& v, T w = 1);
 void add_directed_edge(const int& u, const int& v, T w = 1);
 void read(const int& M, bool weighted = false, bool directed = false, int padding = 1);
 int size() const;
+int edge_count() const;
 const std::vector<Edge>& operator[](int v) const;
 std::vector<Edge>& operator[](int v);
-std::vector<Edge> edges();
+std::vector<Edge> edges() const;
+Graph reversed() const;
 ```
 
 - `Graph(N)` は $N\ge0$ 頂点で辺のないグラフを作ります。時間・空間 $O(N+1)$。デフォルト構築では頂点数 $0$ のグラフを作ります。
-- `add_edge` は無向辺、`add_directed_edge` は有向辺を追加します。追加は償却 $O(1)$ 時間です。
+- `add_edge` は無向辺、`add_directed_edge` は有向辺を追加します。追加は償却 $O(1)$ 時間です。無向辺は両端の隣接リストに同じ ID で入ります。自己ループを `add_edge` で追加すると、同じ頂点の隣接リストに二本入ります。
 - `read` は標準入力から `M` 本の辺を追加します。各行を `u v` または `weighted` が真なら `u v w` として読み、両端から `padding` を引きます。`directed` が真なら有向辺として追加します。償却 $O(M+1)$ 時間です。
-- `size` は頂点数、`operator[]` は隣接リストへの参照を $O(1)$ 時間で返します。直接変更する場合は端点と辺 ID の整合性を保つ必要があります。
+- `size` は頂点数、`edge_count` は辺数、`operator[]` は隣接リストへの参照を $O(1)$ 時間で返します。直接変更する場合は端点と辺 ID の整合性を保つ必要があります。
 - `edges` は辺 ID 順に一辺につき一要素を返します。無向辺では端点の大きい方から出る向きが残ります。全隣接リストを走査するため時間 $O(N+M+1)$、返り値の空間 $O(M+1)$ です。
+- `reversed` は全ての辺の向きを逆にしたグラフを返します。辺 ID、重み、`is_weighted` は保たれます。無向辺は両方向とも残るので、向きの入れ替えで形は変わりません。
 
-公開フラグ `is_weighted` の初期値は偽で、重みが $1$ 以外の辺を加えたとき、または重み付き入力を読んだときに真になります。頂点番号は $[0,N)$ とし、`M` は辺数とします。グラフの保持空間は $O(N+M+1)$ です。
+公開フラグ `is_weighted` の初期値は偽で、重みが $1$ 以外の辺を加えたとき、または重み付き入力を読んだときに真になります。グラフの保持空間は $O(N+M+1)$ です。
+
+## 最短路と経路復元
+
+```cpp
+using Paths = std::pair<std::vector<T>, std::vector<Edge>>;
+
+Paths BFS(const int& start) const;
+Paths BFS(const std::vector<int>& starts) const;
+Paths BFS(std::initializer_list<int> starts) const;
+Paths BFS01(const int& start) const;        // starts 版も同様
+Paths Dijkstra(int start) const;            // starts 版も同様
+std::pair<std::vector<T>, bool> bellman_ford(int start) const;
+std::vector<Edge> path(const int& start, const int& target, const std::vector<Edge>& prev) const;
+std::vector<Edge> path(int target, const std::vector<Edge>& prev) const;
+```
+
+`BFS`, `BFS01`, `Dijkstra` は距離配列と、各頂点への経路上の直前の辺の配列をこの順に返します。始点の距離は $0$、到達不能な頂点の距離は `std::numeric_limits<T>::max()` です。始点と到達不能な頂点の直前の辺はデフォルト構築された `Edge`（`id` が $-1$）です。
+
+| 操作 | 重みと戻り値 | 時間 | 追加空間 |
+| --- | --- | --- | --- |
+| `BFS` | 各辺を長さ $1$ として幅優先探索します。重みは無視します。 | $O(S+N+M)$ | $O(N)$ |
+| `BFS01` | 重み $0,1$ を許す deque を使った探索です。 | $O(S+N+M)$ | 上界 $O(N+M)$ |
+| `Dijkstra` | 非負重みを処理します。`T` が 64 bit 以下の整数型なら radix heap、それ以外は `priority_queue` です。 | 64 bit 以下の整数型 $O(S+(N+M)w)$、他 $O(S+(N+M)\log(N+M+2))$ | $O(N+M)$ |
+| `bellman_ford` | 負辺を許します。距離配列と、始点から到達可能な負閉路が検出されたかを返します。無向辺は二方向に緩和します。 | $O(N(M+1))$ | $O(N)$ |
+
+### 多始点
+
+`starts` に頂点の列（`std::vector<int>` または `{0, 3}` のような波括弧）を渡すと、全ての始点を距離 $0$ として同時に探索し、各頂点について、各始点からその頂点への最短距離（有向グラフでは辺の向きに沿った距離）の最小値を返します。重複した始点は無視しますが、始点列の長さ $S$ の走査に $O(S)$ かかります。空の列を渡すと全頂点が到達不能になります。始点の頂点番号は `assert` で検査します。
+
+多始点の `prev` は、どの始点から来たかを持ちません。経路は `path(target, prev)` で復元します。この版は `prev` の直前の辺をたどり、直前の辺がない頂点（始点）で止まって、始点側から順の辺列を返します。到達不能な頂点や、始点自身では空です。始点を指定する `path(start, target, prev)` は、単一始点の探索結果に使います。到達不能、または `start == target` なら空です。経路長 $k$ に対して時間・出力空間は $O(k+1)$ です。
+
+### 距離の上限と番兵
+
+到達不能の番兵は `T` の最大値です。そのため、距離が `T` の最大値以上になる頂点は到達不能と区別できません。
+
+- `Dijkstra` は、加算すると `T` の最大値を超える辺をたどらず、最大値と等しくなる距離も更新しません。そのような頂点は到達不能のままです。
+- `BFS01` も、距離が `T` の最大値になる頂点は到達不能のままです。
+- `BFS` は、`T` が `int` より小さい整数型のとき、距離が最大値になる頂点を作ろうとすると `std::overflow_error` を送出します。`int` 以上の型では頂点数が距離の上界なので問題になりません。
+- 距離の加算が `T` に収まり、有限の距離が番兵と衝突しないようにしてください。
+
+### 重みの前提
+
+- `BFS01` は、走査した辺（到達可能な頂点から出る辺）の重みが $0$ か $1$ であることを `assert` で検査します（`NDEBUG` では検査しません）。
+- `Dijkstra` は、走査した辺の重みが負だと `std::invalid_argument` を送出します。検査されるのは、到達可能な頂点から出る辺だけです。
+
+## 辺数が最短の経路の本数
+
+```cpp
+template <class Count = long long>
+std::pair<std::vector<T>, std::vector<Count>> count_shortest_paths(int start) const;
+// starts 版（std::vector<int>、std::initializer_list<int>）もある
+```
+
+辺の重みを無視し、辺数が最小の経路が何本あるかを数えます。戻り値は、`BFS` と同じ距離配列（辺数）と、各頂点までの経路の本数です。始点の本数は $1$、到達不能な頂点は $0$ です。平行辺は別々に数えます。多始点では、各頂点への辺数の最短距離を達成する相異なる始点だけについて、その始点からの本数を合算します（最短距離より長くなる始点は数えません）。時間 $O(S+N+M)$、追加空間 $O(N)$ です。
+
+`Count` が有界な整数型で、和が表せる範囲を超えると `std::overflow_error` を送出します（128 bit 整数でこの検査が働くかは、処理系の `std::numeric_limits` の扱いによります）。本数が $2^{63}$ を超えそうなら `count_shortest_paths<__int128_t>(start)` のように `Count` を広げます。
+
+```cpp
+#include <iostream>
+#include "Graph/Graph.hpp"
+
+int main() {
+    Graph<int> g(4);
+    g.add_directed_edge(0, 1);
+    g.add_directed_edge(0, 2);
+    g.add_directed_edge(1, 3);
+    g.add_directed_edge(2, 3);
+    g.add_directed_edge(2, 3);  // 平行辺は別の経路
+    auto [hops, ways] = g.count_shortest_paths(0);
+    // hops == {0, 1, 1, 2}、ways == {1, 1, 1, 3}
+    std::cout << ways[3] << '\n';  // 3
+}
+```
+
+## 負閉路
+
+```cpp
+std::pair<std::vector<T>, std::vector<bool>> bellman_ford_with_negative_cycle(int start) const;
+std::pair<std::vector<T>, bool> bellman_ford(int start) const;
+```
+
+`bellman_ford_with_negative_cycle` は距離配列と、各頂点が負閉路の影響を受けるかを返します。始点から到達可能な負閉路を通る、またはそこから到達できる頂点は影響を受け、距離は `std::numeric_limits<T>::lowest()` です。それ以外の頂点は、有限なら最短距離、到達不能なら `std::numeric_limits<T>::max()` です。`bellman_ford` は同じ配列と、影響を受ける頂点が一つでもあるかを返します。
+
+- 負の無向辺は、その辺の往復で負閉路を作ります。
+- 始点から到達できない負閉路は結果に影響しません。
+- 整数型では 64 bit まで内部で 128 bit に広げて計算します。最終的な有限距離が `T` の範囲（最大値は到達不能と衝突するため含まない）に収まらないと `std::overflow_error` を送出します。
+
+```cpp
+#include <iostream>
+#include "Graph/Graph.hpp"
+
+int main() {
+    Graph<int> g(5);
+    g.add_directed_edge(0, 1, 5);
+    g.add_directed_edge(1, 2, -1);
+    g.add_directed_edge(2, 1, -1);  // 1 と 2 の負閉路
+    g.add_directed_edge(2, 3, 2);   // 閉路から出る辺
+    // 頂点 4 には辺がない
+    auto [dist, affected] = g.bellman_ford_with_negative_cycle(0);
+    // affected == {false, true, true, true, false}
+    // dist[0] == 0、dist[1..3] は INT_MIN、dist[4] は INT_MAX（到達不能）
+    std::cout << g.bellman_ford(0).second << '\n';  // 1
+}
+```
+
+## 全頂点対
+
+```cpp
+std::vector<std::vector<T>> warshall_floyd() const;
+```
+
+$N\times N$ の距離行列を返します。到達不能は `std::numeric_limits<T>::max()`、`d[v][v]` は通常 $0$ です。時間 $O(N^3+M)$、空間 $O(N^2)$ です。負閉路があると、閉路上の頂点 `v` で `d[v][v] < 0` になります。負閉路に影響される組の値は保証しません。`T` の最大値以上になる距離は、到達不能と同じ値です。符号付き 64 bit までの整数型で負辺があるときは、途中の値が `T` を超える経路も扱います。平行辺は最小の重みを使い、自己ループの負の重みは `d[v][v]` に反映されます。
+
+## DAG
+
+```cpp
+struct TopologicalOrder {
+    std::vector<int> order;
+    bool is_dag = true, unique = true;
+};
+TopologicalOrder topological_sort(bool lexicographical = false) const;
+Paths dag_longest_path(int start = -1) const;
+template <class Count = long long>
+std::vector<Count> dag_path_count(int start) const;
+```
+
+- `topological_sort` は、全ての辺で `from` が `to` より前に来る頂点の並びを `order` に返します。`unique` は、取り出せる候補が常に一つだけ（順序が一意）なら真です。`lexicographical` が真なら、候補のうち番号の小さい頂点を先に取り、辞書順最小の順序になります。時間は $O(N+M)$、`lexicographical` が真なら $O(M+N\log(N+2))$ です。
+- 閉路があると `is_dag` と `unique` は偽になり、`order` には取り出せた頂点だけが入ります。無向辺は両方向に入るため、無向辺が一本でもあれば閉路扱いです。
+- 頂点数 $0$ のグラフは DAG で、`order` は空、`unique` は真です。
+- `dag_longest_path(start)` は、辺の重みの和が最大の経路を求めます。負の重みも使えます。`start` を指定すると、`start` から到達可能な頂点の距離が有効で、到達不能な頂点の距離は `std::numeric_limits<T>::lowest()` です。`start = -1`（既定）なら全頂点を始点候補とし、長さ $0$ の経路を認めるので、距離は $0$ 以上です。`path(target, prev)` で辺列を復元します。DAG でないと `std::invalid_argument` を送出します。距離の型が有界な整数型で加算が桁あふれすると `std::overflow_error` です。
+- `dag_path_count(start)` は、`start` から各頂点への経路（辺の列）の本数を返します。`start` 自身は長さ $0$ の経路が一本で $1$、平行辺は別々に数えます。DAG でないと `std::invalid_argument`、`Count` が有界な整数型で桁あふれすると `std::overflow_error` を送出します。
+
+```cpp
+#include <iostream>
+#include "Graph/Graph.hpp"
+
+int main() {
+    Graph<int> g(4);
+    g.add_directed_edge(0, 1);
+    g.add_directed_edge(0, 2);
+    g.add_directed_edge(1, 3);
+    g.add_directed_edge(2, 3);
+    auto lex = g.topological_sort(true);
+    // lex.order == {0, 1, 2, 3}、is_dag == true、unique == false
+    auto ways = g.dag_path_count(0);
+    // ways == {1, 1, 1, 2}
+    auto [longest, from] = g.dag_longest_path();
+    // start 省略。longest == {0, 1, 1, 2}。頂点 3 へは 0→1→3 か 0→2→3（辺数 2）
+    std::cout << ways[3] << ' ' << longest[3] << '\n';  // 2 2
+}
+```
+
+## 閉路の復元
+
+```cpp
+std::vector<Edge> find_cycle() const;
+std::vector<Edge> find_cycle(bool directed) const;
+```
+
+閉路を一つ、辺の列で返します。閉路がなければ空です。辺 `e[i]` について `e[i].to == e[i+1].from` で、最後の辺の `to` は最初の辺の `from` です。返す辺は走査した向きで、`id` は元の辺 ID です。時間・空間 $O(N+M)$ で、再帰を使いません。
+
+- `find_cycle(true)` は有向閉路を探します。有向辺だけのグラフに使います。
+- `find_cycle(false)` は無向グラフの単純な閉路を探します。直前にたどった辺（同じ ID）だけを戻る辺として除くので、平行辺は長さ $2$、自己ループは長さ $1$ の閉路になります。無向辺だけのグラフに使います。
+- 有向辺と無向辺が混在するグラフには対応しません。無向辺は両方向の有向辺として扱われるため、`find_cycle(true)` に無向辺を含めると、その辺の往復が長さ $2$ の閉路になります。
+- 引数なしの `find_cycle()` は、有向辺（`add_directed_edge`、`read` の `directed`）が一本でもあれば有向、なければ無向として探します。純粋な有向・無向のグラフでは `find_cycle(directed)` と同じ結果です。曖昧さを避けるため、引数を明示することを勧めます。
+
+```cpp
+#include <iostream>
+#include "Graph/Graph.hpp"
+
+int main() {
+    Graph<> g(4);
+    g.add_edge(0, 1);   // ID 0
+    g.add_edge(1, 2);   // ID 1
+    g.add_edge(2, 0);   // ID 2
+    g.add_edge(2, 3);   // ID 3
+    auto cycle = g.find_cycle(false);
+    // 隣接リストの順にたどるので、この例では辺 0→1、1→2、2→0（ID は 0, 1, 2）。頂点 3 は含まない
+    std::cout << cycle.size() << '\n';  // 3
+}
+```
+
+## 連結成分と二部グラフ
+
+```cpp
+std::vector<std::vector<int>> connected_components() const;
+std::optional<std::vector<int>> bipartite_coloring() const;
+```
+
+- `connected_components` は連結成分を頂点の列の配列で返します。有向辺は向きを無視する弱連結成分です。各成分内の頂点は昇順です。成分の並びは `UnionFind` の代表元の番号順で、最小の頂点番号の順とは限りません。
+- `bipartite_coloring` は全頂点を $0/1$ に塗り分けた配列を返します。全ての辺の両端で色が異なれば成功で、そうでなければ `std::nullopt` です。連結成分ごとに最小の頂点番号の頂点を色 $0$ とします。有向辺は向きを無視します。自己ループがあると失敗します。
+
+## 最小全域森
+
+```cpp
+template <class Sum>
+struct SpanningForest {
+    Sum cost;
+    std::vector<int> edge_ids;
+    int components;
+};
+
+template <class Sum = std::conditional_t<std::numeric_limits<T>::is_integer && sizeof(T) < 8,
+                                         long long, T>>
+SpanningForest<Sum> minimum_spanning_forest() const;
+```
+
+Kruskal 法で最小全域森を求めます。`cost` は採用した辺の重みの和、`edge_ids` は採用した辺の ID（重みの昇順、同じ重みなら ID の昇順の採用順）、`components` は元のグラフの連結成分数です。採用する辺は $N-\text{components}$ 本で、連結なら全域木になります。非連結でも各成分の最小全域木の和が得られます。
+
+- 重みの和の型 `Sum` の既定値は、`T` が 64 bit 未満の整数型なら `long long`、それ以外は `T` です。各辺の重みが `Sum` に変換できることが前提です。`Sum` が有界な整数型で和が範囲を超えると `std::overflow_error` を送出します。
+- 無向グラフを想定しています。有向辺も向きを無視して扱います（最小有向全域木ではありません）。負の重みも使えます。
+- 時間 $O(M\log(M+2)+(N+M)\alpha(N))$、空間 $O(N+M)$ です。
+
+```cpp
+#include <iostream>
+#include "Graph/Graph.hpp"
+
+int main() {
+    Graph<long long> g(5);
+    g.add_edge(0, 1, 4);  // ID 0
+    g.add_edge(1, 2, 1);  // ID 1
+    g.add_edge(0, 2, 3);  // ID 2
+    g.add_edge(3, 4, 7);  // ID 3。頂点 3, 4 は別の成分
+    auto f = g.minimum_spanning_forest();
+    // f.cost == 11、f.edge_ids == {1, 2, 3}、f.components == 2
+    std::cout << f.cost << ' ' << f.components << '\n';  // 11 2
+}
+```
+
+## 注意
+
+- 頂点数 $N$ を最初に決める必要があります。辺を追加してから頂点を増やす API はありません。
+- 辺 ID は `add_edge`、`add_directed_edge`、`read` で追加した順に $0$ から振られます。無向辺は一本で一つの ID です。
+- `connected_components` と `minimum_spanning_forest` は内部で [UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/UnionFind.hpp.html) を使うため、`Graph/Graph.hpp` は `DataStructure/UnionFind.hpp` を include します。
+- 橋、関節点、二重辺連結成分は [Lowlink](https://mkr33m.github.io/mkreem_library/Graph/Lowlink.hpp.html)、二部グラフの最大マッチングと最小点被覆は [BipartiteMatching](https://mkr33m.github.io/mkreem_library/Graph/BipartiteMatching.hpp.html) を使います。
+- 実装の確認は `tests/graph_extensions.cpp` で、全探索などの別実装と比較しています。
+
+## Verify
+
+- 最短路: Library Checker Shortest Path（`tests/verify/graph_extensions/shortest_path.test.cpp`）
+- 有向閉路の復元: Library Checker Cycle Detection（`tests/verify/graph_extensions/cycle_detection.test.cpp`）
+- 無向閉路の復元: Library Checker Cycle Detection (Undirected)（`tests/verify/graph_extensions/cycle_detection_undirected.test.cpp`）
+- 最小全域木: Library Checker Minimum Spanning Tree（`tests/verify/graph_extensions/minimum_spanning_tree.test.cpp`）

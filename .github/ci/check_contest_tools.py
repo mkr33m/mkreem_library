@@ -1,0 +1,56 @@
+"""Check examples, source revisions and Verify links in the built or deployed reference."""
+
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+PAGES = [
+    ("Algorithm/Compression", "compress_with_values", "array_tools/abc213_c"),
+    ("Algorithm/Inversion", "min_adjacent_swaps", "array_tools/abc190_f"),
+    ("Algorithm/MonotonicStack", "prev_greater", "array_tools/abc359_e"),
+    ("Algorithm/RunLengthEncoding", "run_length_encode", "array_tools/abc259_c"),
+    ("Algorithm/SlidingWindow", "sliding_min", "array_tools/abc352_d"),
+    ("DataStructure/DynamicSegtree", "max_right", "segment_variants/point_set_range_composite"),
+    ("DataStructure/FenwickTree", "RangeAddFenwick", "array_tools/abc340_e", "array_tools/point_add_range_sum"),
+    ("DataStructure/LazySegtree", "RangeFlip", "segment_variants/abc322_f", "segment_variants/range_affine_range_sum"),
+    ("DataStructure/PersistentSegtree", "copy_range", "segment_variants/range_kth_smallest"),
+    ("DataStructure/SegmentTreeBeats", "chmax", "segment_variants/range_chmin_chmax_add_range_sum"),
+    ("DataStructure/SparseTable", "SparseTable", "array_tools/staticrmq"),
+    ("Graph/BipartiteMatching", "minimum_vertex_cover", "graph_extensions/bipartitematching"),
+    ("Graph/Graph", "topological_sort", "graph_extensions/cycle_detection", "graph_extensions/cycle_detection_undirected", "graph_extensions/minimum_spanning_tree", "graph_extensions/shortest_path"),
+    ("Graph/Lowlink", "bridge_ids", "graph_extensions/two_edge_connected_components"),
+    ("Math/XorBasis", "kth_smallest", "strings_basis/abc283_g"),
+    ("String/EditDistance", "edit_distance_bounded", "strings_basis/DPL_1_E", "strings_basis/abc386_f"),
+    ("String/Grid", "count_shortest_paths", "array_tools/abc383_c"),
+    ("String/LCS", "lcs_length", "strings_basis/ALDS1_10_C"),
+    ("String/Manacher", "is_palindrome", "strings_basis/enumerate_palindromes"),
+    ("String/Trie", "count_prefix", "strings_basis/abc353_e"),
+]
+
+
+def check(entry):
+    header, api, *tests = entry
+    page = f"{header}.hpp.html"
+    revision = os.environ["GITHUB_SHA"]
+    if sys.argv[1] == "public":
+        url = f"{os.environ['SITE_URL'].rstrip('/')}/{page}"
+        html = subprocess.check_output([
+            "curl", "--fail", "--silent", "--show-error", "--retry", "3",
+            "--max-time", "20", f"{url}?revision={revision}",
+        ]).decode("utf-8")
+    else:
+        url = f"_site/{page}"
+        html = Path(url).read_text(encoding="utf-8")
+    expected = [f"/blob/{revision}/{header}.hpp", "使用例", api, "Verified with"]
+    expected.extend(f"tests/verify/{test}.test.cpp" for test in tests)
+    if missing := [item for item in expected if item not in html]:
+        raise ValueError(f"{url} is missing {missing}")
+    return f"{url}  {api}  {len(tests)} Verify links"
+
+
+if __name__ == "__main__":
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        for result in workers.map(check, PAGES):
+            print(result)

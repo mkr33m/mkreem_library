@@ -3,7 +3,7 @@ title: Grid
 documentation_of: //String/Grid.hpp
 ---
 
-盤面（二次元配列）を扱う型です。入出力、近傍列挙、回転・反転・循環シフト、切り出し、検索、回転・反転を同一視した比較をまとめています。変換の前後で同じマスを追跡する座標写像も持ちます。
+盤面（二次元配列）を扱う型です。入出力、近傍列挙、回転・反転・循環シフト、切り出し、検索、回転・反転を同一視した比較をまとめています。変換の前後で同じマスを追跡する座標写像も持ちます。迷路のような盤面では、辺を作らずに最短距離・最短経路・最短経路数、連結成分（面積・周長・外接長方形）、塗りつぶしを求められます。
 
 ## 目的別の選び方
 
@@ -11,13 +11,19 @@ documentation_of: //String/Grid.hpp
 | --- | --- |
 | 盤面を読む・出力する | `Grid<char>(h, w)` と `read()`、`print()` / `write()` |
 | 上下左右・8 方向の隣接マス | `neighbors4` / `neighbors8`、任意の方向は `neighbors(i, j, dirs)` |
+| 1 マス 1 手の最短距離・経路（多始点も可） | `bfs(start, 壁の値か通行可能条件)` |
+| 最短経路の本数を数える | `count_shortest_paths(start, 壁の値か通行可能条件)` |
+| 移動の費用が 0 か 1 | `bfs01(start, cost)`（`cost(from, to)` が負なら移動不可） |
+| 移動の費用が非負の一般の値 | `dijkstra(start, cost)`（同上） |
+| 連結成分の個数・面積・周長・外接長方形 | `components(壁の値か通行可能条件, diagonal)` |
+| 同じ値でつながる領域を塗り替える | `flood_fill(start, value, diagonal)` |
 | 回転・反転・シフトして使う | `rotate*` / `transpose` / `flip_*` / `shift`（元を変更）、`rotated` 等（コピーを返す） |
 | 変換した後に元のマスの位置を知りたい | `original_to_current` / `current_to_original` |
-| 変換を大量に重ねてから配列が必要 | `LazyGrid`（変換が $O(1)$） |
+| 変換を大量に重ねてから配列が必要 | [LazyGrid](https://mkr33m.github.io/mkreem_library/String/LazyGrid.hpp.html)（変換が $O(1)$） |
 | 部分長方形を切り出す・余白を付ける | `subgrid` / `pad` |
 | 図形の外接長方形・余白除去 | `bounding_box` / `trim` / `trimmed` |
 | 回転・反転で同じ形か判定、正規形 | `is_rotation_equal` / `is_symmetry_equal` / `canonical` |
-| 長方形領域の和・加算 | `PrefixSum2D` / `Imos2D` |
+| 長方形領域の和・加算 | [PrefixSum2D](https://mkr33m.github.io/mkreem_library/DataStructure/PrefixSum2D.hpp.html) / [Imos2D](https://mkr33m.github.io/mkreem_library/DataStructure/Imos2D.hpp.html) |
 
 ## 使用例
 
@@ -70,6 +76,125 @@ auto near = g.neighbors4(0, 0);  // (1, 0), (0, 1)
 
 `Grid<T>::move(i,j,dir)` は差分を加えた座標を `long long` のペアで返します。範囲外の結果もありえ、入力の座標に範囲の前提はありません。`wrap(i,j)` は任意の `long long` を各軸の剰余で正規化し、長さが $0$ の軸には $0$ を返します。こちらも添字の前提はありません。範囲内かどうかは `in_bounds` で調べます。`Grid<T>::manhattan_distance(a,b)` と `Grid<T>::chebyshev_distance(a,b)` は距離を `long long` で返します。
 
+## 最短路・連結成分・塗りつぶし
+
+マスを頂点、`dirs` の差分で動ける先を辺とみなして探索します。辺は作らず、盤面を行優先で直接たどります。始点は `Coord`（`std::pair<int, int>`）または `std::vector<Coord>` で渡し、複数の始点を渡すと、どれかの始点からの最短距離になります。始点の重複は構いません。
+
+```cpp
+#include <iostream>
+#include <vector>
+#include "String/Grid.hpp"
+
+int main() {
+    using G = Grid<char>;
+    G g({"....", ".##.", "...."});
+
+    // '#' を壁として、(0, 0) から 1 マス 1 手で探索する
+    auto d = g.bfs({0, 0}, '#');
+    std::cout << d(2, 3) << '\n';            // 5
+    std::cout << d.reachable(1, 1) << '\n';  // 0（壁のマスには届かない）
+    auto path = d.path_to({2, 3});           // 最短経路の一つ。先頭 (0, 0)、末尾 (2, 3)
+    std::cout << path.size() << '\n';        // 6（始点と終点を含むマス数）
+
+    // 多始点: 近い方の始点からの距離
+    std::vector<G::Coord> starts = { {0, 0}, {2, 3} };
+    auto nearest = g.bfs(starts, '#');
+    std::cout << nearest(0, 2) << '\n';      // 2
+
+    // 最短経路の本数
+    auto ways = g.count_shortest_paths({0, 0}, '#');
+    std::cout << ways.count(2, 3) << '\n';   // 2
+
+    // 0-1 BFS: '#' のマスへ入るときだけ費用 1
+    auto walls = g.bfs01({0, 0}, [&](G::Coord, G::Coord to) {
+        return g(to.first, to.second) == '#' ? 1 : 0;
+    });
+    std::cout << walls(1, 1) << '\n';        // 1
+
+    // Dijkstra: 移動先のマスの値が費用
+    std::vector<std::vector<int>> rows = { {1, 5, 1}, {1, 9, 1}, {1, 1, 1} };
+    Grid<int> w(rows);
+    auto cost = w.dijkstra({0, 0}, [&](Grid<int>::Coord, Grid<int>::Coord to) {
+        return w(to.first, to.second);
+    });
+    std::cout << cost(2, 2) << '\n';         // 4
+
+    // 連結成分: '.' のマスを上下左右でまとめる
+    G f({"..#.", "..#.", "###."});
+    auto comp = f.components('#');
+    std::cout << comp.size() << '\n';                                         // 2
+    std::cout << comp(1, 1) << ' ' << comp(2, 3) << ' ' << comp(0, 2) << '\n';  // 0 1 -1
+    std::cout << comp.info[0].area << ' ' << comp.info[0].perimeter << '\n';  // 4 8
+
+    // 同じ値でつながる領域を塗り替える
+    std::cout << f.flood_fill({0, 0}, 'o') << '\n';  // 4
+    f.print();
+    // oo#.
+    // oo#.
+    // ###.
+}
+```
+
+| 操作 | 内容 | 戻り値 |
+| --- | --- | --- |
+| `bfs(starts, pass, dirs, trace)` | 1 手の費用が 1 の最短距離。 | `GridPaths<int>` |
+| `count_shortest_paths<Count>(starts, pass, dirs, trace)` | `bfs` に加え、最短経路の本数を `Count`（既定 `long long`）で数える。 | `GridPaths<int, Count>` |
+| `bfs01(starts, cost, dirs, trace)` | 1 手の費用が $0$ または $1$。 | `GridPaths<int>` |
+| `dijkstra<Cost>(starts, cost, dirs, trace)` | 1 手の費用が非負。`Cost` の既定は `long long`。 | `GridPaths<Cost>` |
+| `components(pass, diagonal)` | 通行可能なマスを連結成分に分ける。`diagonal` が `true` なら 8 近傍でつなぐ。既定は `false`。 | `GridComponents` |
+| `flood_fill(start, value, diagonal)` | 始点と同じ値でつながるマスをすべて `value` にする。盤面を書き換える。 | 書き換えたマス数（`int`） |
+
+`dirs` の既定は `dirs4` です。`dirs8` や、`Coord` を並べた任意の範囲（ナイトの動きなど）も渡せます。盤面の外へ出る移動は無視します。`trace` の既定は `true` で、`false` にすると経路復元用の `prev` を作らず、`path_to` は常に空になります。
+
+### 通行条件 `pass`
+
+`bfs`、`count_shortest_paths`、`components` の `pass` には、次の 3 通りを渡せます。上から順に、その形で呼べるかどうかを調べて判定します。
+
+| 渡すもの | 意味 |
+| --- | --- |
+| `bool f(int i, int j)` として呼べるもの | 座標 $(i,j)$ が通行可能なら真を返す。 |
+| `bool f(const T&)` として呼べるもの | そのマスの値が通行可能なら真を返す。 |
+| 上のどちらでもない値（例: `'#'`） | その値と `==` が成り立つマスが壁で、それ以外が通行可能。 |
+
+`bfs` と `count_shortest_paths` は、始点と移動先のマスの通行可否を調べます。通行不可の始点は無視され、そのマスの距離は未到達のままです。`components` は全マスについて調べます。
+
+### 費用 `cost`
+
+`bfs01` と `dijkstra` の `cost(from, to)` は、`from` から `to`（どちらも `Coord`）へ 1 手で動く費用を返します。**負の値は移動不可**を表すので、壁や通行止めの判定もここに書きます。`bfs01` は、移動不可の負値と `inf` 以上の上限除外を済ませたあと、実際に緩和を試みる移動の費用が $0$ か $1$ であることを前提とします。それ以外の値を返さないでください。`dijkstra` は $0$ 以上の値を受け付けます。`Cost` は符号付きの型でなければなりません。`cost` が浮動小数を返すときは、`dijkstra<double>` や `dijkstra<long double>` のように `Cost` も浮動小数で指定します（既定の `long long` ではコンパイルエラー）。`Cost` で表せる上限（`GridPaths::inf`）以上の重みは無視され、その移動はなかったものになります。累積した距離が `inf` に達する移動も無視され、未到達になります。始点は `cost` を呼ばずに常に距離 $0$ とし、始点のマス自体の通行可否は調べません。`cost` を呼ぶのは各有向辺につき高々 1 回で、呼ばれない辺もあるので、副作用を持たせないでください。
+
+### 結果の型
+
+`GridPaths<Cost, Count>` のメンバです。`(i, j)` の距離は `dist[i * w + j]` です。
+
+| メンバ | 内容 |
+| --- | --- |
+| `h`、`w` | 盤面の高さ・幅。 |
+| `dist` | 行優先の距離。未到達は `inf`。 |
+| `prev` | 一つ前のマスの番号 `i * w + j`。始点と未到達は `-1`。`trace` が `false` なら空。 |
+| `ways` | 最短経路の本数。`count_shortest_paths` のときだけ使い、未到達は $0$。他の探索では空。 |
+| `inf` | 未到達を表す値。`std::numeric_limits<Cost>::max()`。 |
+| `(i, j)` / `reachable(i, j)` | 距離を返す・到達可能かを返す。 |
+| `count(i, j)` | 最短経路の本数。`count_shortest_paths` の結果にだけ使える。 |
+| `path_to(goal)` | 始点から `goal` までのマスを順に並べた `std::vector<Coord>`（両端を含む）。最短経路の一つで、未到達または `trace` が `false` なら空。 |
+
+`GridComponents` のメンバです。
+
+| メンバ | 内容 |
+| --- | --- |
+| `label` | 行優先の成分番号。通行不可のマスは `-1`。`(i, j)` でも参照できる。 |
+| `info[c]` | 成分 `c` の `area`（マス数）、`perimeter`（`long long`）、`box`（外接長方形の [`GridRect`](https://mkr33m.github.io/mkreem_library/Others/GridRect.hpp.html)）。 |
+| `size()` | 成分の個数。 |
+
+成分番号は、行優先で最初に見つかったマスの順に $0,1,\dots$ と付きます。周長は、各マスの上下左右の辺のうち、盤面の外または通行不可のマスに接するものの数です。`diagonal` を `true` にしても周長は上下左右の辺だけで数え、成分内の穴に面する辺も含みます。中央だけが壁の $3\times3$ では、面積が $8$、周長が $16$（外側 $12$、内側 $4$）です。
+
+### 計算量と前提
+
+$N=HW$、$D$ を `dirs` の個数、$S$ を重複を含む始点の個数とします。`bfs`、`count_shortest_paths`、`bfs01` は $O(S+N(1+D))$ 時間、`dijkstra` は $O(S+N(1+D)\log(N(1+D)+2))$ 時間です。`components` と `flood_fill` は $O(N)$ 時間です。追加空間は結果の `dist`（と `prev`、`ways`）に加え、キューやヒープが最悪 $O(N(1+D))$ です。`dirs` が固定の 4・8 方向なら $O(N)$ になります。`flood_fill` は盤面が空だと使えません。始点は盤面内でなければならず、違反は `assert` で検出されます（`NDEBUG` 下では未検査）。始点が空（`std::vector<Coord>{}`）なら全マス未到達、盤面が空なら結果も空です。マス数が `INT_MAX` を超えると `std::length_error` を送出します。
+
+`count_shortest_paths` は、`Count` が `long long` などの有界な整数型のとき、どのマスの本数でも溢れた時点で `std::overflow_error` を送出します。目的のマスと無関係なマスでも起こります。個数を法つきで数えたいときは、`Count{}`、`Count(1)`、`+=` が使える整数以外の型を指定します。このときは溢れの検査がありません。始点が複数のときの本数は、そのマスへ最短距離で届く各始点からの最短経路の本数の合計です。
+
+辺ごとに条件が違う、ワープがある、といった盤面の隣接では表せない移動は、[Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) で辺を作って探索します。
+
 ## 変換と座標追跡
 
 下表の「移動先」は、変換前の寸法を $H\times W$ としたときの、変換前の添字 $(i,j)$ のマスが移る位置です。
@@ -120,3 +245,9 @@ Grid<char> core = shape.trimmed('.');     // "###", ".#.", "..#"
 ```
 
 `subgrid`、`pad`、`trim`、`trimmed` の結果では左上を新たな原点とし、座標追跡とオフセットを初期化します。`==` は寸法と要素の一致を判定します。`<` は `canonical` と同じ順序を使います。図形の平行移動を許した比較には両方を `trim` してから対称性を比較します。切り出しと余白追加は出力の行数とマス数、検索・形状判定は入力の行数とマス数に比例します。対称性の操作は最大 8 通りを調べ、時間は $O(1+H+W+HW)$ です。
+
+## Verify と回帰テスト
+
+- 多始点の `bfs`: AtCoder ABC383 C（`tests/verify/array_tools/abc383_c.test.cpp`）
+- `trim` と `is_rotation_equal`: AtCoder ABC218 C（`tests/verify/grid/abc218_c.test.cpp`）
+- 探索・連結成分・塗りつぶし: `tests/grid_search.cpp`（全点対の最短距離、経路の費用、経路数、成分の面積・周長・外接長方形を独立した計算と比較）
