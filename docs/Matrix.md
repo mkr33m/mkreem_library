@@ -59,13 +59,13 @@ int main() {
 | `pow_sum(k)` | $S_k$。最後の $A^k$ は計算しない |
 | `pow_and_sum(k)` | `std::pair<Matrix,Matrix>` に $A^k,S_k$ の順で格納 |
 
-時間は $O(1+N^2+N^3\log(k+1))$、追加空間は $O(1+N^2)$ です。$S_{2t}=S_t+A^tS_t$ と $S_{2t+1}=S_{2t}+A^{2t}$ を使うため、減算も除算も不要です。`pow` 系は 64 ビット以下の整数型に対応します。従来の `^`, `^=` は `long long` を受け取ります。負の指数は `std::invalid_argument` です。`^` は `+` や `*` より優先順位が低いので、`(A ^ k) * B` のように括弧で囲みます。非正方行列は呼び出し側で避けてください。
+時間は $O(1+N^2+N^3\log(k+1))$、追加空間は $O(1+N^2)$ です。`pow`、`^`、`^=` は、`Ops` が `AddMulOps<atcoder::static_modint<mod>>` と一致し、$8\leq N\leq 1024$、$k\geq 65536$ のとき、幅 1〜4 の窓を比較します。要素型が同じでも独自の `Ops` は対象外です。窓幅 $w$ では指数を上位から最大 $w$ ビットずつ読み、必要な奇数乗を先に作ります。事前計算を含めて、幅 1（通常の二分累乗）より積の回数が減る場合だけ幅 2 以上に切り替えます。事前計算の奇数乗の保存に最大 8 個程度の $N\times N$ 行列を使います。結果は同じで、それ以外の型・次数・指数では通常の二分累乗です。`pow_vec`、`pow_sum`、`pow_and_sum` と [MatrixPower](https://mkr33m.github.io/mkreem_library/Math/MatrixPower.hpp.html) の二分累乗は従来どおりです。$S_{2t}=S_t+A^tS_t$ と $S_{2t+1}=S_{2t}+A^{2t}$ を使うため、減算も除算も不要です。`pow` 系は 64 ビット以下の整数型に対応します。従来の `^`, `^=` は `long long` を受け取ります。負の指数は `std::invalid_argument` です。`^` は `+` や `*` より優先順位が低いので、`(A ^ k) * B` のように括弧で囲みます。非正方行列は呼び出し側で避けてください。
 
 ## 線形代数と型の選択
 
 [LinearAlgebra](https://mkr33m.github.io/mkreem_library/Math/LinearAlgebra.hpp.html) に `gaussian_elimination()`, `rref()`, `rank()`, `det()`, `inv()`, `solve(b)`, `kernel()`, `image()` の使用例とピボットの仕様があります。これらは体上で使います。整数行列での切り捨て除算は許していません。
 
-- [Ops](https://mkr33m.github.io/mkreem_library/Others/Ops.hpp.html) で半環を指定します。積・累乗・累乗和・`apply` には `zero`, `one`, `add`, `mul` が必要で、加法は結合的かつ可換、乗法は結合的、`zero` は加法の単位元かつ乗法の零元、乗法は加法に分配するものとします。乗法の可換性は不要で、積では $a_{ik}\otimes b_{kj}$ の左右の順序を保ちます。差 `-`, `-=` には `Ops::sub`、`==` と `!=` には要素の `==` が必要です。`bool` の可変要素は `std::vector<bool>` のプロキシです。
+- [Ops](https://mkr33m.github.io/mkreem_library/Others/Ops.hpp.html) で半環を指定します。行列積、`apply`、`pow_vec` は `zero`, `add`, `mul` だけで使えます。`identity`、`pow`、`pow_sum`、`pow_and_sum` は、乗法の両側単位元 `one` も必要です。加法は結合的かつ可換、乗法は結合的、`zero` は加法の単位元かつ乗法の零元、乗法は加法に分配するものとします。乗法の可換性は不要で、積では $a_{ik}\otimes b_{kj}$ の左右の順序を保ちます。差 `-`, `-=` には `Ops::sub`、`==` と `!=` には要素の `==` が必要です。`bool` の可変要素は `std::vector<bool>` のプロキシです。
 - 型ごとの目安です。`AddMulOps<整数型>` は積・途中の和が型の範囲に収まることが条件で、消去法は使えません。`AddMulOps<double>` は体として扱い、消去法には `eps` があります。ACL の素数 `static_modint` は体で、積と消去法に専用の経路があります。`MinPlusOps`, `MaxPlusOps` は `sub` がなく、`-` や消去法は使えません。有限値の和が範囲を超えると `Ops::mul` が `std::overflow_error` を投げます。$\mathbb{F}_2$ は `XorAndOps<bool>` で表せますが、大きな行列では、ビットパックで保持する [BinaryMatrix](https://mkr33m.github.io/mkreem_library/Math/BinaryMatrix.hpp.html) を使います。
 - [MatrixProduct](https://mkr33m.github.io/mkreem_library/Math/MatrixProduct.hpp.html) は型と密度による高速化を説明します。小さい固定次元は [StaticMatrix](https://mkr33m.github.io/mkreem_library/Math/StaticMatrix.hpp.html)、非零項だけを保存する場合は [SparseMatrix](https://mkr33m.github.io/mkreem_library/Math/SparseMatrix.hpp.html) を使えます。
 - 寸法は非負の `int`、添字は 0 始まりです。空の行リストは $0\times0$、寸法指定なら $0\times M$ や $N\times0$ も区別します。不揃いの行は `std::invalid_argument` です。添字、形、ベクトル長の条件は呼び出し側で満たしてください。`assert` で検査するだけなので、`NDEBUG` ではこの検査が消え、前提に反すると未定義動作になり得ます。$N\times0$ と $0\times M$ は `==` で別の行列として扱います。

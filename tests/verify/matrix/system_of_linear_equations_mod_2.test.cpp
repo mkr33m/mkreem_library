@@ -19,9 +19,10 @@ int main() {
         std::cout << -1 << '\n';
         return 0;
     }
-    auto print = [](const M::Vector& v) {
-        for (int x : v) std::cout << x;
-        std::cout << '\n';
+    std::string row(m, '0');
+    auto print = [&](const M::Vector& v) {
+        for (int j = 0; j < m; ++j) row[j] = char('0' + v[j]);
+        std::cout << row << '\n';
     };
     std::cout << solution->basis.size() << '\n';
     print(solution->particular);

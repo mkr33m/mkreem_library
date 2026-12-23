@@ -1,17 +1,13 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/inverse_matrix
 #include "../../../Math/Matrix.hpp"
-#include <atcoder/modint>
-#include <iostream>
+#include "yosupo_io.hpp"
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-    using mint = atcoder::modint998244353;
-    using M = Mat<mint>;
-    int n;
-    std::cin >> n;
+    using namespace matrix_io;
+    using M = Mat<Mint>;
+    int n = in.read();
     M a(n, n);
-    std::cin >> a;
-    if (auto inv = a.inv()) std::cout << *inv << '\n';
-    else std::cout << -1 << '\n';
+    in.matrix(a);
+    if (auto inv = a.inv()) out.matrix(*inv);
+    else out.write(-1);
 }

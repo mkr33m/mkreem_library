@@ -1,0 +1,113 @@
+// 同じソースを変更前と変更後のヘッダーでコンパイルする。入力の構築は時間に含めない。
+#include <atcoder/modint>
+#include <chrono>
+#include <iostream>
+#include <random>
+#include <sstream>
+#include "Math/BinaryMatrix.hpp"
+#include "Math/SparseMatrix.hpp"
+
+using Mint = atcoder::modint998244353;
+using M = Mat<Mint>;
+std::mt19937 rng(20261223);
+
+template <class F>
+void run(const char* name, F f, int repeat = 1) {
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < repeat; ++i) {
+        auto x = f();
+        asm volatile("" : : "g"(&x) : "memory");
+    }
+    double ms = std::chrono::duration<double,std::milli>(
+        std::chrono::steady_clock::now() - start).count();
+    std::cout << name << ' ' << ms/repeat << '\n';
+}
+
+template <class T = Mint>
+Mat<T> generate(int n, int m) {
+    Mat<T> a(n,m);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < m; ++j) a(i,j) = rng();
+    return a;
+}
+
+int main() {
+    auto a = generate(1024,1024), b = generate(1024,1024);
+    run("product1024", [&] { return a*b; });
+#if defined(MEASURE_STRASSEN) && defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+    if (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512ifma"))
+        std::cerr << "AVX-512 IFMA enabled\n";
+    if (__builtin_cpu_supports("avx2")) {
+        for (int n : {256,512,1024}) {
+            std::vector<Mint> x(n*n), y(n*n), z(n*n), ref;
+            for (int i = 0; i < n*n; ++i) {
+                x[i] = a(i/n,i%n);
+                y[i] = b(i/n,i%n);
+            }
+            for (int depth = 0; depth <= 3; ++depth) {
+                auto name = "depth" + std::to_string(depth) + "_" + std::to_string(n);
+                run(name.c_str(), [&] {
+                    std::vector<Mint> work(depth ? n*n : 0);
+                    matrix_detail::strassen(x.data(), y.data(), z.data(), n, work.data(), depth);
+                    return z.data();
+                }, n == 256 ? 6 : 1);
+                if (!depth) ref = z;
+                else if (z != ref) throw std::logic_error("Strassen mismatch");
+            }
+        }
+    }
+#endif
+    auto c = generate(511,517), d = generate(517,255);
+    run("product511x517x255", [&] { return c*d; }, 3);
+    auto e = generate<atcoder::modint1000000007>(512,512);
+    run("product512_1e9+7", [&] { return e*e; }, 2);
+    auto f = generate(200,200);
+    run("pow200", [&] { return f.pow(999999999999999999LL); });
+    using S = SparseMatrix<AddMulOps<Mint>>;
+    for (int density : {1,100}) {
+        std::vector<S::Entry> entries;
+        for (int i = 0; i < 384; ++i)
+            for (int j = 0; j < 384; ++j)
+                if (int(rng()%100) < density) entries.push_back({i,j,a(i,j)});
+        S csr(384,384,entries);
+        auto rhs = generate(384,384);
+        run(density == 1 ? "csr1pct" : "csr100pct", [&] { return csr*rhs; },
+            density == 1 ? 20 : 1);
+    }
+    auto g = generate(500,500);
+    run("det500", [&] { return g.det(); }, 2);
+    run("inv500", [&] { return g.inv(); });
+    auto h = generate(500,501);
+    auto rhs = h.col(500);
+    run("solve500x501", [&] { return h.solve(rhs); });
+    for (int n : {1024,4096}) {
+        std::string input;
+        input.reserve(n*(n+1));
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < n; ++j) input += char('0' + (rng() & 1));
+            input += '\n';
+        }
+        BinaryMatrix x(n,n);
+        std::istringstream stream(input);
+        stream >> x;
+        auto y = x.transpose();
+        run(n == 1024 ? "binary_product1024" : "binary_product4096",
+            [&] { return x*y; }, n == 1024 ? 8 : 1);
+        run(n == 1024 ? "binary_rank1024" : "binary_rank4096",
+            [&] { return x.rank(); }, n == 1024 ? 8 : 1);
+        if (n == 4096) {
+            run("binary_inv4096", [&] { return x.inv(); });
+            run("binary_read4096", [&] {
+                stream.clear();
+                stream.seekg(0);
+                stream >> x;
+                return &x;
+            });
+            run("binary_write4096", [&] {
+                std::ostringstream out;
+                out << x;
+                return out.tellp();
+            });
+        }
+    }
+}

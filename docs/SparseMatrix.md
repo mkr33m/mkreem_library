@@ -32,12 +32,22 @@ $A$ は $N\times M$、登録した項数を $z$ とします。
 | `rows()`, `cols()` | 行数、列数 | $O(1)$ |
 | `apply(x)` | 長さ $M$ の列ベクトルから長さ $N$ の `std::vector<T>` を返す | $O(1+N+z)$ |
 | `A * B`、右辺が密 | $M\times L$ 行列との積 | $O(1+N+z+(N+z)L)$ |
+| 同上、`AddMulOps<atcoder::static_modint<mod>>` | 遅延剰余で計算。条件を満たすと `Matrix` にして通常の積に任せる | 同上 |
 | `A * B`、右辺が疎 | 各項 $(i,k)$ に対し $B$ の第 $k$ 行の項だけをたどる | $O(1+N+NL+z+\sum_{(i,k)} z_k)$ |
 
 ## 制約と注意点
 
 `Ops` は [半環](https://mkr33m.github.io/mkreem_library/Others/Ops.hpp.html) を指定します。寸法は非負の `int` で、負なら `std::length_error` です。行・列は 0 始まりの有効な添字とし、範囲外は `assert` で検査するだけです。積は $a_{ik}\otimes b_{kj}$ の順を保ち、乗法の可換性は不要です。
 
-演算は $A$ が左辺の `A.apply(x)`, `A*B` だけで、`Matrix * SparseMatrix`、累乗、更新はありません。$A^kv$ が必要なら `apply` を $k$ 回呼びます。積は常に `Matrix` を返し、密行列積の高速化（[MatrixProduct](https://mkr33m.github.io/mkreem_library/Math/MatrixProduct.hpp.html)）は使いません。ベクトル長は $M$、右辺の行数は $M$ で、一致しなければ `assert` で検査するだけです。入力順は任意です。同じ位置を複数回登録すると各項が加法で重なります。明示的な零や重複も格納します。構築後の更新はありません。
+演算は $A$ が左辺の `A.apply(x)`, `A*B` だけで、`Matrix * SparseMatrix`、累乗、更新はありません。$A^kv$ が必要なら `apply` を $k$ 回呼びます。積は常に `Matrix` を返します。ベクトル長は $M$、右辺の行数は $M$ で、一致しなければ `assert` で検査するだけです。入力順は任意です。同じ位置を複数回登録すると各項が加法で重なります。明示的な零や重複も格納します。構築後の更新はありません。
 
 $z_k$ は右辺の第 $k$ 行の登録数です。本体は $O(1+N+z)$、ベクトル積の結果は $O(1+N)$、行列積の結果は $O(1+NL)$ 空間を使います。
+
+## static_modint での疎 × 密
+
+`Ops` が `AddMulOps<T>` で `T` が `atcoder::static_modint` のときだけ、右辺が密な積を次のように計算します。`apply` と疎 × 疎、それ以外の `Ops` は上の表のとおりです。
+
+- 各行の項を、$L$ 要素の 64 ビット累積配列に `値 * 右辺の成分` として加えます。法で割るのは最後の 1 回だけで、途中は `LazyMod` の `batch` 項（最大 256）ごとに $2^{63}$ 未満へ戻します。項がない行は零のままです。
+- 重複を含む格納数を $z$ とし、$N\ge16$、$M\ge8$、$L\ge16$、かつ $z\ge\lceil NM/4\rceil$ のときは、重複を加算して $N\times M$ の `Matrix` に移し、`Matrix` の積（[MatrixProduct](https://mkr33m.github.io/mkreem_library/Math/MatrixProduct.hpp.html) の高速化を含む）に任せます。密にする領域は $O(NM)=O(z)$ なので、計算量の次数は変わりません。
+
+どちらの経路を通っても結果は同じです。`tests/matrix.cpp` は $N=16\sim21$、$M=67$ で格納数を変えて、密行列積と比較しています。

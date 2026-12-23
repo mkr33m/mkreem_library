@@ -32,7 +32,14 @@ template <typename T>
 struct Comparable<T, std::void_t<decltype(bool(std::declval<const T&>() == std::declval<const T&>()))>>
     : std::true_type {};
 
-// 乱数は不要。判定は性能だけに影響し、零元と一致する項だけを飛ばす。
+// 等間隔だと特定の列だけを拾いやすい。64 区画から 1 点ずつ位置をずらして取る。
+inline std::size_t sample_index(std::size_t size, unsigned i) {
+    const std::size_t width = size / 64;
+    const unsigned x = (i + 1) * 0x9e3779b9u;
+    return i * width + (x ^ (x >> 16)) % width;
+}
+
+// 判定は性能だけに影響し、零元と一致する項だけを飛ばす。
 template <typename Ops>
 bool sparse(const std::vector<typename Ops::T>& a) {
     if constexpr (Comparable<typename Ops::T>::value) {
@@ -40,7 +47,7 @@ bool sparse(const std::vector<typename Ops::T>& a) {
             int zeros = 0;
             const auto z = Ops::zero();
             for (int i = 0; i < 64; ++i)
-                zeros += bool(a[(a.size() * i / 64 + i * 17) % a.size()] == z);
+                zeros += bool(a[sample_index(a.size(), i)] == z);
             return zeros >= (fast_mod<Ops> ? 48 : 16);
         }
     }
@@ -153,60 +160,205 @@ void numeric_product(const T* a, const T* b, T* c, int n, int m, int l) {
         }
 }
 
-// 4 行 × 8 列の部分積をレジスタに保持。パネルの並べ替えで偶数・奇数レーンを分ける。
-template <typename T>
+// 1 行 8 列分の積和。添字をコンパイル時に確定させてレジスタに保持する。
+struct AvxSum {
+    __m256i lo, hi;
+    __attribute__((target("avx2"), always_inline))
+    void add(int value, __m256i v, __m256i w) {
+        const auto x = _mm256_set1_epi32(value);
+        lo = _mm256_add_epi64(lo, _mm256_mul_epu32(x, v));
+        hi = _mm256_add_epi64(hi, _mm256_mul_epu32(x, w));
+    }
+    __attribute__((target("avx2"), always_inline))
+    void reduce(__m256i neg) {
+        lo = _mm256_min_epu32(lo, _mm256_add_epi32(lo, neg));
+        hi = _mm256_min_epu32(hi, _mm256_add_epi32(hi, neg));
+    }
+    __attribute__((target("avx2"), always_inline))
+    void store(U64* out) const {
+        _mm256_store_si256(reinterpret_cast<__m256i*>(out), lo);
+        _mm256_store_si256(reinterpret_cast<__m256i*>(out + 4), hi);
+    }
+};
+
+// 2^32 の倍数 F を選ぶと s と s-F の下位 32 bit は一致する。
+// s < F から batch 項加えても s < 2F <= 2^64。符号なしの min で [0,F) に戻す。
+template <typename T, std::size_t... R>
 __attribute__((target("avx2")))
-void avx_product(const T* a, const T* b, T* c, int n, int m, int l) {
-    using Mod = LazyMod<T::mod()>;
-    const auto fold = _mm256_set1_epi64x(static_cast<long long>(Mod::fold));
+void avx_product_impl(const T* a, const T* b, T* c, int n, int m, int l,
+                      std::index_sequence<R...>) {
+    constexpr U64 p = T::mod();
+    constexpr U64 fold = ((U64(1) << 31) / p * p) << 32;
+    constexpr U64 square = (p - 1) * (p - 1);
+    constexpr int batch = int(std::min<U64>(256, fold / (square ? square : 1)));
+    constexpr int height = sizeof...(R);
+    const auto neg = _mm256_set1_epi64x(-static_cast<long long>(fold / 2) * 2);
+    const auto shuffle = _mm256_setr_epi32(0,4,1,5,2,6,3,7);
     std::vector<unsigned> panel(std::size_t(m) * 8);
-    for (int j = 0; j <= l - 8; j += 8) {
+    for (int j = 0; j < l;) {
+        int width = std::min(8, l - j);
         for (int k = 0; k < m; ++k) {
-            const T* p = b + std::size_t(k) * l + j;
-            for (int t = 0; t < 4; ++t) {
-                panel[std::size_t(k) * 8 + 2 * t] = p[t].val();
-                panel[std::size_t(k) * 8 + 2 * t + 1] = p[t + 4].val();
+            const T* row = b + std::size_t(k)*l + j;
+            unsigned v[8] = {};
+            if (width == 8) {
+                for (int t = 0; t < 8; ++t) v[t] = row[t].val();
+            } else {
+                for (int t = 0; t < width; ++t) v[t] = row[t].val();
             }
+            const auto packed = _mm256_permutevar8x32_epi32(
+                _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v)), shuffle);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(panel.data() + std::size_t(k)*8), packed);
         }
-        for (int i = 0; i <= n - 4; i += 4) {
-            __m256i s[8] = {};
+        for (int i = 0; i < n;) {
+            const int rows = std::min(height, n - i);
+            const T* src[height];
+            for (int r = 0; r < height; ++r)
+                src[r] = a + std::size_t(i + (r < rows ? r : 0))*m;
+            AvxSum s[height] = {};
             for (int k = 0; k < m;) {
-                const int end = k + std::min(m - k, Mod::batch);
+                const int end = k + std::min(m - k, batch);
                 for (; k < end; ++k) {
                     const auto v = _mm256_loadu_si256(
-                        reinterpret_cast<const __m256i*>(panel.data() + std::size_t(k) * 8));
+                        reinterpret_cast<const __m256i*>(panel.data() + std::size_t(k)*8));
                     const auto w = _mm256_srli_epi64(v, 32);
-                    #pragma GCC unroll 4
-                    for (int r = 0; r < 4; ++r) {
-                        const auto x = _mm256_set1_epi32(a[std::size_t(i + r) * m + k].val());
-                        s[2*r] = _mm256_add_epi64(s[2*r], _mm256_mul_epu32(x, v));
-                        s[2*r+1] = _mm256_add_epi64(s[2*r+1], _mm256_mul_epu32(x, w));
-                    }
+                    (s[R].add(src[R][k].val(), v, w), ...);
                 }
-                #pragma GCC unroll 8
-                for (int t = 0; t < 8; ++t) {
-                    auto mask = _mm256_cmpgt_epi64(_mm256_setzero_si256(), s[t]);
-                    s[t] = _mm256_sub_epi64(s[t], _mm256_and_si256(mask, fold));
-                }
+                (s[R].reduce(neg), ...);
             }
-            for (int r = 0; r < 4; ++r) {
-                alignas(32) U64 tmp[8];
-                _mm256_store_si256(reinterpret_cast<__m256i*>(tmp), s[2*r]);
-                _mm256_store_si256(reinterpret_cast<__m256i*>(tmp+4), s[2*r+1]);
-                for (int t = 0; t < 8; ++t)
-                    c[std::size_t(i + r) * l + j + t] = T::raw(tmp[t] % T::mod());
+            alignas(32) U64 tmp[height][8];
+            (s[R].store(tmp[R]), ...);
+            for (int r = 0; r < rows; ++r) {
+                for (int t = 0; t < width; ++t)
+                    c[std::size_t(i+r)*l + j + t] = T::raw(tmp[r][t] % p);
+            }
+            i += rows;
+        }
+        j += width;
+    }
+}
+
+template <typename T>
+void avx_product(const T* a, const T* b, T* c, int n, int m, int l) {
+    avx_product_impl(a, b, c, n, m, l, std::make_index_sequence<6>{});
+}
+
+struct IfmaSum {
+    __m512i lo0, hi0, lo1, hi1;
+    __attribute__((target("avx512f,avx512ifma"), always_inline))
+    void add(int value, __m512i y, __m512i z) {
+        const auto x = _mm512_set1_epi64(value);
+        lo0 = _mm512_madd52lo_epu64(lo0, x, y);
+        hi0 = _mm512_madd52hi_epu64(hi0, x, y);
+        lo1 = _mm512_madd52lo_epu64(lo1, x, z);
+        hi1 = _mm512_madd52hi_epu64(hi1, x, z);
+    }
+    __attribute__((target("avx512f,avx512ifma"), always_inline))
+    void store(U64* low, U64* high) const {
+        _mm512_store_si512(low, lo0);
+        _mm512_store_si512(high, hi0);
+        _mm512_store_si512(low+8, lo1);
+        _mm512_store_si512(high+8, hi1);
+    }
+};
+
+// AVX-512 IFMA では積の下位 52 bit と残りを別々に蓄積する。
+// m <= 2048, p < 2^31 より low < 2^63, high < 2^21。
+// high に 2^52 mod p を掛けて足しても 64 bit に収まる。
+template <typename T, std::size_t... R>
+__attribute__((target("avx512f,avx512ifma")))
+void ifma_product(const T* a, const T* b, T* c, int n, int m, int l,
+                  std::index_sequence<R...>) {
+    constexpr int height = sizeof...(R), width = 16;
+    constexpr U64 factor = (U64(1) << 52) % T::mod();
+    std::vector<U64> panel(std::size_t(m)*width);
+    for (int j = 0; j < l;) {
+        const int cols = std::min(width, l-j);
+        for (int k = 0; k < m; ++k) {
+            const T* src = b + std::size_t(k)*l + j;
+            auto* dst = panel.data() + std::size_t(k)*width;
+            for (int t = 0; t < cols; ++t) dst[t] = src[t].val();
+            std::fill(dst+cols, dst+width, 0);
+        }
+        for (int i = 0; i < n;) {
+            const int rows = std::min(height, n-i);
+            const T* src[height];
+            for (int r = 0; r < height; ++r)
+                src[r] = a + std::size_t(i + (r < rows ? r : 0))*m;
+            IfmaSum s[height] = {};
+            for (int k = 0; k < m; ++k) {
+                const auto* v = panel.data() + std::size_t(k)*width;
+                const auto y = _mm512_loadu_si512(v);
+                const auto z = _mm512_loadu_si512(v+8);
+                (s[R].add(src[R][k].val(), y, z), ...);
+            }
+            alignas(64) U64 low[height][width], high[height][width];
+            (s[R].store(low[R], high[R]), ...);
+            for (int r = 0; r < rows; ++r)
+                for (int t = 0; t < cols; ++t)
+                    c[std::size_t(i+r)*l+j+t] = T::raw((low[r][t] + high[r][t]*factor) % T::mod());
+            i += rows;
+        }
+        j += cols;
+    }
+}
+
+// Mode は 0 がコピー、1 が加算、-1 が減算。すべての項を [0,p) に保つ。
+template <int Mode, typename T>
+__attribute__((target("avx2")))
+void combine_block(int n, T* dst, int stride, const T* a, int sa, const T* b, int sb) {
+    for (int i = 0; i < n; ++i) {
+        auto* row = dst + std::size_t(i)*stride;
+        const auto* x = a + std::size_t(i)*sa;
+        const auto* y = b + std::size_t(i)*sb;
+        if constexpr (!Mode) std::copy_n(x, n, row);
+        else {
+            // dst は各入力と同一の区画か、完全に独立した区画。
+            // x + p - y も最大 2p-1 なので unsigned に収まる。
+#if !defined(__clang__)
+            #pragma GCC ivdep
+#endif
+            for (int j = 0; j < n; ++j) {
+                unsigned v = x[j].val();
+                if constexpr (Mode > 0) v += y[j].val();
+                else v += T::mod() - y[j].val();
+                if (v >= T::mod()) v -= T::mod();
+                row[j] = T::raw(v);
             }
         }
     }
-    int h = n / 4 * 4;
-    if (n != h) mod_product(a + std::size_t(h)*m, b, c + std::size_t(h)*l, n-h, m, l);
-    for (int i = 0; i < h; ++i) {
-        for (int j = l / 8 * 8; j < l; ++j) {
-            T x = 0;
-            for (int k = 0; k < m; ++k) x += a[std::size_t(i)*m+k] * b[std::size_t(k)*l+j];
-            c[std::size_t(i)*l+j] = x;
-        }
-    }
+}
+
+// Strassen の 7 積を 1 個ずつ再利用する。各段で下位の呼び出しに必要な
+// 作業領域を含めても 3(n/2)^2 + 3(n/4)^2 + ... < n^2。
+template <typename T>
+void strassen(const T* a, const T* b, T* c, int n, T* work, int depth) {
+    if (!depth) return avx_product(a, b, c, n, n, n);
+    const int h = n/2;
+    const std::size_t q = std::size_t(h)*h;
+    T *x = work, *y = x+q, *z = y+q;
+    const auto p = std::size_t(h)*n;
+    auto product = [&] { strassen(x, y, z, h, z+q, depth-1); };
+    auto add = [&](T* dst, const T* l, const T* r) { combine_block<1>(h,dst,h,l,n,r,n); };
+    auto sub = [&](T* dst, const T* l, const T* r) { combine_block<-1>(h,dst,h,l,n,r,n); };
+    auto copy = [&](T* dst, const T* src) { combine_block<0>(h,dst,h,src,n,src,n); };
+    auto put = [&](T* dst) { combine_block<0>(h,dst,n,z,h,z,h); };
+    auto plus = [&](T* dst) { combine_block<1>(h,dst,n,dst,n,z,h); };
+    auto minus = [&](T* dst) { combine_block<-1>(h,dst,n,dst,n,z,h); };
+
+    add(x,a,a+p+h); add(y,b,b+p+h);
+    product(); put(c); put(c+p+h);
+    add(x,a+p,a+p+h); copy(y,b);
+    product(); put(c+p); minus(c+p+h);
+    copy(x,a); sub(y,b+h,b+p+h);
+    product(); put(c+h); plus(c+p+h);
+    copy(x,a+p+h); sub(y,b+p,b);
+    product(); plus(c); plus(c+p);
+    add(x,a,a+h); copy(y,b+p+h);
+    product(); minus(c); plus(c+h);
+    sub(x,a+p,a); add(y,b,b+h);
+    product(); plus(c+p+h);
+    sub(x,a+h,a+p+h); add(y,b+p,b+p+h);
+    product(); plus(c);
 }
 #endif
 
@@ -246,8 +398,19 @@ void multiply(const std::vector<typename Ops::T>& a, const std::vector<typename 
     if constexpr (fast_mod<Ops>) {
         if (m >= 8) {
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
-            if (n >= 16 && l >= 8 && __builtin_cpu_supports("avx2"))
+            if (n >= 16 && l >= 16 && m >= 32 && m <= 2048 &&
+                __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512ifma"))
+                return ifma_product(a.data(), b.data(), c.data(), n, m, l, std::make_index_sequence<6>{});
+            if (n >= 16 && l >= 8 && __builtin_cpu_supports("avx2")) {
+                // 密な正方行列だけを浅く分割する。奇数次でのパディングはしない。
+                if (n == m && m == l && n >= 512 && n <= 2048 && n % 2 == 0) {
+                    int depth = 1;
+                    while ((n >> depth) >= 512 && (n >> depth) % 2 == 0) ++depth;
+                    std::vector<typename Ops::T> work(a.size());
+                    return strassen(a.data(), b.data(), c.data(), n, work.data(), depth);
+                }
                 return avx_product(a.data(), b.data(), c.data(), n, m, l);
+            }
 #endif
             return mod_product(a.data(), b.data(), c.data(), n, m, l);
         }

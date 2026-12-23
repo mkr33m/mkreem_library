@@ -45,7 +45,40 @@ public:
     }
     Matrix<Ops> operator*(const Matrix<Ops>& b) const {
         assert(m == b.rows());
+        const int l = b.cols();
+        if constexpr (matrix_detail::fast_mod<Ops>) {
+            // 重複を含めて 1/4 以上なら、密行列化の領域は入力サイズの定数倍以内。
+            if (n >= 16 && m >= 8 && l >= 16 &&
+                values.size() >= (std::uint64_t(n)*m + 3)/4) {
+                Matrix<Ops> a(n, m);
+                for (int i = 0; i < n; ++i)
+                    for (auto k = offset[i]; k < offset[i+1]; ++k)
+                        a(i, column[k]) += values[k];
+                return a * b;
+            }
+        }
         Matrix<Ops> c(n, b.cols());
+        if (!l || values.empty()) return c;
+        if constexpr (matrix_detail::fast_mod<Ops>) {
+            using Mod = matrix_detail::LazyMod<T::mod()>;
+            std::vector<matrix_detail::U64> s(l);
+            for (int i = 0; i < n; ++i) {
+                if (offset[i] == offset[i+1]) continue;
+                std::fill(s.begin(), s.end(), 0);
+                int count = 0;
+                for (auto k = offset[i]; k < offset[i+1]; ++k) {
+                    const matrix_detail::U64 x = values[k].val();
+                    const T* src = &b(column[k], 0);
+                    for (int j = 0; j < l; ++j) s[j] += x * src[j].val();
+                    if (++count == Mod::batch) {
+                        for (auto& v : s) v = Mod::reduce(v);
+                        count = 0;
+                    }
+                }
+                for (int j = 0; j < l; ++j) c(i, j) = T::raw(s[j] % T::mod());
+            }
+            return c;
+        }
         for (int i = 0; i < n; ++i)
             for (auto k = offset[i]; k < offset[i+1]; ++k)
                 for (int j = 0; j < b.cols(); ++j)

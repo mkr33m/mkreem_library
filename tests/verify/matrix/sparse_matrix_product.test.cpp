@@ -1,24 +1,20 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/matrix_product
-#include <atcoder/modint>
-#include <iostream>
+#include "yosupo_io.hpp"
 #include "../../../Math/SparseMatrix.hpp"
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-    using mint = atcoder::modint998244353;
-    using S = SparseMatrix<AddMulOps<mint>>;
-    int n, m, k;
-    std::cin >> n >> m >> k;
+    using namespace matrix_io;
+    using S = SparseMatrix<AddMulOps<Mint>>;
+    int n = in.read(), m = in.read(), k = in.read();
     std::vector<S::Entry> entries;
+    entries.reserve(std::size_t(n) * m);
     for (int i = 0; i < n; ++i) {
         for (int j = 0; j < m; ++j) {
-            int x;
-            std::cin >> x;
-            if (x) entries.push_back({i,j,x});
+            int x = in.read();
+            if (x) entries.push_back({i, j, Mint::raw(x)});
         }
     }
-    Mat<mint> b(m,k);
-    std::cin >> b;
-    std::cout << S(n,m,entries) * b << '\n';
+    Mat<Mint> b(m,k);
+    in.matrix(b);
+    out.matrix(S(n,m,entries) * b);
 }

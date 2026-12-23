@@ -58,8 +58,9 @@ template <int P>
 void mod_cases() {
     using T = atcoder::static_modint<P>;
     using M = Mat<T>;
-    for (int k : {1, 7, 8, 9, 10, 17, 33, 129, 257, 513}) {
+    for (int k : {1, 7, 8, 9, 10, 17, 32, 33, 129, 257, 513, 2048, 2049}) {
         int n = 19, m = k % 3 ? 31 : 131;
+        if (k >= 2048) m = 17;
         M a(n,k), b(k,m);
         for (int trial = 0; trial < 3; ++trial) {
             for (int i = 0; i < n; ++i)
@@ -79,6 +80,23 @@ void mod_cases() {
                 for (int j = 0; j < m; ++j) assert(z[i*m+j] == c(i,j));
         }
     }
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+    if (__builtin_cpu_supports("avx2")) {
+        // 再帰の葉を 6 行・8 列のどちらでも割り切れないサイズにする。
+        constexpr int n = 88;
+        M a(n,n), b(n,n);
+        std::vector<T> x(n*n), y(n*n), z(n*n), work(n*n);
+        for (int i = 0; i < n*n; ++i) {
+            x[i] = a(i/n,i%n) = rng()%3 ? rng() : P-1;
+            y[i] = b(i/n,i%n) = rng()%3 ? rng() : P-1;
+        }
+        auto expected = naive(a,b);
+        for (int depth : {1,2,3}) {
+            matrix_detail::strassen(x.data(), y.data(), z.data(), n, work.data(), depth);
+            for (int i = 0; i < n*n; ++i) assert(z[i] == expected(i/n,i%n));
+        }
+    }
+#endif
     if constexpr (matrix_detail::prime_mod(P)) {
         M a(55,55);
         for (int i = 0; i < 55; ++i)
@@ -348,7 +366,106 @@ void check_api() {
     assert(BinaryMatrix({"01","10"}).pow(2) == BinaryMatrix::identity(2));
 }
 
+template <typename T>
+struct ReferenceOps : AddMulOps<T> {};
+
+template <int P>
+void check_panels() {
+    using T = atcoder::static_modint<P>;
+    using M = Mat<T>;
+    for (int m : {7,8,9,17,31,33,67}) {
+        for (int n : {16, 23, 37}) {
+            M a(n,m);
+            Matrix<ReferenceOps<T>> ref(n,m);
+            for (int i = 1; i < n; ++i)
+                for (int j = 1; j < m; ++j)
+                    if (j % 5 != 2) ref(i,j) = a(i,j) = rng();
+            const auto e = a.rref();
+            const auto f = ref.rref();
+            assert(a.rank() == reference_rank(a));
+            for (int i = 0; i < n; ++i) assert(e.row(i) == f.row(i));
+            std::vector<T> x(m, T(P-1));
+            auto b = a.apply(x);
+            auto s = a.solve(b);
+            assert(s && a.apply(s->particular) == b && s->basis == ref.kernel());
+            b[0] = 1;
+            assert(!a.solve(b));
+        }
+    }
+}
+
+void check_fast_paths() {
+    std::ostringstream empty;
+    empty << BinaryMatrix(0, std::numeric_limits<int>::max());
+    assert(empty.str().empty());
+    // 17 ワード幅で第 0 ワードだけが零の場合にも密な部分を拾う。
+    int nonzero = 0;
+    for (int i = 0; i < 64; ++i) {
+        auto j = matrix_detail::sample_index(1024 * 17, i);
+        assert(j < 1024 * 17);
+        nonzero += j % 17 != 0;
+    }
+    assert(nonzero >= 48);
+    for (int n : {16,17,18,19,20,21}) {
+        using S = SparseMatrix<AddMulOps<mint>>;
+        for (int count : {0, 12, 31, 67}) {
+            std::vector<S::Entry> entries;
+            F a(n,67), b(67, n + 2);
+            for (int i = 1; i < n; ++i)
+                for (int t = 0; t < count; ++t) {
+                    int j = rng()%67;
+                    mint v = t%3 ? rng() : mint::mod()-1;
+                    entries.push_back({i,j,v});
+                    a(i,j) += v;
+                }
+            for (int i = 0; i < 67; ++i)
+                for (int j = 0; j < b.cols(); ++j) b(i,j) = rng();
+            auto expected = naive(a,b);
+            assert(a*b == expected && S(n,67,entries)*b == expected);
+            assert(S(n,67,entries)*F(67,0) == F(n,0));
+        }
+    }
+    F a(13,13);
+    for (int i = 0; i < 13; ++i)
+        for (int j = 0; j < 13; ++j) a(i,j) = rng();
+    std::mt19937_64 gen(47);
+    for (auto k : {0ULL, 1ULL, 65535ULL, 65536ULL, 1ULL<<63, ~0ULL, 1000000000000000000ULL})
+        assert(a.pow(k) == matrix_detail::power(a,k));
+    for (int t = 0; t < 32; ++t) {
+        auto k = gen();
+        assert(a.pow(k) == matrix_detail::power(a,k));
+    }
+    for (int m : {1,63,64,65,127,128,129,319}) {
+        std::string row(m,'0');
+        for (char& ch : row) ch = char('0' + rng()%2);
+        BinaryMatrix matrix({row,row}), b(2,m);
+        std::stringstream io;
+        io << matrix;
+        assert(io.str() == row + "\n" + row);
+        assert((io >> b) && b == matrix);
+        for (int j : {0,m/2,m-1})
+            for (char ch : {'2','x'}) {
+                std::string bad = row;
+                bad[j] = ch;
+                std::istringstream input(bad);
+                BinaryMatrix dst(1,m);
+                input >> dst;
+                assert(input.fail() && dst == BinaryMatrix(1,m));
+            }
+    }
+}
+
 int main() {
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+    if (__builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512ifma"))
+        std::cout << "testing AVX-512 IFMA\n";
+    if (__builtin_cpu_supports("avx2")) std::cout << "testing AVX2 and Strassen\n";
+#endif
+    check_fast_paths();
+    check_panels<998244353>();
+    check_panels<2147483647>();
+    check_panels<2>();
+    check_binary(789,319,33,49);
     check_api();
     check_linear();
     numeric_cases<int>();
@@ -357,6 +474,7 @@ int main() {
     numeric_cases<double>();
     mod_cases<998244353>();
     mod_cases<1000000007>();
+    mod_cases<1073741825>();
     mod_cases<2147483647>();
     mod_cases<2>();
     mod_cases<1>();

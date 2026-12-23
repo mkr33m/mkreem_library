@@ -39,6 +39,62 @@ Mat power(Mat base, U64 k) {
     }
     return result;
 }
+
+// 上位から最大 4 ビットずつ読む。必要な奇数乗の準備も含め積の回数を最小化する。
+template <typename Mat>
+Mat window_power(const Mat& a, U64 k) {
+    int bits = 0;
+    for (auto x = k; x; x >>= 1) ++bits;
+    auto window = [k](int end, int width) {
+        int start = std::max(0, end - width);
+        while (!((k >> start) & 1)) ++start;
+        return std::pair<int,int>{start, int((k >> start) & ((1u << (end - start)) - 1))};
+    };
+    int best = 128, width = 1, largest = 1;
+    for (int w = 1; w <= 4; ++w) {
+        int cost = 0, high = 1;
+        for (int i = bits; i;) {
+            if (!((k >> (i - 1)) & 1)) {
+                --i;
+                continue;
+            }
+            auto [start, digit] = window(i, w);
+            cost += i == bits ? start : 1;
+            high = std::max(high, digit);
+            i = start;
+        }
+        if (high > 1) cost += 1 + high/2;
+        if (cost < best) {
+            best = cost;
+            width = w;
+            largest = high;
+        }
+    }
+    if (width == 1) return power(a, k);
+    std::vector<Mat> odd;
+    odd.reserve(largest/2 + 1);
+    odd.push_back(a);
+    {
+        Mat square = a * a;
+        for (int d = 3; d <= largest; d += 2) odd.push_back(odd.back() * square);
+    }
+    auto [i, first] = window(bits, width);
+    Mat result = odd[first/2];
+    while (i) {
+        if (!((k >> (i - 1)) & 1)) {
+            result *= result;
+            --i;
+            continue;
+        }
+        auto [start, digit] = window(i, width);
+        while (i > start) {
+            result *= result;
+            --i;
+        }
+        result *= odd[digit/2];
+    }
+    return result;
+}
 } // namespace matrix_detail
 
 template <typename Ops>
@@ -195,7 +251,12 @@ public:
     template <typename I>
     Matrix pow(I k) const {
         assert(n_ == m_);
-        return matrix_detail::power(*this, matrix_detail::exponent(k));
+        auto e = matrix_detail::exponent(k);
+        if constexpr (matrix_detail::fast_mod<Ops>) {
+            if (e >= 65536 && n_ >= 8 && n_ <= 1024)
+                return matrix_detail::window_power(*this, e);
+        }
+        return matrix_detail::power(*this, e);
     }
     Matrix operator^(long long k) const { return pow(k); }
     Matrix& operator^=(long long k) { return *this = pow(k); }
