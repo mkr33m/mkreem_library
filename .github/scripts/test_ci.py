@@ -99,7 +99,9 @@ class WorkflowTest(unittest.TestCase):
         review = draft[0]["with"]
         self.assertEqual(workflow["draft"]["strategy"]["fail-fast"], "false")
         self.assertIn("needs.plan.outputs.workers", workflow["draft"]["strategy"]["matrix"])
-        self.assertIn("--effort max", next(s for s in draft if s.get("id") == "claude")["with"]["claude_args"])
+        args = next(s for s in draft if s.get("id") == "claude")["with"]["claude_args"]
+        self.assertEqual(args.count("--effort"), 1)
+        self.assertTrue(args.startswith("--effort ${{ matrix.effort }} --permission-mode"))
         for steps in (draft, publish):
             commands = "\n".join(s.get("run", "") for s in steps)
             for policy in ("check_docs_diff.py", "lint_docs.py", "docs_plan.py", "git diff --cached --check"):

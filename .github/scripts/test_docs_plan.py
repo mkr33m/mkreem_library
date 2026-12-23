@@ -74,6 +74,41 @@ class DocsPlanTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.groups(prefix + invalid)
 
+    def test_effort_defaults_and_overrides(self):
+        def levels(command):
+            return [w["effort"] for w in plan(self.base, "@claude docs" + command)["include"]]
+
+        self.assertEqual(levels(""), ["high", "high"])
+        self.assertEqual(levels(" effort=xhigh"), ["xhigh", "xhigh"])
+        self.assertEqual(levels(" serial\nReview docs/Imos.md and docs/lcp_array.md"), ["xhigh"])
+        self.assertEqual(levels(" serial\nCheck std::max and effort=max in docs/A.md"), ["high"])
+        self.assertEqual(levels(" serial effort=medium\nFix docs/WaveletMatrix.md"), ["medium"])
+        self.assertEqual(levels(" parallel docs/Imos.md docs/B.md docs/Segtree2D.md"),
+                         ["medium", "high", "xhigh"])
+        self.assertEqual(levels(" parallel effort=medium docs/Segtree2D.md docs/B.md:max"),
+                         ["medium", "max"])
+        Path("String/WaveletMatrix.hpp").write_text("source\n")
+        self.commit()
+        self.assertEqual(levels(""), ["high", "high", "xhigh"])
+        self.assertEqual(levels(" serial"), ["xhigh"])
+
+    def test_effort_grouping(self):
+        pages = {"docs/A.md": "medium", "docs/B.md": "xhigh", "docs/C.md": "max",
+                 "docs/D.md": "high", "docs/E.md": "medium", "docs/F.md": "high"}
+        command = "@claude docs parallel " + " ".join(f"{p}:{e}" for p, e in pages.items())
+        workers = plan(self.base, command)["include"]
+        self.assertEqual([w["slot"] for w in workers], [0, 1, 2, 3])
+        assigned = [(p, w["effort"]) for w in workers for p in json.loads(w["paths"])]
+        self.assertCountEqual(assigned, pages.items())
+
+    def test_reject_bad_effort(self):
+        for command in ["effort=low", "serial effort=", "serial effort=high --tools",
+                        "effort=max effort=medium", "parallel docs/A.md:high docs/A.md:medium",
+                        "parallel docs/A.md:xhigh:low docs/B.md", "parallel docs/A.md: docs/B.md",
+                        "parallel docs/A.md docs/B.md:--tools", "effort=high parallel docs/A.md docs/B.md"]:
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                plan(self.base, "@claude docs " + command)
+
     def artifact(self, folder, name):
         folder.mkdir(parents=True)
         patch = folder / "claude-docs.patch"
@@ -115,7 +150,7 @@ class DocsPlanTest(unittest.TestCase):
         # Keep the fake runner's artifacts outside the tracked working tree.
         root = Path.cwd() / ".git" / "runner"
         shutil.copytree(".github/scripts", root / "policy/.github/scripts")
-        env = dict(PATH=os.environ["PATH"], BASE=self.base, REQUEST="@claude docs\nReview both",
+        env = dict(PATH=os.environ["PATH"], BASE=self.base, REQUEST="@claude docs parallel docs/Original.md:medium docs/B.md:xhigh\nReview both",
                    RUNNER_TEMP=str(root), GITHUB_OUTPUT=str(root / "outputs"),
                    GITHUB_STEP_SUMMARY=str(root / "summary"), HEAD_SHA=git("rev-parse", "HEAD"),
                    CONCLUSION="success", PREFIX="p", GITHUB_WORKSPACE=str(root))
@@ -128,9 +163,13 @@ class DocsPlanTest(unittest.TestCase):
         outputs = dict(line.split("=", 1) for line in (root / "outputs").read_text().splitlines())
         self.assertEqual(outputs["parallel"], "true")
         env["WORKERS"] = outputs["workers"]
-        for worker in json.loads(env["WORKERS"])["include"]:
+        workers = json.loads(env["WORKERS"])["include"]
+        self.assertEqual([w["effort"] for w in workers], ["medium", "xhigh"])
+        summary = (root / "summary").read_text()
+        for worker in workers:
             env["WORKER_PATHS"] = worker["paths"]
             path, = json.loads(worker["paths"])
+            self.assertIn(f"(`{worker['effort']}`) — `{path}`", summary)
             # Substitute only the model's edit. Package and combine real staged diffs.
             with Path(path).open("a") as out:
                 if path == "docs/B.md":

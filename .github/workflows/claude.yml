@@ -79,6 +79,7 @@ jobs:
           python -I "$RUNNER_TEMP/docs_plan.py" plan >> "$GITHUB_OUTPUT"
 
   draft:
+    name: Draft ${{ matrix.slot }} (${{ matrix.effort }})
     needs: plan
     strategy:
       fail-fast: false
@@ -136,7 +137,7 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt_file: ${{ runner.temp }}/claude-docs-prompt.txt
           claude_args: >-
-            --effort max
+            --effort ${{ matrix.effort }}
             --permission-mode dontAsk
             --setting-sources user
             --tools "Read,Glob,Grep,Edit,Write"

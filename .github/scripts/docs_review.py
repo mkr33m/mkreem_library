@@ -30,9 +30,9 @@ def request(head, findings):
     if not findings:
         return ""
     pages = sorted({p for p, _, _ in findings})
-    mode = "serial"
+    mode = "serial effort=medium"
     if len(pages) > 1 and all(re.fullmatch(r"docs/(?:[\w-]+/)*[\w-]+(?:\.[\w-]+)*\.md", p) for p in pages):
-        mode = "parallel " + " ".join(pages)
+        mode = "parallel effort=medium " + " ".join(pages)
     lines = [f"@claude docs {mode}", f"レビュー対象 {head}", "",
              "以下を実装と照合し、担当ページの指摘をまとめて修正してください。", ""]
     lines.extend(f"- {quote(p)}:{n} {message}" for p, n, message in findings)
