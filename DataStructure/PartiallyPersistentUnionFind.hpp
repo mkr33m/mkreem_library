@@ -72,9 +72,16 @@ public:
         if (slot < 0) return 1 + int(merged_at_[-slot - 1] <= t);
         const auto& h = sizes_[slot - 1];
         if (t >= h.back().time) return h.back().size;
-        auto it = std::upper_bound(h.begin(), h.end(), t,
-            [](std::size_t x, const SizeChange& y) { return x < y.time; });
-        return it == h.begin() ? 1 : (it - 1)->size;
+        // 末尾を除き、時刻 t 以下の最後の記録を探す。奇数長では中央を
+        // 両側の候補に含め、比較結果によらず探索幅を切り上げ半分にする。
+        const auto* p = h.data();
+        std::size_t len = h.size() - 1;
+        while (len > 1) {
+            std::size_t half = len / 2;
+            p = p[half].time <= t ? p + half : p;
+            len -= half;
+        }
+        return p->time <= t ? p->size : 1;
     }
 
     int component_count() const { return vertex_count() - int(merged_at_.size()); }
