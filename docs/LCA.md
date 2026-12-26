@@ -12,9 +12,9 @@ documentation_of: //Graph/LCA.hpp
 | 状況 | 使うもの |
 | --- | --- |
 | 木の根のまま、`lca(u, v)` だけを多数求める | `StaticLCA`。`lca(u, v)` は $O(1)$ 時間 |
-| 距離、$k$ 個上の祖先、パス上の頂点、根を指定した問い合わせ、部分木の頂点数のどれかが必要 | `LCA`。`lca(u, v)` は $O(\log(H+1))$ 時間 |
+| 距離、$k$ 個上の祖先、パス上の頂点、根を指定した問い合わせ、部分木の頂点数のどれかが必要 | `LCA`。`lca(u, v)` は $O(\log(H+2))$ 時間 |
 
-$N$ は頂点数、$H$ は根から最も深い頂点までの辺数（木の高さ）です。前処理は、`LCA` が $O(N\log(H+1))$ 時間・空間、`StaticLCA` が木の形により $O(1)$ から $O(N+M\log(M+1))$（$M=\lceil(N-1)/64\rceil$）です。どちらも構築済みの木を参照するので、同じ木から両方を作れます。`StaticLCA` の詳細は後述の「StaticLCA」の節を見てください。
+$N$ は頂点数、$H$ は根から最も深い頂点までの辺数（木の高さ）です。前処理は、`LCA` が $O(N\log(H+2))$ 時間・空間、`StaticLCA` が木の形により $O(1)$ から $O(N+M\log(M+1))$（$M=\lceil(N-1)/64\rceil$）です。どちらも構築済みの木を参照するので、同じ木から両方を作れます。`StaticLCA` の詳細は後述の「StaticLCA」の節を見てください。
 
 ## 使用例
 
@@ -62,7 +62,7 @@ int a = index.lca(3, 5);  // 0
 int b = index.lca(4, 1);  // 1。1 は 4 の祖先。
 int c = index.lca(3, 4);  // 2。兄弟。
 int d = index.lca(2, 2);  // 2
-int dist = tree.get_depth(3) + tree.get_depth(5) - 2 * tree.get_depth(a);  // 4
+int dist = (tree.get_depth(3) - tree.get_depth(a)) + (tree.get_depth(5) - tree.get_depth(a));  // 4
 ```
 
 ## 操作早見表
@@ -97,7 +97,7 @@ struct LCA;
 LCA(const Tree<T>& tree);
 ```
 
-`tree` は `build()` または `read()` で構築済みの非空の根付き木で、全頂点が根から到達できるものとします。親・深さ・部分木の区間を利用するため構築後に木を変更せず、`LCA` の生存中は参照先の木を保持してください。頂点数を $N$、根から最も深い頂点までの辺数（木の高さ）を $H$ として、構築時間・空間は $O(N\log(H+1))$ です。ダブリング表の段数が高さで決まるため、パスに近い木では $O(N\log N)$、浅い木ではそれより小さくなります。
+`tree` は `build()` または `read()` で構築済みの非空の根付き木で、全頂点が根から到達できるものとします。親・深さ・部分木の区間を利用するため構築後に木を変更せず、`LCA` の生存中は参照先の木を保持してください。頂点数を $N$、根から最も深い頂点までの辺数（木の高さ）を $H$ として、構築時間・空間は $O(N\log(H+2))$ です。ダブリング表の段数は $H=0$ でも 1 段で、$H\ge1$ では $\lfloor\log_2 H\rfloor+1$ 段なので、$\log(H+2)$ と書いています。段数が高さで決まるため、パスに近い木では $O(N\log N)$、浅い木ではそれより小さくなります。
 
 ## 操作
 
@@ -116,7 +116,7 @@ std::pair<int, int> path_intersection(int u, int v, int x, int y);
 int get_subtree_size(int v, int r);
 ```
 
-頂点番号は $[0,N)$ とします。`is_ancestor` は $O(1)$ 時間です。`get_path` は返す頂点数を $K$ として $O(\log(H+1)+K)$ 時間、出力を含めて $O(K)$ の追加空間を使います。他の操作は最悪 $O(\log(H+1))$ 時間、$O(1)$ の追加空間です。`is_on_path` は祖先判定だけで決まる場合は $O(1)$ で、そうでない場合に $O(\log(H+1))$ かかります。
+頂点番号は $[0,N)$ とします。`is_ancestor` は $O(1)$ 時間です。`get_path` は返す頂点数を $K$ として $O(\log(H+2)+K)$ 時間、出力を含めて $O(K)$ の追加空間を使います。他の操作は最悪 $O(\log(H+2))$ 時間、$O(1)$ の追加空間です。`is_on_path` は祖先判定だけで決まる場合は $O(1)$ で、そうでない場合に $O(\log(H+2))$ かかります。
 
 `lca(u, v, r)` と `get_subtree_size(v, r)` の根 `r` はその呼び出しにだけ適用されます。`median`、`get_path`、`path_intersection` は根や辺の重みに依存しません。
 
@@ -138,7 +138,7 @@ StaticLCA(const Tree<T>&&) = delete;
 
 - **木**: [Tree](https://mkr33m.github.io/mkreem_library/Graph/Tree.hpp.html) を `build()` または `read()` で構築した非空の根付き木で、全頂点が根から到達できるものです。構築前の木や、根から到達できない頂点がある木は `assert` で検出します。`T` は `Tree<T>` から推論され（`const StaticLCA index(tree);`）、辺の重みは使いません。
 - **参照**: 木をコピーせず参照します。`StaticLCA` が生きている間は、木を破棄・変更・ムーブしないでください。一時オブジェクトの木は、削除されたコンストラクタによりコンパイルエラーになります。
-- **根**: 木の根に固定です。根を指定する `lca(u, v, r)`、距離、`jump` などはありません。距離は `tree.get_depth` を使って $d(u)+d(v)-2d(\mathrm{lca})$ で求められます。
+- **根**: 木の根に固定です。根を指定する `lca(u, v, r)`、距離、`jump` などはありません。距離は `tree.get_depth` を使い、各端から最小共通祖先までの深さの差を先に取って $(d(u)-d(\mathrm{lca}))+(d(v)-d(\mathrm{lca}))$ で求められます。$d(u)+d(v)$ を先に足すと途中和が `int` に収まらない場合があります。
 
 ### 操作
 
@@ -180,4 +180,4 @@ int lca(int u, int v) const;
 ## Verify
 
 - Library Checker Lowest Common Ancestor: `tests/verify/tree_features/lca.test.cpp` は、VirtualTree の結果を `LCA` の `lca`、`is_ancestor`、`is_on_path` と照合します。`tests/verify/tree_features/static_lca.test.cpp` は、親から子への有向辺で作った木から `StaticLCA` を構築し、`lca` で答えます。
-- 回帰テスト: `tests/lca.cpp`（`LCA` の各操作と `StaticLCA` を、各頂点から復元した素朴なパスと比べます。頂点数 1〜8 の木は全ての頂点の組、50 頂点以下の無作為な木は無作為な組で確かめます。`StaticLCA` は、`StaticRMQ` の列の長さ $N-1$ がブロック幅の前後になる頂点数の木、頂点数 200000 のパス（根が端と中央）と星も確かめます）。
+- 回帰テスト: `tests/lca.cpp`（`LCA` の各操作と `StaticLCA` を、各頂点から復元した素朴なパスと比べます。頂点数 1, 6, 6, 7, 8 の固定の木 5 本は、頂点 4 つ組 $(u,v,x,y)$ を全て確かめます。頂点数 1〜50 の無作為な木 300 本は、木ごとに無作為な 4 つ組 320 個を確かめます。さらに `StaticLCA` は、`StaticRMQ` の列の長さ $N-1$ がブロック幅の前後になる頂点数（2, 3, 9, 10, 64, 65, 66, 128, 129, 130, 194, 257）の無作為な木 12 本で、全ての頂点対を素朴な方法と比べます。頂点数 200000 のパス（根が端と中央）と星では、一部の頂点対だけを確かめます）。
