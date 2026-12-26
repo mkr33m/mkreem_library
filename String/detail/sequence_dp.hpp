@@ -120,12 +120,12 @@ void match_rows(Slice<A> a, Slice<B> b, int words, F consume) {
 }
 
 // DP 最終行の横方向の差分を格納する。編集距離は +1/-1、LCS は増加しない位置を 1 にする。
-template<bool Edit, bool Reverse = false, class A, class B>
-int score(Slice<A> a, Slice<B> b, int* profile = nullptr) {
-    const int m = b.size(), words = (m - 1) / 64 + 1;
-    assert(m > 0);
-    std::vector<Word> state(std::size_t(words) * (Edit ? 2 : 1));
-    Word* pos = state.data();
+template<bool Edit, bool Reverse, bool Single, class A, class B>
+int score_words(Slice<A> a, Slice<B> b, int* profile) {
+    const int m = b.size(), words = Single ? 1 : (m - 1) / 64 + 1;
+    Word local[2]{};
+    std::vector<Word> state(Single ? 0 : std::size_t(words) * (Edit ? 2 : 1));
+    Word* pos = Single ? local : state.data();
     Word* neg = pos + words;
     std::fill_n(pos, words, ~Word(0));
     match_rows<Reverse>(a, b, words, [&](const Word* match) {
@@ -170,6 +170,14 @@ int score(Slice<A> a, Slice<B> b, int* profile = nullptr) {
         }
     }
     return ans;
+}
+
+template<bool Edit, bool Reverse = false, class A, class B>
+int score(Slice<A> a, Slice<B> b, int* profile = nullptr) {
+    assert(b.size() > 0);
+    // 1 語なら状態をローカルに置き、語間の桁上がりをコンパイル時に除く。
+    if (b.size() <= 64) return score_words<Edit, Reverse, true>(a, b, profile);
+    return score_words<Edit, Reverse, false>(a, b, profile);
 }
 
 // 上限が小さいときは編集回数ごとに各対角線で最も先に到達できる位置だけを更新。
@@ -221,7 +229,7 @@ int distance(Slice<A> a, Slice<B> b, int k = -1) {
 
 // Hirschberg 法。各再帰に DP の行を残さず、短い列の長さに比例する作業領域で復元。
 template<bool Edit, class A, class B, class F>
-void trace(Slice<A> a, Slice<B> b, F& emit) {
+void trace(Slice<A> a, Slice<B> b, F& emit, std::vector<int>& profiles) {
     while (a.l < a.r && b.l < b.r && a[0] == b[0]) {
         emit(a.l++, b.l++);
     }
@@ -258,20 +266,27 @@ void trace(Slice<A> a, Slice<B> b, F& emit) {
         }
     } else {
         const int mid = n / 2;
+        // 最初の分割で最大幅が決まる。分割位置を選んだ後は両方の行を上書きできる。
+        if (profiles.empty()) profiles.resize(2 * std::size_t(m + 1));
+        int* f = profiles.data();
+        int* g = f + (m + 1);
+        score<Edit>(a.prefix(mid), b, f);
+        score<Edit, true>(a.suffix(mid), b, g);
+        auto value = [&](int j) { return static_cast<long long>(f[j]) + g[m - j]; };
         int cut = 0;
-        {
-            std::vector<int> f(m + 1), g(m + 1);
-            score<Edit>(a.prefix(mid), b, f.data());
-            score<Edit, true>(a.suffix(mid), b, g.data());
-            auto value = [&](int j) { return static_cast<long long>(f[j]) + g[m - j]; };
-            for (int j = 1; j <= m; ++j) {
-                if (Edit ? value(j) < value(cut) : value(j) > value(cut)) cut = j;
-            }
+        for (int j = 1; j <= m; ++j) {
+            if (Edit ? value(j) < value(cut) : value(j) > value(cut)) cut = j;
         }
-        trace<Edit>(a.prefix(mid), b.prefix(cut), emit);
-        trace<Edit>(a.suffix(mid), b.suffix(cut), emit);
+        trace<Edit>(a.prefix(mid), b.prefix(cut), emit, profiles);
+        trace<Edit>(a.suffix(mid), b.suffix(cut), emit, profiles);
     }
     for (int i = 0; i < end - a.r; ++i) emit(a.r + i, b.r + i);
+}
+
+template<bool Edit, class A, class B, class F>
+void trace(Slice<A> a, Slice<B> b, F& emit) {
+    std::vector<int> profiles;
+    trace<Edit>(a, b, emit, profiles);
 }
 } // namespace mkreem_sequence_detail
 

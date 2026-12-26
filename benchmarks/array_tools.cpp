@@ -70,6 +70,9 @@ int main() {
         for (int i = 0; i < n; ++i) bit.add(i, dense[i]);
         return bit.sum(n / 2);
     });
+    measure("SparseTable 300k build", [&] {
+        return SparseTable<int>(a).all_prod();
+    });
     SparseTable<int> st(a);
     measure("SparseTable 300k queries", [&] {
         long long result = 0;
