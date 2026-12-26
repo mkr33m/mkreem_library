@@ -47,7 +47,7 @@ template<int siz, int base, class T = long long>
 class WeightedAhoCorasick;
 ```
 
-`T` は整数型です。重みの値と結果は `T` に収めてください。内部の差分は `T` に対応する符号なし整数 `U` で保持します。`unsigned char` や `unsigned short` に対応する型では演算時に整数昇格を経ますが、`U` への変換・格納のたびにそのビット幅を法とした結果が保持されるので、途中経過がオーバーフローしても、最終結果が `T` に収まれば正しい値になります。文字の変換は [AhoCorasick](https://mkr33m.github.io/mkreem_library/String/AhoCorasick.hpp.html) の既定（$x-\mathrm{base}$、`char` は `base` が $0$ 以上のとき符号なしバイト）で、`Mapper` や `store_matches` は指定できません。
+`T` は整数型です。重みの値と結果は `T` に収めてください。内部の差分は `T` に対応する符号なし整数 `U` で保持します。`unsigned char` や `unsigned short` に対応する型では演算時に整数昇格を経ますが、`U` への変換・格納のたびに`U` の値ビット数を $w$ とすると $2^w$ を法とした結果が保持されるので、途中経過がオーバーフローしても、最終結果が `T` に収まれば正しい値になります。文字の変換は [AhoCorasick](https://mkr33m.github.io/mkreem_library/String/AhoCorasick.hpp.html) の既定（$x-\mathrm{base}$、`char` は `base` が $0$ 以上のとき符号なしバイト）で、`Mapper` や `store_matches` は指定できません。
 
 $V$ を状態数、$A$ を登録数、$N$ を本文の長さ、$L$ を登録文字列の長さの合計とします。
 
