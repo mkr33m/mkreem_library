@@ -1,0 +1,101 @@
+#include "../Others/FastIO.hpp"
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <limits>
+#include <random>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+template<class F>
+void check_stream(const std::string& input, const std::string& expected, F run) {
+    auto* in = std::tmpfile();
+    auto* out = std::tmpfile();
+    assert(in && out);
+    assert(std::fwrite(input.data(), 1, input.size(), in) == input.size());
+    std::rewind(in);
+    {
+        FastIO io(in, out);
+        run(io);
+        int x = 42;
+        assert(!io.read(x) && !io.read(x) && x == 42);
+    } // デストラクタで最後の出力も書き出す。
+    std::rewind(out);
+    std::string actual(expected.size() + 1, '\0');
+    actual.resize(std::fread(actual.data(), 1, actual.size(), out));
+    assert(actual == expected && !std::ferror(out));
+    std::fclose(in);
+    std::fclose(out);
+}
+
+template<class T>
+void check_numbers(std::mt19937_64& gen) {
+    using Wide = std::conditional_t<std::is_signed_v<T>, std::int64_t, std::uint64_t>;
+    constexpr auto lo = std::numeric_limits<T>::min(), hi = std::numeric_limits<T>::max();
+    std::uniform_int_distribution<Wide> dist(lo, hi);
+    std::vector<T> values{lo, hi, 0, 1, 9, 10, 99, 100};
+    for (int i = 0; i < 12000; ++i) values.push_back(T(dist(gen)));
+    std::string input, expected;
+    for (T x : values) {
+        if (!input.empty()) input += " \t\r\n\v\f"[gen() % 6];
+        auto digits = std::to_string(Wide(x));
+        expected += digits + '|';
+        if (digits.front() == '-') input += '-';
+        else if (gen() % 2) input += '+';
+        input.append(gen() % 12, '0');
+        input += digits.substr(digits.front() == '-');
+    }
+    check_stream(input, expected, [&](FastIO& io) {
+        for (T x : values) {
+            T y{};
+            assert(io.read(y) && y == x);
+            io.write(y, '|');
+        }
+    });
+}
+
+int main() {
+    std::mt19937_64 gen(20261226);
+    check_numbers<std::int8_t>(gen);
+    check_numbers<std::uint8_t>(gen);
+    check_numbers<std::int16_t>(gen);
+    check_numbers<std::uint16_t>(gen);
+    check_numbers<std::int32_t>(gen);
+    check_numbers<std::uint32_t>(gen);
+    check_numbers<std::int64_t>(gen);
+    check_numbers<std::uint64_t>(gen);
+
+    constexpr int cap = 1 << 16;
+    check_stream("", "", [](FastIO&) {});
+    check_stream(std::string(cap + 1, '\t'), "", [](FastIO&) {});
+    check_stream("-0 +0007 \r\n", "0 7\n", [](FastIO& io) {
+        int a = 8, b = 9, c = 10;
+        assert(!io.read(a, b, c) && a == 0 && b == 7 && c == 10);
+        io.write(a, ' ');
+        io.flush();
+        io.flush();
+        io.write(b);
+    });
+
+    // 符号、8 桁一括読み、64 bit 端点がバッファの境界に重なる場合。
+    for (int i = -25; i <= 1; ++i) {
+        auto input = std::string(cap + i, ' ') + "-9223372036854775808 +18446744073709551615 12345678";
+        check_stream(input, "-9223372036854775808 18446744073709551615\n", [](FastIO& io) {
+            std::int64_t a;
+            std::uint64_t b;
+            int c;
+            assert(io.read(a, b, c) && a == INT64_MIN && b == UINT64_MAX && c == 12345678);
+            io.write(a, ' ');
+            io.write(b);
+        });
+    }
+    const auto zeros = std::string(2 * cap + 11, '0');
+    check_stream("-" + zeros + "18 +" + zeros + "3 " + zeros, std::string(cap + 1, 'a') + "-18\n",
+                 [](FastIO& io) {
+        int a, b, c;
+        assert(io.read(a, b, c) && a == -18 && b == 3 && c == 0);
+        for (int i = 0; i <= cap; ++i) io.put('a');
+        io.write(a);
+    });
+}

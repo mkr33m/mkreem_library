@@ -84,9 +84,10 @@ class SparseTable;
 - **非可換でもよい**: 積は `op(左側の幅 2^k の区間, 右側の幅 2^k の区間)` の順に呼ぶので、`op` の第 1 引数が列の左側です。結合的で冪等なら、重なりがあっても区間の左から右の順の積になります。
 - **範囲**: `get(i)` は $0\le i<N$、`prod(l, r)` は $0\le l<r\le N$ です。範囲外は `assert` で検出します。長さは `int` の範囲に収まる必要があります。
 - **領域**: 幅 $2^k$ の区間の積を $k=0,1,\dots,\lfloor\log_2 N\rfloor$ の各段に持ち、全体で約 $N\log_2 N$ 要素です。$N=5\times10^5$ の `int` で約 $36$ MB です。構築での `op` の呼び出しも約 $N\log_2 N$ 回です。
+- **コピー**: `bool` 以外の算術型（`int`、`long long`、`double` など）の `S` では、構築後の各段は変更されず、コピーした表どうしで共有されます。コピー後に片方へ `build` しても、新しい段を作るのでもう片方には影響しません。それ以外の型（`bool` やユーザー定義型）はコピー時に各段を複製します。
 - **更新はできません**。値を変えるときは `build` で作り直します（$O(N\log N)$）。
 
 ## Verify
 
 - Library Checker Static RMQ: 既定の `op`（最小）で `prod` を呼びます（`tests/verify/array_tools/staticrmq.test.cpp`）。
-- 回帰テスト: `tests/array_tools.cpp`（最小、gcd、「左を選ぶ」非可換な `op` の各区間を素朴な計算と比較）。
+- 回帰テスト: `tests/array_tools.cpp`（最小、gcd、「左を選ぶ」非可換な `op` の各区間を素朴な計算と比較。長さ $0$、$1$、$2$ の冪の前後、コピー後の `build`、`bool` やユーザー定義型の確認を含む）。
