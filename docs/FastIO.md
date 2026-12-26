@@ -7,7 +7,7 @@ documentation_of: //Others/FastIO.hpp
 
 空白区切りの十進整数を大量に読み書きするための、バッファ付きの入出力クラスです。読み込みは `read`、出力は `write`（区切り文字を変えるなら第 2 引数、文字だけなら `put`）を使います。C++17 以降が必要です。
 
-[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) と [default_includes](https://mkr33m.github.io/mkreem_library/default_includes.hpp.html) には変更がありません。`FastIO` は必要なときに自分で include してください。文字列や浮動小数点数は扱えません。
+[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) と `default_includes` には変更がありません。`FastIO` は必要なときに自分で include してください。文字列や浮動小数点数は扱えません。
 
 ## 使用例
 
@@ -107,7 +107,7 @@ bool ok = io.read(a, b, c);
 
 ## 出力
 
-`write` は `bool` を除く標準の整数型（64 bit まで）を受け取ります。数と区切りは内部のバッファに溜まり、64 KiB を超えるごとに `out` へ書き出します。
+`write` は `bool` を除く標準の整数型（64 bit まで）を受け取ります。数と区切りは内部の 64 KiB のバッファに溜まります。`write` は書き込む前にバッファの残りが 22 バイト未満なら、それまでの分を `out` へ書き出します。`put` は、バッファが満杯のときに書き出してから 1 文字を追加します。
 
 ```cpp
 io.write(x);        // "x\n"
@@ -115,7 +115,7 @@ io.write(x, ' ');   // "x "
 io.put('\n');       // "\n"
 ```
 
-`flush()` はバッファを書き出したうえで `fflush(out)` まで行います。デストラクタはバッファを `fwrite` するだけで `fflush` はしません。通常の終了なら標準ライブラリが `stdout` を閉じるときに出ますが、次の点に注意してください。
+`flush()` はバッファを書き出したうえで `fflush(out)` まで行います。デストラクタは未出力の分があるときだけバッファを `fwrite` し、`fflush` はしません。通常の終了なら標準ライブラリが `stdout` を閉じるときに出ますが、次の点に注意してください。
 
 - `exit` や `std::quick_exit` などでスコープを抜けずに終了すると、デストラクタが呼ばれず、バッファの出力は失われます。`main` から `return` してください。
 - 出力を即座に相手に見せたいとき、あるいは `out` を `fclose` する前には、明示的に `flush()` を呼びます。
@@ -124,7 +124,7 @@ io.put('\n');       // "\n"
 
 - **他の入出力との混在**: 同じ `FILE*` に対して `cin`、`scanf`、`getchar`、`printf`、`cout` などを併用しないでください。入力は先読みでバッファに取り込み、出力は溜めてから書くため、順序や内容が崩れます。同じ `FILE*` に複数の `FastIO` を作るのも避けます。`Input.hpp` のマクロも `std::cin` を使うので、`stdin` に対して併用できません。
 - **対話式の問題には不向き**: 入力は 1 回の `fread` で最大 64 KiB を先読みします。応答を待つ対話形式の問題では、読み込みが終わらずに止まります。
-- **`FILE*` の寿命**: 渡した `in`、`out` は `FastIO` より長く有効で、`FastIO` は `fclose` しません。`out` を先に閉じた後にデストラクタが走ると、閉じた `FILE*` へ書き込みます。
+- **`FILE*` の寿命**: 渡した `in`、`out` は `FastIO` より長く有効で、`FastIO` は `fclose` しません。`out` を自分で開いた場合は、先に `FastIO` を破棄（スコープを抜ける）してから `fclose` してください。`fclose` した後にデストラクタが未出力分を書くと、閉じた `FILE*` へ書き込むことになります。
 - **サイズ**: オブジェクトは入力と出力のバッファで約 128 KiB あります。ローカル変数でも使えますが、複数作るなら全体の大きさに注意してください。
 
 ## 計算量
