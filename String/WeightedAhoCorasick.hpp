@@ -11,15 +11,18 @@ class WeightedAhoCorasick {
     // 符号付き整数の差や最小値の符号反転も符号なしで計算する。
     using U = atcoder::internal::to_unsigned_t<T>;
     AC ac;
-    mutable atcoder::fenwick_tree<U> delta;
+    std::vector<U> delta;
     std::vector<T> weights;
     std::vector<bool> enabled;
     bool built = false;
 
     void apply(int id, U change) {
         auto [l, r] = ac.subtree_range(ac.getID(id));
-        delta.add(l, change);
-        if (r < ac.size()) delta.add(r, U(0) - change);
+        // 0-indexed Fenwick Tree で l から初めて r 以上に進んだ節点は
+        // r も覆う。そこから先は両端の差分が相殺するので更新しない。
+        for (; l < r; l |= l + 1) delta[l] += change;
+        const int stop = std::min(l, ac.size());
+        for (; r < stop; r |= r + 1) delta[r] += U(0) - change;
     }
 public:
     const AC& automaton() const { return ac; }
@@ -36,7 +39,7 @@ public:
     void build() {
         assert(!built);
         ac.build();
-        delta = atcoder::fenwick_tree<U>(ac.size());
+        delta.resize(ac.size());
         for (int i = 0; i < size(); ++i) if (enabled[i]) apply(i, U(weights[i]));
         built = true;
     }
@@ -56,7 +59,9 @@ public:
     void disable(int id) { set_enabled(id, false); }
     T score(int v) const {
         assert(built);
-        return T(delta.sum(0, ac.subtree_range(v).first + 1));
+        U sum = 0;
+        for (int i = ac.subtree_range(v).first + 1; i; i &= i - 1) sum += delta[i - 1];
+        return T(sum);
     }
     template<class S>
     T count(const S& s) const {
