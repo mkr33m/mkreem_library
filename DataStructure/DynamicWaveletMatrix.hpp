@@ -17,6 +17,14 @@ class DynamicBits {
     static constexpr int capacity = words * 64;
     struct Branch {
         int child[2], split, ones, height;
+
+        // 右へ進むときだけ左部分木を加算し、位置を子の中の添字に直す。
+        int descend(bool right, int& i, int& before) const {
+            const int mask = -int(right);
+            before += ones & mask;
+            i -= split & mask;
+            return child[right];
+        }
     };
     struct Leaf {
         Word data[words]{};
@@ -130,14 +138,14 @@ class DynamicBits {
         return fix(p);
     }
 
-    template <class U>
-    int build_node(const std::vector<U>& v, int h, int l, int r, bool same) {
+    template <class Read>
+    int build_node(Read& bit, int l, int r, bool same) {
         if (r - l > capacity) {
             const int p = make_branch(), mid = l + (r - l) / 2;
             const int start = ones_;
-            const int a = build_node(v, h, l, mid, same);
+            const int a = build_node(bit, l, mid, same);
             const int left = ones_ - start;
-            const int b = build_node(v, h, mid, r, same);
+            const int b = build_node(bit, mid, r, same);
             tree_[p] = {{a, b}, mid - l, left, 0};
             return fix(p);
         }
@@ -145,7 +153,7 @@ class DynamicBits {
         Leaf& a = leaves_[~p];
         a.length = r - l;
         if (same) {
-            if ((v[l] >> h) & 1) {
+            if (bit(l)) {
                 std::fill_n(a.data, a.length >> 6, ~Word(0));
                 const int rem = a.length & 63;
                 if (rem) a.data[a.length >> 6] = (Word(1) << rem) - 1;
@@ -156,7 +164,7 @@ class DynamicBits {
         for (int start = 0; start < a.length; start += 64) {
             Word x = 0;
             const int len = std::min(64, a.length - start);
-            for (int j = 0; j < len; ++j) x |= Word((v[l + start + j] >> h) & 1) << j;
+            for (int j = 0; j < len; ++j) x |= Word(bit(l + start + j)) << j;
             a.data[start >> 6] = x;
             ones_ += popcount(x);
         }
@@ -270,23 +278,41 @@ class DynamicBits {
 
     void step(int& p, int& i, int& before) const {
         const Branch& a = tree_[p];
-        const bool right = i >= a.split;
-        before += right ? a.ones : 0;
-        i -= right ? a.split : 0;
-        p = a.child[right];
+        p = a.descend(i >= a.split, i, before);
+    }
+
+    template <class Read>
+    void build_bits(int n, bool same, Read bit) {
+        tree_.resize(1);
+        leaves_.clear();
+        free_branch_ = free_leaf_ = 0;
+        tree_.reserve(2 * (n / capacity + 1));
+        leaves_.reserve(2 * (n / capacity + 1));
+        length_ = n;
+        ones_ = 0;
+        root_ = n ? build_node(bit, 0, n, same) : 0;
     }
 
 public:
     template <class U>
     void build(const std::vector<U>& v, int h, bool same = false) {
-        tree_.resize(1);
-        leaves_.clear();
-        free_branch_ = free_leaf_ = 0;
-        tree_.reserve(2 * (v.size() / capacity + 1));
-        leaves_.reserve(2 * (v.size() / capacity + 1));
-        length_ = int(v.size());
-        ones_ = 0;
-        root_ = v.empty() ? 0 : build_node(v, h, 0, length_, same);
+        build_bits(int(v.size()), same, [&](int i) { return (v[i] >> h) & 1; });
+    }
+    template <class U>
+    void build_and_partition(std::vector<U>& v, int h, std::vector<U>& ones) {
+        ones.resize(v.size());
+        // 葉を左から順に埋めながら安定分割する。p, q <= i なので未読の値を壊さない。
+        // 両側に書き、採用しなかった側は次回上書きする。
+        int p = 0, q = 0;
+        build_bits(int(v.size()), false, [&](int i) {
+            const U x = v[i];
+            const int b = (x >> h) & 1;
+            v[p] = ones[q] = x;
+            p += 1 - b;
+            q += b;
+            return b;
+        });
+        std::copy_n(ones.begin(), q, v.begin() + p);
     }
     int zeros() const { return length_ - ones_; }
     bool uniform() const { return !ones_ || ones_ == length_; }
@@ -309,12 +335,11 @@ public:
         int p = root_, u = 0;
         while (p > 0) {
             const Branch& a = tree_[p];
-            if (l < a.split && r > a.split) break;
             const bool right = l >= a.split;
-            u += right ? a.ones : 0;
-            l -= right ? a.split : 0;
-            r -= right ? a.split : 0;
-            p = a.child[right];
+            // r は半開区間の右端なので、分割点と等しければ左の子で数えられる。
+            if (right != (r > a.split)) break;
+            r -= a.split & -int(right);
+            p = a.descend(right, l, u);
         }
         if (p < 0) {
             const Leaf& a = leaves_[~p];
@@ -349,9 +374,7 @@ public:
                 const bool right = pos >= a.split;
                 left[count] = &a;
                 count += !right;
-                sum += right ? a.ones : 0;
-                pos -= right ? a.split : 0;
-                p = a.child[right];
+                p = a.descend(right, pos, sum);
             }
         };
         // j は削除後の列での挿入位置。元の列では i より後なら 1 つ右を見る。
@@ -468,7 +491,7 @@ public:
     void build(const std::vector<T>& a) {
         assert(a.size() <= INT_MAX);
         n_ = int(a.size());
-        std::vector<U> cur(n_), next(n_);
+        std::vector<U> cur(n_), ones;
         const U base = n_ ? encode(a[0]) : U(0);
         U varying = 0;
         for (int i = 0; i < n_; ++i) {
@@ -478,12 +501,13 @@ public:
         int h = width;
         for (auto& layer : layers_) {
             --h;
-            layer.build(cur, h, !((varying >> h) & 1));
-            if (!h) break;
-            if (layer.uniform()) continue;
-            int pos[2] = {0, layer.zeros()};
-            for (U q : cur) next[pos[(q >> h) & 1]++] = q;
-            cur.swap(next);
+            const bool same = !((varying >> h) & 1);
+            // 下位に変化するビットが残っていなければ、以降の段は順序によらない。
+            if (same || !(varying & ((U(1) << h) - 1))) {
+                layer.build(cur, h, same);
+            } else {
+                layer.build_and_partition(cur, h, ones);
+            }
         }
     }
     int size() const { return n_; }

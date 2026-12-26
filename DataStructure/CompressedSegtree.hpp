@@ -1,17 +1,53 @@
 #ifndef CompressedSegtree_HPP
 #define CompressedSegtree_HPP
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "../Algorithm/Compression.hpp"
 #include "Segtree.hpp"
 #include "detail/SegtreeCoordinateIndex.hpp"
+
+namespace segtree_detail {
+inline constexpr std::size_t coord_sort_threshold = 512;
+
+// 最小値からの距離を上位 8 bit ずつ見て、座標を配列内で並べ替える。
+// 各段で 256 区画の境界だけを保持する。64 bit 座標でも深さは最大 8。
+template <class Coord>
+void sort_coords(Coord* a, std::size_t n, unsigned long long base, int shift) {
+    std::size_t next[256], end[256]{};
+    auto digit = [&](Coord x) { return int(((x - base) >> shift) & 255); };
+    for (std::size_t i = 0; i < n; ++i) ++end[digit(a[i])];
+    std::size_t pos = 0;
+    for (int b = 0; b < 256; ++b) {
+        next[b] = pos;
+        pos += end[b];
+        end[b] = pos;
+    }
+    pos = 0;
+    for (int b = 0; b < 256; ++b) {
+        // 区画 b に属する値を取り出すまで、移動先の未確定部分の先頭と交換する。
+        while (next[b] < end[b]) {
+            Coord x = a[next[b]];
+            for (int d = digit(x); d != b; d = digit(x))
+                std::swap(x, a[next[d]++]);
+            a[next[b]++] = x;
+        }
+        if (shift && end[b] - pos > 1) {
+            if (end[b] - pos < coord_sort_threshold) std::sort(a + pos, a + end[b]);
+            else sort_coords(a + pos, end[b] - pos, base, std::max(0, shift - 8));
+        }
+        pos = end[b];
+    }
+}
+} // namespace segtree_detail
 
 // 更新する座標だけを登録する。ID は座標の昇順。op は非可換でもよい。
 template <class S, auto op, auto e, class Coord = long long>
@@ -26,11 +62,36 @@ class CompressedSegtree {
             throw std::length_error("CompressedSegtree: too many points");
     }
 
+    void normalize_coords() {
+        using U = unsigned long long;
+        if constexpr (std::is_integral_v<Coord> && !std::is_same_v<Coord, bool> && sizeof(Coord) <= sizeof(U)) {
+            if (points_.size() < segtree_detail::coord_sort_threshold)
+                return compression_detail::normalize(points_);
+            if (points_.back() < points_.front() && std::is_sorted(points_.rbegin(), points_.rend())) {
+                std::reverse(points_.begin(), points_.end());
+            } else if (!std::is_sorted(points_.begin(), points_.end())) {
+                Coord lo = points_[0], hi = lo;
+                for (Coord x : points_) {
+                    lo = std::min(lo, x);
+                    hi = std::max(hi, x);
+                }
+                // 符号付きの両端を含むときも最小値からの差を unsigned で取る。
+                const U span = U(hi) - U(lo);
+                int shift = 0;
+                while ((span >> shift) >= 256) ++shift;
+                segtree_detail::sort_coords(points_.data(), points_.size(), U(lo), shift);
+            }
+            points_.erase(std::unique(points_.begin(), points_.end()), points_.end());
+        } else {
+            compression_detail::normalize(points_);
+        }
+    }
+
 public:
     CompressedSegtree() = default;
 
     explicit CompressedSegtree(std::vector<Coord> coords) : points_(std::move(coords)) {
-        compression_detail::normalize(points_);
+        normalize_coords();
         check_size(points_.size());
         if (points_.size() < points_.capacity() / 2) points_.shrink_to_fit();
         tree_ = Tree(static_cast<int>(points_.size()));

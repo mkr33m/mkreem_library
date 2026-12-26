@@ -47,7 +47,7 @@ int main() {
     tree.add_edge(2, 4);  // 辺 ID 3
     HeavyLightDecomposition hld(tree);  // EulerTourIndex の別名
 
-    // in は 0, 1, 2, 3, 4 の頂点順。heavy path は 0 → 2 → 3、1、4 なので chain_pos は 0, 2, 3, 1, 4 の頂点順。
+    // in 順に並べた頂点は 0, 1, 2, 3, 4。heavy path は 0 → 2 → 3、1、4 なので、chain_pos 順に並べた頂点は 0, 2, 3, 1, 4。
     std::cout << hld.in(1) << ' ' << hld.chain_pos(1) << '\n';  // 1 3
 
     RangeAddSetSum<long long> seg(5);  // 位置 chain_pos(v) に頂点 v の値を置く
@@ -80,13 +80,13 @@ int main() {
 | `subtree_range(v)`, `subtree_size(v)`, `is_ancestor(u, v)` | 区間の組 `{in, out}`、`out(v) - in(v)`、`u` が `v` の祖先か（`u == v` も真） | $O(1)$ |
 | `enter(v)`, `leave(v)` | 各頂点に入る・出るを 1 イベントとして並べた長さ $2N$ の列での位置（0 始まり）。`enter(v) = 2 * in(v) - depth(v)`、`leave(v) = 2 * out(v) - depth(v) - 1`。`v` の部分木は両端を含む `[enter(v), leave(v)]` | $O(1)$ |
 | `vertex_to_edge(v)`, `edge_to_vertex(i)`, `edge_pos(i)` | 親から `v` に入る辺の ID（根は $-1$）、辺 `i` の子側の頂点、辺 `i` の DFS 順の位置（`in(edge_to_vertex(i))` に等しく $1,\ldots,N-1$） | $O(1)$ |
-| `chain_head(v)`, `chain_pos(v)` | `v` を含む heavy path の先頭と、全 heavy path を先頭から順に並べた列での `v` の位置（0 始まり、根は 0）。heavy path は、各頂点から部分木が最大の子（同じ大きさなら DFS 順で先の子）へ進む経路 | $O(1)$ |
+| `chain_head(v)`, `chain_pos(v)` | `v` を含む heavy path の先頭と、全 heavy path を並べた列での `v` の位置（0 始まり、根は 0）。heavy path は、各頂点から部分木が最大の子（同じ大きさなら DFS 順で先の子）へ進む経路で、先頭の DFS 順に 1 本ずつ連続して置く | $O(1)$ |
 | `chain_vertex_at(p)`, `chain_edge_pos(i)` | `chain_pos` が `p` の頂点（`chain_pos` の逆）、辺 `i` を置く位置（`chain_pos(edge_to_vertex(i))` に等しく $1,\ldots,N-1$） | $O(1)$ |
-| `lca(u, v)` | 最近共通祖先 | $O(\log N)$ |
+| `lca(u, v)` | 最近共通祖先（下記） | $O(\log N)$ |
 | `kth_ancestor(v, k)` | `k` 個上の祖先（`k = 0` は `v`）。`k < 0` か `k > depth(v)` なら $-1$ | $O(\log N)$ |
 | `jump(u, v, k)` | `u` から `v` への最短パスで、`u` から `k` 歩進んだ頂点（`k = 0` は `u`）。`k` が負かパスの辺数より大きいと $-1$ | $O(\log N)$ |
 | `for_each_path(u, v, edges, visit)`, `for_each_path(u, v, visit)` | `u` から `v` へのパス上の頂点（`edges` が真なら辺）を `chain_pos` 順の区間 `[l, r)` に分け、`u` から `v` へ進む順に `visit(l, r)` か `visit(l, r, rev)` へ渡す。`edges` を省くと頂点（下記） | 区間は $O(\log N)$ 個 |
-| `find_first_on_path(u, v, edges, search)` | 同じ区間を同じ順に `search(l, r, rev)` へ渡し、最初に $-1$ 以外を返した位置の頂点 ID（`edges` が真なら辺 ID）を返す。どこも $-1$ なら $-1$（下記） | `search` の呼び出しは $O(\log N)$ 回 |
+| `find_first_on_path(u, v, edges, search)` | `for_each_path` と同じ区間を同じ順に `search(l, r, rev)` へ渡し、最初に $-1$ 以外を返した位置の頂点 ID（`edges` が真なら辺 ID）を返す。どこも $-1$ なら $-1$（下記） | `search` の呼び出しは $O(\log N)$ 回 |
 | `for_subtree(v, r, edges, visit)`, `for_outside(v, edges, visit)` | 根を `r` にしたときの `v` の部分木、根を変えない `v` の部分木の外側を、DFS 順の区間として `visit` に渡す（下記） | $O(\log N)$, $O(1)$ |
 
 ## 注意
@@ -103,8 +103,17 @@ int main() {
 - `find_first_on_path` の `search(l, r, rev)` は、その区間を `rev` の向きにたどって最初に条件を満たす位置を返し、なければ $-1$ を返します。見つかった位置は `[l, r)` に入る必要があります（`assert`）。最初に $-1$ 以外が返った時点で打ち切るので、以降の区間は渡されません。区間の長さに比例する時間を使わないよう、セグ木の `max_right`（`rev` が偽）や `min_left`（`rev` が真。戻り値から 1 を引く）で探します。`search` は 3 引数の呼び出しだけを受け付けます。
 - `chain_head`, `chain_pos` は、`lca`, `kth_ancestor`, `jump` と `for_each_path` が heavy path をたどるための順序で、`in`, `out` の DFS 順とは別です。部分木の区間は `in`, `out` で、パスは `chain_pos` で扱い、DFS 順は heavy path とは連続しません。同じ値を部分木とパスの両方で扱うなら、順序ごとに別のデータ構造が要ります。
 
+### 上る側の選び方（`lca`, `for_each_path`, `find_first_on_path`）
+
+- `lca` と `for_each_path` は、`u` 側と `v` 側の現在の頂点が属する heavy path を、それぞれ `chain_pos` で比べます。位置が大きい（後ろの）側だけを、その heavy path の先頭の親へ進めます。頂点の深さや先頭の深さは比べません。同じ heavy path に着いたら、その上で位置が小さい側が LCA で、`for_each_path` では 2 点の間の区間が残りです。
+- この進め方が LCA を飛び越えないのは、heavy path を先頭の DFS 順に置いているからです。異なる heavy path では、位置が大きい側の先頭は、もう一方の頂点の祖先になりません。祖先なら、その先頭を含む heavy path のほうが先に置かれるはずだからです。よって LCA はその先頭より真に上にあり、親へ進んでも LCA に届く前に通り過ぎることはありません。
+- `for_each_path` で渡す区間の向きと順序は、どちらの側を進めたかによりません。`u` 側で上った区間は、位置 `r - 1` から `l` へ進む `rev` が真で、`u` から近い順に渡します。`v` 側の区間は上った順に控えておき、同じ heavy path の区間を渡した後に、LCA に近い側から `rev` が偽で渡します。同じ heavy path の区間は、`u` の位置が `v` より後ろなら `rev` が真、そうでなければ偽です。
+- 辺では、同じ heavy path の区間から LCA の位置（位置が小さいほう）を除きます。上った区間は先頭を含み、先頭の辺は先頭から親への辺です。
+- `find_first_on_path` だけは、位置ではなく先頭の深さを比べます。`u` 側の先頭が `v` 側以上に深いとき `u` 側を進め、そうでなければ `v` 側を進めます。途中で打ち切る検索では、`u` 側が深いのに `v` 側ばかり先に進めないようにするためです（実装のコメントによる）。渡す区間とその順序は `for_each_path` と同じで、計算量も変わりません。
+
 ## Verify
 
 - Library Checker「Vertex Set Path Composite」: 頂点ごとに 1 次関数を持ち、区間ごとに順方向・逆方向の合成を `rev` で選びます（`tests/verify/tree_features/vertex_set_path_composite.test.cpp`）。
 - Library Checker「Lowest Common Ancestor」: `build()` 済みの有向木から構築し、[VirtualTree](https://mkr33m.github.io/mkreem_library/Graph/VirtualTree.hpp.html) 経由の `lca` を [LCA](https://mkr33m.github.io/mkreem_library/Graph/LCA.hpp.html) の結果と照合します（`tests/verify/tree_features/lca.test.cpp`）。
+- 性能・照合テスト: `tests/perf_EulerTourIndex.cpp`（引数なしで、$N\le31$ の木の全頂点対について `lca`, `kth_ancestor`, `jump`, `for_each_path`（頂点・辺）, `find_first_on_path` を愚直解と比較します。`--check` は $N=2\times10^5$ の各形状の照合値、`--bench` はさらに所要時間を出します）。
 - 回帰テスト: `tests/tree_features.cpp`（ランダムな頂点対のパスの頂点・辺の順序、`find_first_on_path` の $k$ 番目、`HeavyLightDecomposition` 別名、有向木、`tree.build()` の有無、長さ $2\times10^5$ のパス）。

@@ -32,7 +32,9 @@ private:
         return __builtin_ctz(x);
 #else
         int k = 0;
-        while (!(x & 1)) { ++k; x >>= 1; }
+        for (int d = 16; d; d >>= 1) {
+            if (!(x & ((Id(1) << d) - 1))) { k += d; x >>= d; }
+        }
         return k;
 #endif
     }
@@ -48,12 +50,33 @@ private:
         if (tree_[2 * p + 1].len) apply(2 * p + 1, lazy_[p]);
         lazy_[p] = Tag{};
     }
-    void descend(Id l, Id r, int a, int b) {
-        for (int h = height_; h > 0; --h) {
-            const Id i = l >> h, j = (r - 1) >> h;
-            if (h > a) push(i);
-            if (h > b && (h <= a || i != j)) push(j);
-        }
+    struct Paths { int left, right, split; };
+    Paths descend(Id l, Id r) {
+        // 両端の葉の最上位の相違ビットは、最小共通祖先の子の高さ。
+        // 区間が祖先全体なら長さのビットが 1 段上に立ち、祖先で止まる。
+        // 1 点でも長さが 1 なので x は 0 にならない。
+        Id x = (l ^ (r - 1)) | (r - l);
+#if defined(__GNUC__) || defined(__clang__)
+        const int split = std::numeric_limits<Id>::digits - 1 - __builtin_clz(x);
+#else
+        int split = 0;
+        while (x >>= 1) ++split;
+#endif
+        // 共通祖先は左の経路に含め、右は分岐後だけをたどる。
+        // h > zeros(r) なら r >> h と (r - 1) >> h は等しい。
+        const int a = std::min(zeros(l), split), b = zeros(r);
+        for (int h = height_; h > a; --h) push(l >> h);
+        for (int h = split; h > b; --h) push(r >> h);
+        return {a, b, split};
+    }
+    template <class Left, class Right>
+    static void cover(Id l, Id r, int split, Left left, Right right) {
+        // 分岐点の左右をそれぞれ端から列挙する。1 節点で覆えるときは mid == l。
+        // 各長さの立っているビット h に対し、左は l を幅 2^h で切り上げた
+        // 位置から、右は r を同じ幅で切り下げた位置までの節点を使う。
+        const Id mid = ((r - 1) >> split) << split;
+        for (Id len = mid - l; len; len &= len - 1) left(((l - 1) >> zeros(len)) + 1);
+        for (Id len = r - mid; len; len &= len - 1) right((r >> zeros(len)) - 1);
     }
     void check(int l, int r) const {
         assert(0 <= l && l <= r && r <= n_);
@@ -78,17 +101,11 @@ protected:
         if (l == r || Ops::idle(f)) return;
         if (l == 0 && r == n_) { apply(1, f); return; }
         const Id left = base_ + l, right = base_ + r;
-        const int a = zeros(left), b = zeros(right);
-        descend(left, right, a, b);
-        for (Id i = left, j = right; i < j; i >>= 1, j >>= 1) {
-            if (i & 1) apply(i++, f);
-            if (j & 1) apply(--j, f);
-        }
-        for (int h = 1; h <= height_; ++h) {
-            const Id i = left >> h, j = (right - 1) >> h;
-            if (h > a) pull(i);
-            if (h > b && (h <= a || i != j)) pull(j);
-        }
+        const auto path = descend(left, right);
+        auto act = [&](Id p) { apply(p, f); };
+        cover(left, right, path.split, act, act);
+        for (int h = path.right + 1; h <= path.split; ++h) pull(right >> h);
+        for (Id p = left >> path.left; p > 1; p >>= 1) pull(p >> 1);
     }
 
 public:
@@ -99,14 +116,12 @@ public:
         check(l, r);
         if (l == r) return {};
         if (l == 0 && r == n_) return all_prod();
-        Id i = base_ + l, j = base_ + r;
-        descend(i, j, zeros(i), zeros(j));
+        const Id i = base_ + l, j = base_ + r;
+        const auto path = descend(i, j);
         Node x{}, y{};
-        while (i < j) {
-            if (i & 1) x = Ops::merge(x, tree_[i++]);
-            if (j & 1) y = Ops::merge(tree_[--j], y);
-            i >>= 1; j >>= 1;
-        }
+        cover(i, j, path.split,
+              [&](Id p) { x = Ops::merge(x, tree_[p]); },
+              [&](Id p) { y = Ops::merge(tree_[p], y); });
         return Ops::merge(x, y);
     }
     template <class F>

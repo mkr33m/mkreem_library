@@ -15,6 +15,27 @@
 
 #include "./SuffixArray.hpp"
 
+namespace internal_suffix_array {
+
+// 番兵の接尾辞を飛ばし、2 列の境界をまたぐ隣接対だけを調べる。
+// second は連結列での 2 列目の先頭位置。
+inline std::tuple<int, int, int> longest_common_pair(const std::vector<int>& sa,
+                                                   const std::vector<int>& lcp, int skip, int second) {
+    int x = 0, y = 0, best = 0;
+    for (int k = skip; k < static_cast<int>(lcp.size()); ++k) {
+        if (lcp[k] <= best) continue;
+        int i = sa[k], j = sa[k + 1];
+        if ((i < second) == (j < second)) continue;
+        if (i > j) std::swap(i, j);
+        x = i;
+        y = j - second;
+        best = lcp[k];
+    }
+    return {x, y, best};
+}
+
+} // namespace internal_suffix_array
+
 class GeneralizedSuffixArray {
     using Index = SuffixArray<std::vector<int>>;
     std::vector<int> offset_, owner_;
@@ -106,32 +127,51 @@ public:
         if (count <= 1) return {std::move(starts), n};
         for (int a = 0; a < count; ++a)
             if (length(a) == 0) return {std::move(starts), 0};
+        if (count == 2) {
+            const auto [x, y, len] = internal_suffix_array::longest_common_pair(
+                index_.sa, index_.lcp_array, count, offset_[1]);
+            starts[0] = x;
+            starts[1] = y;
+            return {std::move(starts), len};
+        }
 
-        // 全列を含む区間 [left, right] の共通長は隣接 LCP の区間最小値。
-        // 単調キューを使うので、問合せ用 RMQ の構築は不要。
-        std::vector<int> freq(count, 0);
+        // starts を各列の最終出現順位に使う。既知の最長値以下の LCP を
+        // またぐ区間は改善しないので、左端を飛ばして列数だけリセットする。
+        std::fill(starts.begin(), starts.end(), -1);
+        auto owner = [&](int k) { return owner_[index_.sa[count + k]]; };
         std::deque<int> minima;
-        int left = 0, covered = 0, best = 0, first = 0, last = -1;
+        int left = 0, covered = 0, next = 0, best = 0, first = 0, last = -1;
         for (int right = 0; right < n; ++right) {
-            if (right > 0) {
-                const int h = adjacent_lcp(right - 1);
+            if (right > 0 && adjacent_lcp(right - 1) <= best) {
+                left = right;
+                covered = 0;
+            }
+            const int a = owner(right);
+            if (starts[a] < left) ++covered;
+            starts[a] = right;
+            if (covered < count) continue;
+
+            // 右端が同じなら全列を含む最短の区間だけでよい。
+            // [left, right) の隣接 LCP の最小値を求める。next は戻らない。
+            while (starts[owner(left)] > left) ++left;
+            while (!minima.empty() && minima.front() < left) minima.pop_front();
+            for (next = std::max(next, left); next < right; ++next) {
+                const int h = adjacent_lcp(next);
                 while (!minima.empty() && adjacent_lcp(minima.back()) >= h)
                     minima.pop_back();
-                minima.push_back(right - 1);
+                minima.push_back(next);
             }
-            if (freq[owner_[index_.sa[count + right]]]++ == 0) ++covered;
-            while (covered == count) {
-                const int h = adjacent_lcp(minima.front());
-                if (h > best) {
-                    best = h;
-                    first = left;
-                    last = right;
-                }
-                if (minima.front() == left) minima.pop_front();
-                if (--freq[owner_[index_.sa[count + left]]] == 0) --covered;
-                ++left;
+            const int h = adjacent_lcp(minima.front());
+            if (h > best) {
+                best = h;
+                first = left;
+                last = right;
             }
+            // 左端はその列の最後の出現なので、外すとちょうど 1 列欠ける。
+            ++left;
+            --covered;
         }
+        if (!best) std::fill(starts.begin(), starts.end(), 0);
         for (int k = first; k <= last; ++k) {
             auto [a, i] = (*this)[k];
             starts[a] = i;
@@ -156,17 +196,7 @@ inline std::tuple<int, int, int> longest_common_substring(std::string_view s, st
 
     const auto sa = suffix_array(joined, 256);
     const auto lcp = lcp_array(joined, sa);
-    int x = 0, y = 0, best = 0;
-    for (int k = 1; k < static_cast<int>(lcp.size()); ++k) {
-        if (lcp[k] <= best) continue;
-        int i = sa[k], j = sa[k + 1];
-        if ((i < split) == (j < split)) continue;
-        if (i > j) std::swap(i, j);
-        x = i;
-        y = j - split - 1;
-        best = lcp[k];
-    }
-    return {x, y, best};
+    return internal_suffix_array::longest_common_pair(sa, lcp, 1, split + 1);
 }
 
 #endif // GeneralizedSuffixArray_HPP

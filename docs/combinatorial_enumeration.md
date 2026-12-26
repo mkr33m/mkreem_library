@@ -128,7 +128,7 @@ int main() {
 
 ### ペアリング
 
-`add(x, y)` はペアを決めた直後、`undo(x, y)` は探索を戻すときに呼ばれます。訪問関数の引数は、`a[2*i]` と `a[2*i+1]` が同じペアの長さ $n$ の列です。早期終了しても、追加済みのペアすべてに `undo` が呼ばれて元の状態に戻ります。
+`add(x, y)` はペアを決めた直後、`undo(x, y)` は探索を戻すときに呼ばれます。訪問関数の引数は、`a[2*i]` と `a[2*i+1]` が同じペアの長さ $n$ の列で、呼ばれた時点で `a` のすべてのペアに `add` 済みです。`undo` は `add` と逆の順（直近に追加したペアから）に呼ばれます。早期終了しても、追加済みのペアすべてに `undo` が呼ばれて元の状態に戻ります。
 
 ```cpp
 #include <iostream>
@@ -151,10 +151,11 @@ int main() {
 }
 ```
 
-部分ペアリングは、$n$ 人から `pairs` 組を選びます。余った人は列に含まれません。`pairs` を省くと、0 組から $\lfloor n/2\rfloor$ 組までのすべてです。
+部分ペアリングは、$n$ 人から `pairs` 組を選びます。余った人は列に含まれません。`pairs` を省くと、0 組から $\lfloor n/2\rfloor$ 組までのすべてです。`pairs = 0` は空の列を 1 回だけ訪問します。訪問順は、未使用の最小要素を余らせる枝が先なので、一般に辞書順とは限りません。$n=2\cdot\mathrm{pairs}$ なら余らせる要素がないので辞書順で、$n=4$、`pairs = 2` では `01 23`、`02 13`、`03 12` の順です。
 
 ```cpp
 #include <iostream>
+#include <vector>
 #include "Algorithm/combinatorial_enumeration.hpp"
 
 int main() {
@@ -163,6 +164,16 @@ int main() {
     for_each_partial_pairing(4, [&](const auto&) { ++all; });
     std::cout << exact << ' ' << all << '\n';
     // 6 10
+
+    for_each_partial_pairing(4, 1, [](const std::vector<int>& a) {
+        std::cout << a[0] << a[1] << '\n';
+    });
+    // 23
+    // 12
+    // 13
+    // 01
+    // 02
+    // 03
 }
 ```
 
@@ -369,7 +380,8 @@ int main() {
 | --- | --- |
 | `k = 0` の組合せ（固定長、マスク、Gray を含む）、重複組合せ、部分順列 | 空の列を 1 回訪問 |
 | `for_each_pairing(0, f)` | 空の列を 1 回訪問 |
-| `for_each_partial_pairing(n, 0, f)` | 空の列を 1 回訪問 |
+| `for_each_partial_pairing(n, 0, f)` | 空の列を 1 回訪問（$n>64$ でも同じ） |
+| `for_each_partial_pairing(n, f)` | 空の列を最初に 1 回訪問。$n=0$ ならそれだけ |
 | `for_each_cartesian_product({}, f)` | 空の列を 1 回訪問 |
 | `for_each_integer_partition(0, f)`、`for_each_composition(0, f)`、`for_each_set_partition(0, f)` | 空の列を 1 回訪問 |
 | `for_each_composition(n, 0, f)`、`for_each_weak_composition(n, 0, f)` | $n=0$ のとき空の列を 1 回、$n>0$ なら訪問なし |
@@ -393,7 +405,7 @@ int main() {
 - 訪問関数の戻り値は `void` または `bool` に限ります。他の型はコンパイルエラーです。
 - `bool` を返す関数が `false` を返すと列挙を打ち切り、`for_each_*` が `false` を返します。最後まで進む、または訪問がなければ `true` です。
 - 列挙中は同じ配列を使い回します。引数の参照を保存せず、必要なら複製してください。
-- `for_each_pairing(n, add, undo, f)` は、探索を打ち切っても追加済みのペアすべてに `undo` を呼び、状態を戻してから返ります。訪問関数が例外を投げた場合は戻りません。
+- `for_each_pairing(n, add, undo, f)` は、探索を打ち切っても追加済みのペアすべてに `undo` を `add` と逆の順に呼び、状態を戻してから返ります。$n$ の大小による違いはありません。訪問関数が例外を投げた場合は `undo` を呼ばず、戻りません。
 - `for_each_*` に負の `n`、`k`、`pairs`、`sizes` の要素を渡すと `std::invalid_argument` です。
 
 ## 制約と計算量
@@ -440,10 +452,27 @@ int main() {
 | `first_pairing`、`last_pairing` | $O(n+1)$ | $O(n+1)$ | $O(1)$ |
 | `is_valid_pairing` | $O(n+1)$ | なし | $n\le64$ なら $O(1)$。$n>64$ なら使用済み配列 $O(n)$ |
 | `next_pairing`、`prev_pairing` | 調べた接尾辞長 $s$ で $O(s)$。全列挙で償却 $O(1)$ | 渡した配列を更新 | $n\le64$ なら $O(1)$。$n>64$ なら $O(s)$ |
-| `for_each_pairing`（$n\le64$） | 初期化 $O(n+1)$。以降は探索木の節点数に比例し、ペアリング数の定数倍 | $O(n)$ | $O(1)$。再帰の深さは高々 32 |
-| `for_each_pairing`（$n>64$）、`for_each_partial_pairing` | 初期化 $O(n+1)$。以降は探索木の節点数に比例 | 長さ $2\cdot\mathrm{pairs}$。`for_each_pairing` なら $n$ | $O(n)$。出力が短くても $O(n)$ |
+| 組数ありで $n\le64$（`for_each_pairing`、`for_each_partial_pairing(n, pairs, f)`） | 初期化 $O(\mathrm{pairs}+1)$。以降は出力数に比例 | 長さ $2\cdot\mathrm{pairs}$。`for_each_pairing` なら $n$ | $O(1)$。再帰の深さは高々 $n-\mathrm{pairs}$（$\mathrm{pairs}\ge1$ なら 63 以下）。`for_each_pairing` は高々 $n/2$（32 以下） |
+| 組数ありで $n>64$（`for_each_pairing`、`for_each_partial_pairing(n, pairs, f)`） | 初期化 $O(n+1)$。以降は出力数に比例 | 長さ $2\cdot\mathrm{pairs}$。`for_each_pairing` なら $n$ | $O(n)$。再帰は使わない。`pairs` が小さくても $O(n)$ |
+| `for_each_partial_pairing(n, f)`（$n$ によらず） | 初期化 $O(n+1)$。以降は出力数に比例 | 長さ 0 から $2\lfloor n/2\rfloor$ | $O(n)$。再帰は使わない。$n\le64$ でも $O(n)$ |
 
 `next_pairing`、`prev_pairing` の $s$ は、更新位置を探すために調べた接尾辞の長さで、これ以上ないと分かって `false` を返す場合の全体 $n$ も含みます。実際に書き換えた長さではありません。
+
+#### ペアリング列挙の方式
+
+`for_each_pairing` と `for_each_partial_pairing` は、どれも未使用の最小要素について「余らせる」か「相手を選ぶ」かを決める DFS です。余らせる枝が先で、相手は小さい順です。余らせる要素がない（`for_each_pairing`、または $n=2\cdot\mathrm{pairs}$）ときは、辞書順になります。例えば $n=4$、`pairs = 2` では `01 23`、`02 13`、`03 12` の順です。内部の実装は条件で 3 通りに分かれます。
+
+| 呼び出し | 方式 |
+| --- | --- |
+| 組数あり、$n\le64$ | 未使用の要素を 64 ビットのマスクで持つ再帰 DFS。余らせる要素がないときは、残り 4 要素になった時点で、残りの 3 通りのペアリングを直接訪問する |
+| 組数あり、$n>64$ | 再帰を使わない DFS。未使用の添字を単方向リストで持ち、明示的なスタックで戻る |
+| 組数なし | $n$ に関わらず、上の $n>64$ と同じ方式 |
+
+- 組数ありで $n=64$ までがマスク、$n=65$ からがリストです。同じ組数指定でマスクとリストの両経路を比べると、訪問する列と順序は同じです。組数指定なしと組数ありは訪問する列の集合が異なります。例えば $n=4$ で、組数なしは 10 通り、`pairs = 1` は 6 通りです。
+- `pairs = 0` は、$n\le64$ なら空の列を 1 回訪問して返ります。$n>64$ でも訪問は 1 回ですが、リストの準備に $O(n)$ かかります。
+- 組数なしは、空の列（0 組）から始まります。余らせる枝が先なので、組数の少ないものから順に並ぶわけではありません。
+- どの探索木の節点も、必ず訪問する列に到達します。節点数は出力数の定数倍に収まるので、時間は出力数に比例します。
+- 訪問関数が `false` を返すと、$n$ の大小に関わらず、`for_each_pairing(n, add, undo, f)` は追加済みのペアに `undo` を逆順に呼んでから `false` を返します。
 
 #### 個数と順位
 

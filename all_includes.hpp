@@ -40,6 +40,7 @@
 #include "DataStructure/DynamicSegtree.hpp"
 #include "DataStructure/DynamicSegtree2D.hpp"
 #include "DataStructure/DynamicWaveletMatrix.hpp"
+#include "DataStructure/FastSet.hpp"
 #include "DataStructure/FenwickTree.hpp"
 #include "DataStructure/GraphUnionFind.hpp"
 #include "DataStructure/Imos2D.hpp"
