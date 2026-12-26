@@ -354,10 +354,7 @@ private:
             }
             const int i = v / w, j = v % w;
             const Cost d = out.dist[v];
-            for (auto [di, dj] : dirs) {
-                long long y = 1LL * i + di, x = 1LL * j + dj;
-                if (y < 0 || y >= h || x < 0 || x >= w) continue;
-                const int to = static_cast<int>(y) * w + static_cast<int>(x);
+            auto visit = [&](int to, int y, int x) {
                 Cost cost = 1;
                 if constexpr (Mode == Search::Unit) {
                     if (out.dist[to] != Result::inf) {
@@ -371,32 +368,47 @@ private:
                                 out.ways[to] += out.ways[v];
                             }
                         }
-                        continue;
+                        return;
                     }
-                    if (!passable(rule, int(y), int(x))) continue;
+                    if (!passable(rule, y, x)) return;
                 } else {
-                    if (out.dist[to] <= d) continue;
-                    auto raw = rule(Coord{i, j}, Coord{int(y), int(x)});
+                    if (out.dist[to] <= d) return;
+                    auto raw = rule(Coord{i, j}, Coord{y, x});
                     using Weight = decltype(raw);
                     static_assert(!std::is_floating_point_v<Weight> || std::is_floating_point_v<Cost>,
                                   "floating weights require dijkstra<double> or dijkstra<long double>");
                     if constexpr (std::numeric_limits<Weight>::is_signed)
-                        if (raw < 0) continue;
+                        if (raw < 0) return;
                     // 変換してから調べると大きい重みが小さな正数に化ける。
                     if constexpr (std::is_floating_point_v<Weight>) {
-                        if (!(raw < Result::inf)) continue;
+                        if (!(raw < Result::inf)) return;
                     } else if constexpr (std::numeric_limits<Cost>::is_integer &&
                                          std::numeric_limits<Weight>::digits > std::numeric_limits<Cost>::digits) {
-                        if (raw >= Weight(Result::inf)) continue;
+                        if (raw >= Weight(Result::inf)) return;
                     }
                     cost = Cost(raw);
                     if constexpr (Mode == Search::Binary) assert(cost == 0 || cost == 1);
-                    if (cost >= Result::inf - d || out.dist[to] <= d + cost) continue;
+                    if (cost >= Result::inf - d || out.dist[to] <= d + cost) return;
                 }
                 out.dist[to] = d + cost;
                 if constexpr (Counting) out.ways[to] = out.ways[v];
                 if (trace) out.prev[to] = v;
                 push(to, d + cost, cost);
+            };
+            if constexpr (Mode == Search::Unit && std::is_same_v<Directions, std::array<Coord, 4>>) {
+                // dirs4 本体に限り、上・下・左・右の順に動く軸の境界だけを調べる。
+                if (&dirs == &dirs4) {
+                    if (i > 0) visit(v - w, i - 1, j);
+                    if (i + 1 < h) visit(v + w, i + 1, j);
+                    if (j > 0) visit(v - 1, i, j - 1);
+                    if (j + 1 < w) visit(v + 1, i, j + 1);
+                    continue;
+                }
+            }
+            for (auto [di, dj] : dirs) {
+                long long y = 1LL * i + di, x = 1LL * j + dj;
+                if (y < 0 || y >= h || x < 0 || x >= w) continue;
+                visit(int(y) * w + int(x), int(y), int(x));
             }
         }
         return out;
