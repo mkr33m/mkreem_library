@@ -202,7 +202,21 @@ public:
         } else if (center_ == Point{0, 0}) {
             partition_sort(v, [](const P& p) { return arg_sort_detail::vec(p); });
         } else {
-            partition_sort(v, [&](const P& p) { return offset(p); });
+            // 中心差を Wide のまま検査し、1 成分でも範囲外なら全点を従来どおり扱う。
+            using S = std::int64_t;
+            constexpr Wide lo = std::numeric_limits<S>::min(), hi = std::numeric_limits<S>::max();
+            for (const P& p : v) {
+                auto [x, y] = offset(p);
+                if (x < lo || x > hi || y < lo || y > hi) {
+                    partition_sort(v, [&](const P& q) { return offset(q); });
+                    return;
+                }
+            }
+            // Vec<S> の positive_cross は乗算前に signed 128 bit に拡張して各積を比べる。
+            partition_sort(v, [&](const P& p) {
+                auto [x, y] = offset(p);
+                return arg_sort_detail::Vec<S>{S(x), S(y)};
+            });
         }
     }
 };
