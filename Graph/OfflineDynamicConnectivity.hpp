@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -26,12 +27,21 @@ class OfflineDynamicConnectivity {
         }
     };
     struct Active { int begin, count; };
+    using ActiveMap = std::unordered_map<Key, Active, Hash>;
+    // 消した辺のノードを次の挿入で再利用する。空き領域はコピーの対象外。
+    struct Spare {
+        typename ActiveMap::node_type node;
+        Spare() = default;
+        Spare(const Spare&) noexcept {}
+        Spare& operator=(const Spare&) noexcept { return *this; }
+    };
     struct Edge { int u, v; }; // v < 0 は頂点加算、~v は加算値の番号
     struct Interval { int l, r; Edge edge; };
     struct Query { int u, v; }; // v = -1 ならサイズ、-2 なら成分和、u = -1 なら成分数
     int n_;
     bool need_sums_ = false;
-    std::unordered_map<Key, Active, Hash> active_;
+    ActiveMap active_;
+    Spare spare_;
     std::vector<Interval> intervals_;
     std::vector<Query> queries_;
     std::vector<Sum> initial_, values_;
@@ -49,11 +59,70 @@ class OfflineDynamicConnectivity {
         return (Key(u) << 32) | Key(v);
     }
     static Edge decode(Key k) { return {int(k >> 32), int(std::uint32_t(k))}; }
+    Active& activate(Key k) {
+        auto& node = spare_.node;
+        if (!node) return active_[k];
+        node.key() = k;
+        node.mapped() = {};
+        auto result = active_.insert(std::move(node));
+        node = std::move(result.node); // 多重辺なら挿入されずに戻ってくる。
+        return result.position->second;
+    }
     int append(int u, int v) {
         int q = checked_size(queries_.size() + 1) - 1;
         queries_.push_back({u, v});
         return q;
     }
+
+    // 整数の成分和用。各頂点に Union-Find の部分木の和を持たせる。
+    // 頂点加算は根まで反映し、分離時には子の「現在の」和を引く。
+    // これで時刻順の加算は残り、履歴には成功した併合だけを積めばよい。
+    static constexpr bool integer_sum = std::is_integral_v<Sum> && !std::is_same_v<Sum, bool>;
+    template <class T>
+    struct SumForest {
+        // 部分木の和が一時的に符号付きの範囲を超えてもよいようにする。
+        using U = std::make_unsigned_t<T>;
+        static T value(U x) {
+            // C++17 でも範囲外の符号付き変換を避けて負の答えを戻す。
+            if constexpr (std::is_signed_v<T>) {
+                if (x > U(std::numeric_limits<T>::max())) return -1 - T(U(~x));
+            }
+            return T(x);
+        }
+        std::vector<int> parent;
+        std::vector<std::pair<int, int>> history;
+        explicit SumForest(int n) : parent(n, -1) {}
+        int root(int v) const {
+            while (parent[v] >= 0) v = parent[v];
+            return v;
+        }
+        bool same(int u, int v) const { return root(u) == root(v); }
+        int size(int v) const { return -parent[root(v)]; }
+        int component_count() const { return int(parent.size()) - int(history.size()); }
+        std::size_t snapshot() const { return history.size(); }
+        void add(int v, U delta, std::vector<U>& sums) {
+            for (; v >= 0; v = parent[v]) sums[v] += delta;
+        }
+        void merge(int u, int v, std::vector<U>& sums) {
+            int a = root(u), b = root(v);
+            if (a == b) return;
+            if (parent[a] > parent[b]) std::swap(a, b);
+            history.emplace_back(b, parent[b]);
+            parent[a] += parent[b];
+            parent[b] = a;
+            sums[a] += sums[b];
+        }
+        void rollback(std::size_t t, std::vector<U>& sums) {
+            while (history.size() > t) {
+                auto [b, old_size] = history.back();
+                history.pop_back();
+                int a = parent[b];
+                sums[a] -= sums[b];
+                parent[a] -= old_size;
+                parent[b] = old_size;
+            }
+        }
+    };
 
     // 時間軸のセグ木。各節点の辺リストを一つの連続領域に並べる。
     // 最後まで生きる辺は余白まで延ばして分割数を減らす。
@@ -61,11 +130,18 @@ class OfflineDynamicConnectivity {
     void traverse(Visit&& visit) const {
         const int q = query_count();
         if (!q) return;
+        constexpr bool permanent = Sums && integer_sum;
         std::size_t base = 1;
         while (base < std::size_t(q)) base *= 2;
         auto distribute = [&](auto emit) {
             auto cover = [&](int l, int r, Edge edge) {
                 if (l >= r || edge.u == edge.v || (!Sums && edge.v < 0)) return;
+                if constexpr (permanent) {
+                    if (edge.v < 0) {
+                        emit(base + l, edge);
+                        return;
+                    }
+                }
                 std::size_t a = base + l, b = r == q ? base * 2 : base + r;
                 while (a < b) {
                     if (a & 1) emit(a++, edge);
@@ -83,11 +159,15 @@ class OfflineDynamicConnectivity {
         std::vector<Edge> data(offset.back());
         distribute([&](std::size_t i, Edge e) { data[--offset[i]] = e; });
 
-        RollbackUnionFind uf(n_);
-        std::vector<Sum> sums;
+        std::conditional_t<permanent, SumForest<Sum>, RollbackUnionFind> uf(n_);
+        auto sums = [&] {
+            if constexpr (permanent)
+                return std::vector<typename SumForest<Sum>::U>(initial_.begin(), initial_.end());
+            else if constexpr (Sums) return initial_;
+            else return std::vector<Sum>{};
+        }();
         std::vector<std::pair<int, Sum>> undo;
         if constexpr (Sums) {
-            sums = initial_;
             if (sums.empty()) sums.resize(n_);
         }
         auto walk = [&](auto&& self, std::size_t i, std::size_t l, std::size_t r) -> void {
@@ -95,7 +175,10 @@ class OfflineDynamicConnectivity {
             const auto saved = undo.size();
             for (auto j = offset[i]; j < offset[i + 1]; ++j) {
                 auto [u, v] = data[j];
-                if constexpr (Sums) {
+                if constexpr (permanent) {
+                    if (v < 0) uf.add(u, values_[~v], sums);
+                    else uf.merge(u, v, sums);
+                } else if constexpr (Sums) {
                     if (v < 0) {
                         int a = uf.root(u);
                         undo.emplace_back(a, sums[a]);
@@ -118,13 +201,17 @@ class OfflineDynamicConnectivity {
                 self(self, i * 2, l, m);
                 if (m < std::size_t(q)) self(self, i * 2 + 1, m, r);
             }
-            if constexpr (Sums) {
-                while (undo.size() > saved) {
-                    sums[undo.back().first] = undo.back().second;
-                    undo.pop_back();
+            if constexpr (permanent) {
+                uf.rollback(t, sums);
+            } else {
+                if constexpr (Sums) {
+                    while (undo.size() > saved) {
+                        sums[undo.back().first] = undo.back().second;
+                        undo.pop_back();
+                    }
                 }
+                uf.rollback(t);
             }
-            uf.rollback(t);
         };
         walk(walk, 1, 0, base);
     }
@@ -139,7 +226,7 @@ public:
     int query_count() const { return int(queries_.size()); }
 
     void add_edge(int u, int v) {
-        auto& x = active_[key(u, v)];
+        auto& x = activate(key(u, v));
         if (x.count == std::numeric_limits<int>::max())
             throw std::length_error("OfflineDynamicConnectivity: too many copies");
         if (x.count++ == 0) x.begin = query_count();
@@ -151,7 +238,8 @@ public:
         if (--it->second.count == 0) {
             int t = it->second.begin;
             if (t < query_count() && u != v) intervals_.push_back({t, query_count(), {u, v}});
-            active_.erase(it);
+            if (spare_.node) active_.erase(it);
+            else spare_.node = active_.extract(it);
         }
         return true;
     }
@@ -173,11 +261,12 @@ public:
     }
     std::vector<Sum> solve() const {
         std::vector<Sum> ans(queries_.size());
-        auto answer = [&](int i, const RollbackUnionFind& uf, const std::vector<Sum>& sums) {
+        auto answer = [&](int i, const auto& uf, const auto& sums) {
             auto [u, v] = queries_[i];
             if (u < 0) ans[i] = Sum(uf.component_count());
             else if (v >= 0) ans[i] = Sum(uf.same(u, v));
             else if (v == -1) ans[i] = Sum(uf.size(u));
+            else if constexpr (integer_sum) ans[i] = SumForest<Sum>::value(sums[uf.root(u)]);
             else ans[i] = sums[uf.root(u)];
         };
         if (need_sums_) traverse<true>(answer);
