@@ -124,23 +124,49 @@ inline std::vector<int> z_to_mp(const std::vector<int>& z) {
     return f;
 }
 
+namespace mp_detail {
+inline void seed_z(const std::vector<int>& f, std::vector<int>& z) {
+    const int n = int(z.size());
+    for (int i = 1; i <= n; ++i) {
+        const int len = f[i];
+        if (unsigned(len) >= unsigned(i)) throw std::invalid_argument("MP length");
+        const int start = i - len;
+        // 短い一致では分岐を抑え、長い一致は同じ開始位置への書き込みをまとめる。
+        // start >= 1 なので、後続の一致した値も必ず [0, i + 1) に入る。
+        if (len >= 8) {
+            while (i < n && f[i + 1] == i + 1 - start) ++i;
+        }
+        // len == 0 なら z[i] はまだ未使用。末尾の z[n] だけは書けない。
+        if (start < n) z[start] = i - start;
+    }
+}
+
+inline void propagate_z(std::vector<int>& z) {
+    const int n = int(z.size());
+    for (int i = 1; i < n;) {
+        const int len = z[i];
+        if (len <= 1) {
+            ++i;
+            continue;
+        }
+        const int l = i, r = i + len;
+        // 伝播だけでは右端は伸びない。右端を越える一致から次の区間を始める。
+        for (++i; i < r; ++i) {
+            if (z[i] > r - i) break;
+            z[i] = std::max(z[i], std::min(z[i - l], r - i));
+        }
+    }
+}
+} // namespace mp_detail
+
 inline std::vector<int> mp_to_z(const std::vector<int>& f) {
     if (f.empty() || f[0] != -1 || f.size() > INT_MAX) throw std::invalid_argument("MP table");
     const int n = int(f.size()) - 1;
     std::vector<int> z(n);
     if (!n) return z;
     z[0] = n;
-    for (int i = 1; i <= n; ++i) {
-        if (f[i] < 0 || f[i] >= i) throw std::invalid_argument("MP length");
-        if (f[i]) z[i - f[i]] = f[i];
-    }
-    for (int i = 1, l = 0, r = 0; i < n; ++i) {
-        if (i < r) z[i] = std::max(z[i], std::min(z[i - l], r - i));
-        if (i + z[i] > r) {
-            l = i;
-            r = i + z[i];
-        }
-    }
+    mp_detail::seed_z(f, z);
+    mp_detail::propagate_z(z);
     return z;
 }
 
