@@ -3,12 +3,18 @@
 
 #include "LIS.hpp"
 #include <optional>
+#include <type_traits>
 
 template<class T, bool Strict = true, class Compare = std::less<>>
 class RollbackLIS {
+    // 末尾追加は pos = -1 で表し、算術型では optional の有無フラグを省く。
+    // それ以外の型は、末尾追加時に T のデフォルト構築を要求しない。
     struct Change {
         int pos;
-        std::optional<T> old;
+        std::conditional_t<std::is_arithmetic_v<T>, T, std::optional<T>> old;
+
+        Change() : pos(-1), old{} {}
+        Change(int p, const T& x) : pos(p), old(x) {}
     };
     Compare comp_;
     std::vector<T> tails_;
@@ -32,10 +38,10 @@ public:
         assert(size() < std::numeric_limits<int>::max());
         int p = lis_detail::position<Strict>(tails_, x, comp_);
         if (p == length()) {
-            history_.push_back({p, std::nullopt});
+            history_.emplace_back();
             tails_.push_back(x);
         } else {
-            history_.push_back({p, T(tails_[p])});
+            history_.emplace_back(p, tails_[p]);
             tails_[p] = x;
         }
         return p + 1;
@@ -44,7 +50,10 @@ public:
     void pop() {
         assert(!empty());
         auto& h = history_.back();
-        if (h.old) tails_[h.pos] = std::move(*h.old);
+        if constexpr (std::is_arithmetic_v<T>) {
+            if (h.pos < 0) tails_.pop_back();
+            else tails_[h.pos] = h.old;
+        } else if (h.old) tails_[h.pos] = std::move(*h.old);
         else tails_.pop_back();
         history_.pop_back();
     }
