@@ -48,11 +48,12 @@ def source_root(source):
 
 
 def build(source, target, cxx):
-    code = bundle(source.resolve(strict=True), root=source_root(source)).encode()
+    root = source_root(source)
+    code = bundle(source.resolve(strict=True), root=root).encode()
     cpp = target.with_suffix(".cpp")
     cpp.write_bytes(code)
     subprocess.run([cxx, "-O2", "-std=c++23", "-march=native", "-DONLINE_JUDGE", "-DEVAL",
-                    str(cpp), "-o", str(target)], check=True, timeout=120)
+                    "-I", str(root / "ac-library"), str(cpp), "-o", str(target)], check=True, timeout=120)
     return hashlib.sha256(code).hexdigest()
 
 

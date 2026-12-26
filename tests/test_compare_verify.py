@@ -22,6 +22,20 @@ class CompareTest(unittest.TestCase):
         self.assertIn("order=%2Btime", get.call_args.args[0])
         self.assertEqual([int(e["url"].split("/")[-1]) for e in top], [1, 3, 4, 5, 6])
 
+    def test_each_tree_uses_its_own_include_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for name in ["gen.py", "all_includes.hpp"]:
+                (root / name).touch()
+            acl = root / "ac-library" / "atcoder"
+            acl.mkdir(parents=True)
+            (acl / "example").write_text("constexpr int value = 7;\n")
+            src = root / "x.cpp"
+            src.write_text("#include <atcoder/example>\nint main() {return value != 7;}\n")
+            exe = root / "test.exe"
+            compare.build(src, exe, "g++")
+            subprocess.run([str(exe)], check=True)
+
     def test_comparison(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

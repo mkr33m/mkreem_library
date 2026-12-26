@@ -1,0 +1,8 @@
+html="_site/DataStructure/StaticRMQ.hpp.html"
+grep -Fq '使用例' "$html"
+grep -Fq 'argmin' "$html"
+grep -Fq '最左' "$html"
+grep -Fq 'DataStructure/SparseTable.hpp.html' "$html"
+grep -Fq 'DataStructure/Segtree.hpp.html' "$html"
+grep -Fq 'Verified with' "$html"
+grep -Fq 'tests/verify/static_rmq/staticrmq.test.cpp' "$html"
