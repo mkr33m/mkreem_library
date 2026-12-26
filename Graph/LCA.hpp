@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 #include "./Tree.hpp"
+#include "../DataStructure/StaticRMQ.hpp"
 
 template <typename T>
 struct LCA {
@@ -197,6 +198,55 @@ public:
         // r が属する元の子部分木を除く。
         int child = kth_ancestor(r, tree.get_depth(r) - tree.get_depth(v) - 1);
         return N - tree.get_size(child);
+    }
+};
+
+// 構築済みの木を参照し、ダブリング表を持たずに最小共通祖先を O(1) で求める。
+template <typename T>
+class StaticLCA {
+    const Tree<T>& tree;
+    StaticRMQ<int> rmq;
+    enum class Shape { general, path, shallow };
+    Shape shape = Shape::general;
+
+public:
+    explicit StaticLCA(const Tree<T>& tree) : tree(tree) {
+        const auto& order = tree.get_order();
+        int n = tree.size();
+        assert(n > 0 && static_cast<int>(order.size()) == n);
+        // 根が端のパスと、高さ 2 以下の木では表を作らずに判定できる。
+        if (tree.get_depth(order.back()) == n - 1) {
+            shape = Shape::path;
+        } else if (std::all_of(order.begin(), order.end(), [&](int v) {
+            return tree.get_depth(v) <= 2;
+        })) {
+            shape = Shape::shallow;
+        } else {
+            std::vector<int> parent_order(n - 1);
+            for (int i = 1; i < n; ++i) {
+                int p = tree.get_parent(order[i]);
+                parent_order[i - 1] = tree.get_subtree_range(p).first;
+            }
+            rmq.build(std::move(parent_order));
+        }
+    }
+    StaticLCA(const Tree<T>&&) = delete;
+
+    int lca(int u, int v) const {
+        assert(0 <= u && u < tree.size() && 0 <= v && v < tree.size());
+        if (u == v) return u;
+        if (shape == Shape::path) return tree.get_depth(u) < tree.get_depth(v) ? u : v;
+        int pu = tree.get_parent(u), pv = tree.get_parent(v);
+        if (pu == v || pu == pv) return pu;
+        if (pv == u) return u;
+        // 高さ 2 以下で、同一点・親子・兄弟のどれでもなければ根だけが共通祖先。
+        if (shape == Shape::shallow) return tree.get_root();
+        int l = tree.get_subtree_range(u).first;
+        int r = tree.get_subtree_range(v).first;
+        if (l > r) std::swap(l, r);
+        // DFS 順 (l, r] の各頂点の親は LCA の部分木内にあり、
+        // r 側の子部分木に入るときに LCA 自身が親として現れる。
+        return tree.get_order()[rmq.prod(l, r)];
     }
 };
 
