@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <cstddef>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -25,14 +26,30 @@ struct Stack {
 
     // 反対側が空のときだけ呼ぶ。底を捨てて半分を移し、残った側の積を再構築する。
     void pop_bottom(Stack<S, op, !Left>& other) {
-        const std::size_t n = a.size(), k = n - n / 2;
-        other.a.reserve(k - 1);
-        for (std::size_t i = k; i > 1; --i) other.push(std::move(a[i - 1].value));
-        for (std::size_t i = 0; i < n - k; ++i) {
-            a[i].value = std::move(a[i + k].value);
-            a[i].product = i ? extend(a[i - 1].product, a[i].value) : a[i].value;
+        const std::size_t n = a.size(), m = n / 2, k = n - m;
+        if (m == 0) {
+            a.pop_back();
+            return;
         }
-        for (std::size_t i = 0; i < k; ++i) a.pop_back();
+        other.a.reserve(k - 1);
+        // 一括で前詰めできない型は、積を移動先に直接作ってムーブを省く。
+        constexpr bool bulk = std::is_trivially_copyable_v<Entry>;
+        const std::size_t dst = bulk ? k : 0;
+        // 中央から両端に向かって、独立な 2 本の累積積を同時に作る。
+        a[dst].product = S(a[k].value);
+        for (std::size_t i = 1; i < m; ++i) {
+            other.push(std::move(a[k - i].value));
+            a[dst + i].product = extend(a[dst + i - 1].product, a[k + i].value);
+        }
+        // a[0] は削除対象。奇数個のときだけ a[1] がまだ移っていない。
+        if (n % 2) other.push(std::move(a[1].value));
+        if constexpr (bulk) {
+            a.erase(a.begin(), a.begin() + k);
+        } else {
+            // 移送元の value はすべて読み終わってから上書きする。
+            for (std::size_t i = 0; i < m; ++i) a[i].value = std::move(a[k + i].value);
+            a.erase(a.begin() + m, a.end());
+        }
     }
 };
 } // namespace swag_detail
