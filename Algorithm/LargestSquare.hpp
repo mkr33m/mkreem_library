@@ -10,16 +10,19 @@ template<typename Allowed>
 GridRect largest_square(int h, int w, Allowed allowed) {
     assert(h >= 0 && w >= 0);
     if (h == 0 || w == 0) return {};
-    std::vector<int> sides(static_cast<std::size_t>(w) + 1, 0);
+    std::vector<int> sides(w, 0);
     GridRect best;
     for (int i = 0; i < h; ++i) {
-        int upper_left = 0;
+        int upper_left = 0, left = 0;
         for (int j = 0; j < w; ++j) {
-            const int above = sides[j + 1];
-            const int side = allowed(i, j) ? 1 + std::min({sides[j], above, upper_left}) : 0;
+            const int above = sides[j];
+            // 上と左上から決まる辺長の上限を、不許可のマスでは 0 にする。
+            const bool ok = static_cast<bool>(allowed(i, j));
+            const int limit = ok * (1 + std::min(above, upper_left));
+            left = std::min(left + 1, limit);
             upper_left = above;
-            sides[j + 1] = side;
-            if (side > best.height()) best = {i + 1 - side, i + 1, j + 1 - side, j + 1};
+            sides[j] = left;
+            if (left > best.height()) best = {i + 1 - left, i + 1, j + 1 - left, j + 1};
         }
     }
     return best;
