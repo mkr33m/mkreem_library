@@ -8,6 +8,15 @@
 #include <vector>
 
 namespace fenwick_detail {
+template<class T>
+inline constexpr bool is_int128_v =
+#ifdef __SIZEOF_INT128__
+    std::is_same_v<std::remove_cv_t<T>, __int128> ||
+    std::is_same_v<std::remove_cv_t<T>, unsigned __int128>;
+#else
+    false;
+#endif
+
 template<class T, bool = std::is_integral_v<T>>
 struct Storage { using type = T; };
 template<class T>
@@ -15,8 +24,12 @@ struct Storage<T, true> {
     // short 同士を掛ける際の int への暗黙の昇格も避ける。
     using type = std::conditional_t<(sizeof(T) < sizeof(unsigned)), unsigned, std::make_unsigned_t<T>>;
 };
+#ifdef __SIZEOF_INT128__
 template<class T> using Value = std::conditional_t<std::is_same_v<T, __int128>,
     unsigned __int128, typename Storage<T>::type>;
+#else
+template<class T> using Value = typename Storage<T>::type;
+#endif
 
 inline int checked_size(std::size_t n) {
     assert(n <= static_cast<std::size_t>(std::numeric_limits<int>::max()));
@@ -34,7 +47,7 @@ class FenwickTree {
     std::vector<U> tree;
 
     // 2 の冪の倍数に集中するアクセスを異なるキャッシュセットに分散する。
-    static constexpr bool padded = std::is_integral_v<U>;
+    static constexpr bool padded = std::is_integral_v<U> || fenwick_detail::is_int128_v<U>;
     static constexpr unsigned block_size = 1024;
     static constexpr unsigned slot(unsigned i) {
         if constexpr (padded) return i + i / block_size;

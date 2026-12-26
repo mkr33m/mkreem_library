@@ -11,6 +11,14 @@
 
 namespace sparse_table_detail {
 template<class T> T minimum(const T& x, const T& y) { return std::min(x, y); }
+template<class T>
+inline constexpr bool is_int128_v =
+#ifdef __SIZEOF_INT128__
+    std::is_same_v<std::remove_cv_t<T>, __int128> ||
+    std::is_same_v<std::remove_cv_t<T>, unsigned __int128>;
+#else
+    false;
+#endif
 inline int floor_log(unsigned n) {
     return std::numeric_limits<unsigned>::digits - 1 - __builtin_clz(n);
 }
@@ -21,7 +29,8 @@ template<class S, auto op = sparse_table_detail::minimum<S>>
 class SparseTable {
     int n = 0;
     // 算術型の各段は構築後に変更しない。コピーで共有しても build は別の段を作る。
-    static constexpr bool numeric = std::is_arithmetic_v<S> && !std::is_same_v<S, bool>;
+    static constexpr bool numeric =
+        (std::is_arithmetic_v<S> || sparse_table_detail::is_int128_v<S>) && !std::is_same_v<S, bool>;
     using Row = std::conditional_t<numeric, std::shared_ptr<const S[]>, std::vector<S>>;
     std::vector<Row> rows;
 public:

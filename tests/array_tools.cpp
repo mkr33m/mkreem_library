@@ -235,6 +235,33 @@ int main() {
     const __int128 wide = __int128(1) << 126;
     RangeAddFenwick<__int128> huge(vector<__int128>{-wide, wide});
     assert(huge.all_sum() == 0 && huge.get(0) == -wide && huge.get(1) == wide);
+    {
+        vector<__int128> a128(2050, 0);
+        a128[0] = -wide;
+        a128[1024] = wide;
+        a128[2049] = 7;
+        FenwickTree<__int128> ft128(a128);
+        assert(ft128.get(1024) == wide && ft128.sum(1024, 2050) == wide + 7);
+        ft128.add(1024, -wide);
+        assert(ft128.get(1024) == 0 && ft128.all_sum() == -wide + 7);
+        a128[1024] = 0;
+        assert(ft128.to_vector() == a128);
+
+        vector<unsigned __int128> u128(2050, 1);
+        u128[1024] = static_cast<unsigned __int128>(1) << 127;
+        FenwickTree<unsigned __int128> uft128(u128);
+        assert(uft128.get(1024) == u128[1024] && uft128.sum(1024, 1026) == u128[1024] + 1);
+        assert(uft128.to_vector() == u128);
+
+        SparseTable<__int128> st128({wide, -wide, 5, -wide + 1});
+        auto st128_copy = st128;
+        st128.build({3, 2});
+        assert(st128.all_prod() == 2);
+        assert(st128_copy.get(0) == wide && st128_copy.prod(0, 2) == -wide && st128_copy.prod(2, 4) == -wide + 1);
+
+        SparseTable<unsigned __int128> ust128({u128[1024], 42, 100});
+        assert(ust128.prod(0, 2) == 42 && ust128.all_prod() == 42);
+    }
     RangeAddFenwick<long long> limits(vector<long long>{LLONG_MIN, LLONG_MAX});
     assert(limits.all_sum() == -1);
     limits.add(0, 1, 3);
