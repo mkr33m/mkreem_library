@@ -58,6 +58,17 @@ int main() {
     check(vector<unsigned long long>{ULLONG_MAX, 1, 0, ULLONG_MAX});
     check(vector<signed char>{SCHAR_MAX, SCHAR_MIN, 0, SCHAR_MIN});
     check(vector<Key>{{1, 0}, {1, 1}, {2, 2}, {2, 3}});
+    CHECK(min_adjacent_swaps(vector<int>{1, 1}, vector<int>{1, 2}) == -1);
+    CHECK(min_adjacent_swaps(vector<int>{1, 2}, vector<int>{1, 1}) == -1);
+    CHECK(min_adjacent_swaps(vector<int>{1}, vector<int>{1, 1}) == -1);
+    check(vector<long long>{LLONG_MAX, LLONG_MIN, LLONG_MAX, LLONG_MIN});
+    for (int width : {255, 256, 257, 1025}) {
+        vector<int> sparse(1025);
+        for (int i = 0; i < 1025; ++i) sparse[i] = i % 2 ? 1 : width;
+        check(sparse);
+        sparse.back() = 2;
+        check(sparse);
+    }
 
     mt19937_64 rng(72913);
     vector<unsigned long long> wide(1025);
