@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cassert>
 #include <iostream>
+#include <numeric>
 #include <random>
 #include <utility>
 #include <vector>
@@ -22,6 +23,7 @@ int check_tree(int root, const std::vector<std::pair<int, int>>& edges,
     }
     tree.build();
     LCA lca(tree);
+    const StaticLCA index(tree);
 
     // Recover paths independently by searching from each possible start vertex.
     std::vector<std::vector<std::vector<int>>> paths(n, std::vector<std::vector<int>>(n));
@@ -77,6 +79,7 @@ int check_tree(int root, const std::vector<std::pair<int, int>>& edges,
         const auto& root_v = paths[root][v];
         prefix_end = std::mismatch(root_u.begin(), root_u.end(), root_v.begin(), root_v.end()).first;
         assert(lca.lca(u, v) == *(prefix_end - 1));
+        assert(index.lca(u, v) == *(prefix_end - 1));
     };
 
     if (exhaustive) {
@@ -101,12 +104,66 @@ int check_tree(int root, const std::vector<std::pair<int, int>>& edges,
     return queries;
 }
 
+void check_static_lca() {
+    std::mt19937 rng(801546);
+    // The RMQ has n - 1 entries. Permute labels independently of the parent order.
+    for (int n : {2, 3, 9, 10, 64, 65, 66, 128, 129, 130, 194, 257}) {
+        std::vector<int> label(n), parent(n, -1), depth(n);
+        std::iota(label.begin(), label.end(), 0);
+        std::shuffle(label.begin(), label.end(), rng);
+        Tree<> tree(n, label[0]);
+        for (int i = 1; i < n; ++i) {
+            int p = label[rng() % i], v = label[i];
+            parent[v] = p;
+            depth[v] = depth[p] + 1;
+            tree.add_directed_edge(p, v);
+        }
+        tree.build();
+        const StaticLCA<int> index(tree);
+        for (int u = 0; u < n; ++u) {
+            for (int v = 0; v < n; ++v) {
+                int a = u, b = v;
+                while (depth[a] > depth[b]) a = parent[a];
+                while (depth[b] > depth[a]) b = parent[b];
+                while (a != b) {
+                    a = parent[a];
+                    b = parent[b];
+                }
+                assert(index.lca(u, v) == a);
+            }
+        }
+    }
+
+    constexpr int n = 200000;
+    for (int root : {n - 1, n / 2}) {
+        Tree<> path(n, root);
+        for (int i = 1; i < n; ++i) path.add_edge(i, i - 1);
+        path.build();
+        const StaticLCA index(path);
+        for (int i = 0; i < n; ++i) {
+            int j = n - 1 - i;
+            assert(index.lca(i, j) == std::clamp(root, std::min(i, j), std::max(i, j)));
+            assert(index.lca(i, 0) == std::min(root, i));
+        }
+    }
+    Tree<> star(n, n - 1);
+    for (int i = 0; i < n - 1; ++i) star.add_directed_edge(n - 1, i);
+    star.build();
+    const StaticLCA index(star);
+    for (int i = 0; i < n; ++i) {
+        assert(index.lca(i, i) == i);
+        assert(index.lca(i, (i + 1) % n) == n - 1);
+    }
+}
+
 int main() {
+    check_static_lca();
     std::mt19937 rng(948032);
     int exhaustive_queries = 0;
     exhaustive_queries += check_tree(0, {}, rng, true);
     exhaustive_queries += check_tree(2, {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}}, rng, true);
     exhaustive_queries += check_tree(4, {{0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}}, rng, true);
+    exhaustive_queries += check_tree(3, {{3, 6}, {3, 0}, {6, 2}, {6, 1}, {0, 5}, {0, 4}}, rng, true);
     exhaustive_queries += check_tree(6, {{0, 1}, {1, 2}, {1, 3}, {3, 4}, {3, 5}, {5, 6}, {5, 7}}, rng, true);
 
     int random_queries = 0;
