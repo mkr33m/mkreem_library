@@ -15,74 +15,100 @@ class CentroidDecomposition {
     std::vector<std::vector<W>> distance_;
     bool with_distances_;
 
-    struct Scratch {
-        std::vector<int> order, prev, size;
-        explicit Scratch(int n) : prev(n, -2), size(n) { order.reserve(n); }
-    };
+    // 未分解の頂点では、parent_ と size_ に今の根付き木の親と部分木サイズを持つ。
+    void root_tree(const Tree<W>& tree) {
+        parent_[0] = -1;
+        order_[0] = 0;
+        int tail = 1;
+        for (int i = 0; i < tail; ++i) {
+            int v = order_[i];
+            for (const auto& e : tree[v]) {
+                int u = e.to;
+                if (u == parent_[v]) continue;
+                if (parent_[u] != -2) throw std::invalid_argument("CentroidDecomposition: cycle");
+                parent_[u] = v;
+                order_[tail++] = u;
+            }
+        }
+        if (tail != size()) throw std::invalid_argument("CentroidDecomposition: disconnected tree");
+        for (int i = tail - 1; i > 0; --i) {
+            int v = order_[i];
+            size_[parent_[v]] += size_[v];
+        }
+    }
 
-    // 成分を列挙するついでに直上の重心からの距離を求める。
-    // 再帰は重心を取り除いた後だけなので、パスでも深さは O(log N)。
-    void split(const Tree<W>& tree, Scratch& s, int start, int p, int d, W cost) {
+    // 半分を超える子へ根を移す。反転した辺の両端以外は更新不要。
+    // 直上の重心からの距離もこの経路に沿って求め、脇の枝だけをキューに残す。
+    int centroid(const Tree<W>& tree, int v, int first, W* dist) {
+        const int total = size_[v], p = parent_[v];
+        if (total == 1) return v;
+        int prev = -1, tail = first;
+        while (true) {
+            int next = -1;
+            for (const auto& e : tree[v]) {
+                int u = e.to;
+                if (u == prev || parent_[u] != v) continue;
+                if (dist) dist[u] = dist[v] + e.cost;
+                if (size_[u] > total / 2) {
+                    next = u;
+                    if (!dist) break;
+                } else if (dist) {
+                    order_[tail++] = u;
+                }
+            }
+            if (next == -1) break;
+            // 戻る側の大きさは必ず半分以下。通過した頂点だけを確定する。
+            parent_[v] = next;
+            size_[v] = total - size_[next];
+            prev = v;
+            v = next;
+        }
+        parent_[v] = p;
+        size_[v] = total;
+        // order_ の未確定区間をキューに使う。距離表なしなら常に空。
+        for (int i = first; i < tail; ++i) {
+            int u = order_[i];
+            for (const auto& e : tree[u]) {
+                if (parent_[e.to] != u) continue;
+                dist[e.to] = dist[u] + e.cost;
+                order_[tail++] = e.to;
+            }
+        }
+        return v;
+    }
+
+    // 各枝は既に重心の隣接頂点を根とする木なので、サイズの再集計は不要。
+    int split(const Tree<W>& tree, int start, int first, int d, const W& cost) {
         W* dist = nullptr;
         if (with_distances_ && d > 0) {
             if (int(distance_.size()) < d) distance_.emplace_back(size());
             dist = distance_[d - 1].data();
             dist[start] = cost;
         }
-        s.order.clear();
-        s.order.push_back(start);
-        s.prev[start] = -1;
-        for (int i = 0; i < int(s.order.size()); ++i) {
-            int v = s.order[i];
-            s.size[v] = 1;
-            for (const auto& e : tree[v]) {
-                int u = e.to;
-                if (u == s.prev[v] || depth_[u] >= 0) continue;
-                if (d == 0 && s.prev[u] != -2)
-                    throw std::invalid_argument("CentroidDecomposition: cycle");
-                s.prev[u] = v;
-                s.order.push_back(u);
-                if (dist) dist[u] = dist[v] + e.cost;
-            }
-        }
-        int total = int(s.order.size());
-        if (d == 0 && total != size())
-            throw std::invalid_argument("CentroidDecomposition: disconnected tree");
-        // 逆順で最初にサイズが半分を超える頂点なら、どの子も半分以下。
-        int c = start;
-        for (int i = total - 1; i > 0; --i) {
-            int v = s.order[i];
-            if (s.size[v] > total / 2) {
-                c = v;
-                break;
-            }
-            s.size[s.prev[v]] += s.size[v];
-        }
-        parent_[c] = p;
+        int c = centroid(tree, start, first, dist);
         depth_[c] = d;
-        size_[c] = total;
-        pos_[c] = int(order_.size());
-        order_.push_back(c);
-        if (total == 1) return;
+        pos_[c] = first;
+        order_[first++] = c;
+        if (size_[c] == 1) return first;
         for (const auto& e : tree[c]) {
-            if (depth_[e.to] < 0) split(tree, s, e.to, c, d + 1, e.cost);
+            if (parent_[e.to] == c) first = split(tree, e.to, first, d + 1, e.cost);
         }
+        return first;
     }
 
     void check_vertex(int v) const { assert(0 <= v && v < size()); (void)v; }
 
 public:
     explicit CentroidDecomposition(const Tree<W>& tree, bool with_distances = true)
-        : parent_(tree.size()), depth_(tree.size(), -1), size_(tree.size()), pos_(tree.size()),
-          with_distances_(with_distances) {
+        : parent_(tree.size(), -2), depth_(tree.size()), size_(tree.size(), 1), pos_(tree.size()),
+          order_(tree.size()), with_distances_(with_distances) {
         if (!size()) return;
         long long arcs = 0;
         for (int i = 0; i < size(); ++i) arcs += tree.get_degree(i);
         if (tree.edge_count() != size() - 1 || arcs != 2LL * (size() - 1))
             throw std::invalid_argument("CentroidDecomposition: expected an undirected tree");
-        order_.reserve(size());
-        Scratch s(size());
-        split(tree, s, 0, -1, 0, W(0));
+        root_tree(tree);
+        split(tree, 0, 0, 0, W(0));
     }
 
     int size() const { return int(parent_.size()); }
