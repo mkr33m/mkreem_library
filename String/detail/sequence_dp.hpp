@@ -33,10 +33,16 @@ auto orient(const A& a, const B& b, F f) {
     return f(y, x, true);
 }
 
+// 復元時は前向き・後ろ向きの計算と左右の再帰で同じ領域を使う。
+struct Workspace {
+    std::vector<Word> state, masks;
+    std::vector<int> next, profiles;
+};
+
 // 短い列の各記号の出現位置をビット列にする。
 // 整数列では異なる記号数が大きくても、低頻度の記号を連結リストで持ち O(m) 語に抑える。
 template<bool Reverse, class A, class B, class F>
-void match_rows(Slice<A> a, Slice<B> b, int words, F consume) {
+void match_rows(Slice<A> a, Slice<B> b, int words, Workspace& work, F consume) {
     using Key = std::common_type_t<Element<A>, Element<B>>;
     static_assert(std::is_integral_v<Key> && sizeof(Key) <= 8,
                   "expected string or sequence of integers up to 64 bits");
@@ -70,7 +76,8 @@ void match_rows(Slice<A> a, Slice<B> b, int words, F consume) {
                 used += words;
             }
         }
-        std::vector<Word> masks(used);
+        auto& masks = work.masks;
+        masks.assign(used, 0);
         for (int j = 0; j < m; ++j) {
             masks[offset[Word(get(j)) & 255] + j / 64] |= Word(1) << (j % 64);
         }
@@ -86,7 +93,8 @@ void match_rows(Slice<A> a, Slice<B> b, int words, F consume) {
         std::size_t start = 0;
     };
     std::map<Key, Row> index;
-    std::vector<int> next(m);
+    auto& next = work.next;
+    next.resize(m);
     std::size_t used = words;
     for (int j = 0; j < m; ++j) {
         Row& row = index[get(j)];
@@ -97,7 +105,8 @@ void match_rows(Slice<A> a, Slice<B> b, int words, F consume) {
             used += words;
         }
     }
-    std::vector<Word> masks(used);
+    auto& masks = work.masks;
+    masks.assign(used, 0);
     auto write = [&](const Row& row) {
         for (int j = row.head; j >= 0; j = next[j]) {
             masks[row.start + j / 64] |= Word(1) << (j % 64);
@@ -120,15 +129,18 @@ void match_rows(Slice<A> a, Slice<B> b, int words, F consume) {
 }
 
 // DP 最終行の横方向の差分を格納する。編集距離は +1/-1、LCS は増加しない位置を 1 にする。
-template<bool Edit, bool Reverse = false, class A, class B>
-int score(Slice<A> a, Slice<B> b, int* profile = nullptr) {
-    const int m = b.size(), words = (m - 1) / 64 + 1;
-    assert(m > 0);
-    std::vector<Word> state(std::size_t(words) * (Edit ? 2 : 1));
-    Word* pos = state.data();
+template<bool Edit, bool Reverse, bool Single, class A, class B>
+int score_words(Slice<A> a, Slice<B> b, Workspace& work, int* profile) {
+    const int m = b.size(), words = Single ? 1 : (m - 1) / 64 + 1;
+    Word local[2]{};
+    Word* pos = local;
+    if constexpr (!Single) {
+        work.state.assign(std::size_t(words) * (Edit ? 2 : 1), 0);
+        pos = work.state.data();
+    }
     Word* neg = pos + words;
     std::fill_n(pos, words, ~Word(0));
-    match_rows<Reverse>(a, b, words, [&](const Word* match) {
+    match_rows<Reverse>(a, b, words, work, [&](const Word* match) {
         Word carry = 0;
         [[maybe_unused]] Word plus = 1, minus = 0;
         for (int j = 0; j < words; ++j) {
@@ -170,6 +182,20 @@ int score(Slice<A> a, Slice<B> b, int* profile = nullptr) {
         }
     }
     return ans;
+}
+
+template<bool Edit, bool Reverse = false, class A, class B>
+int score(Slice<A> a, Slice<B> b, Workspace& work, int* profile) {
+    assert(b.size() > 0);
+    // 1 語なら状態をローカルに置き、語間の桁上がりをコンパイル時に除く。
+    if (b.size() <= 64) return score_words<Edit, Reverse, true>(a, b, work, profile);
+    return score_words<Edit, Reverse, false>(a, b, work, profile);
+}
+
+template<bool Edit, bool Reverse = false, class A, class B>
+int score(Slice<A> a, Slice<B> b, int* profile = nullptr) {
+    Workspace work;
+    return score<Edit, Reverse>(a, b, work, profile);
 }
 
 // 上限が小さいときは編集回数ごとに各対角線で最も先に到達できる位置だけを更新。
@@ -221,7 +247,7 @@ int distance(Slice<A> a, Slice<B> b, int k = -1) {
 
 // Hirschberg 法。各再帰に DP の行を残さず、短い列の長さに比例する作業領域で復元。
 template<bool Edit, class A, class B, class F>
-void trace(Slice<A> a, Slice<B> b, F& emit) {
+void trace(Slice<A> a, Slice<B> b, F& emit, Workspace& work) {
     while (a.l < a.r && b.l < b.r && a[0] == b[0]) {
         emit(a.l++, b.l++);
     }
@@ -258,20 +284,27 @@ void trace(Slice<A> a, Slice<B> b, F& emit) {
         }
     } else {
         const int mid = n / 2;
+        // 最初の分割で最大幅が決まる。分割位置を選んだ後は両方の行を上書きできる。
+        if (work.profiles.empty()) work.profiles.resize(2 * std::size_t(m + 1));
+        int* f = work.profiles.data();
+        int* g = f + (m + 1);
+        score<Edit>(a.prefix(mid), b, work, f);
+        score<Edit, true>(a.suffix(mid), b, work, g);
+        auto value = [&](int j) { return static_cast<long long>(f[j]) + g[m - j]; };
         int cut = 0;
-        {
-            std::vector<int> f(m + 1), g(m + 1);
-            score<Edit>(a.prefix(mid), b, f.data());
-            score<Edit, true>(a.suffix(mid), b, g.data());
-            auto value = [&](int j) { return static_cast<long long>(f[j]) + g[m - j]; };
-            for (int j = 1; j <= m; ++j) {
-                if (Edit ? value(j) < value(cut) : value(j) > value(cut)) cut = j;
-            }
+        for (int j = 1; j <= m; ++j) {
+            if (Edit ? value(j) < value(cut) : value(j) > value(cut)) cut = j;
         }
-        trace<Edit>(a.prefix(mid), b.prefix(cut), emit);
-        trace<Edit>(a.suffix(mid), b.suffix(cut), emit);
+        trace<Edit>(a.prefix(mid), b.prefix(cut), emit, work);
+        trace<Edit>(a.suffix(mid), b.suffix(cut), emit, work);
     }
     for (int i = 0; i < end - a.r; ++i) emit(a.r + i, b.r + i);
+}
+
+template<bool Edit, class A, class B, class F>
+void trace(Slice<A> a, Slice<B> b, F& emit) {
+    Workspace work;
+    trace<Edit>(a, b, emit, work);
 }
 } // namespace mkreem_sequence_detail
 
