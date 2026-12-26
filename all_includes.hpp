@@ -127,6 +127,7 @@
 // Others/
 #include "Others/Debug.hpp"
 #include "Others/DynamicZobristHash.hpp"
+#include "Others/FastIO.hpp"
 #include "Others/GridRect.hpp"
 #include "Others/INT128.hpp"
 #include "Others/Input.hpp"

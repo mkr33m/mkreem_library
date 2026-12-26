@@ -33,6 +33,18 @@ class FenwickTree {
     int n;
     std::vector<U> tree;
 
+    // 2 の冪の倍数に集中するアクセスを異なるキャッシュセットに分散する。
+    static constexpr bool padded = std::is_integral_v<U>;
+    static constexpr unsigned block_size = 1024;
+    static constexpr unsigned slot(unsigned i) {
+        if constexpr (padded) return i + i / block_size;
+        return i;
+    }
+    static std::vector<U> initial_data(const std::vector<T>& a) {
+        if constexpr (padded) return std::vector<U>(slot(static_cast<unsigned>(a.size())));
+        return std::vector<U>(a.begin(), a.end());
+    }
+
     template<bool Strict>
     int bound(T x) const {
         unsigned pos = 0;
@@ -40,7 +52,7 @@ class FenwickTree {
         for (unsigned d = fenwick_detail::top_bit(n); d; d >>= 1) {
             unsigned next = pos + d;
             if (next > static_cast<unsigned>(n)) continue;
-            U y = sum + tree[next - 1];
+            U y = sum + tree[slot(next - 1)];
             if (Strict ? !(x < T(y)) : T(y) < x) {
                 sum = y;
                 pos = next;
@@ -50,12 +62,13 @@ class FenwickTree {
     }
 
 public:
-    explicit FenwickTree(int n = 0) : n(n), tree((assert(n >= 0), n)) {}
+    explicit FenwickTree(int n = 0) : n(n), tree((assert(n >= 0), slot(n))) {}
     explicit FenwickTree(const std::vector<T>& a)
-        : n(fenwick_detail::checked_size(a.size())), tree(a.begin(), a.end()) {
-        for (unsigned i = 0; i < tree.size(); ++i) {
+        : n(fenwick_detail::checked_size(a.size())), tree(initial_data(a)) {
+        for (unsigned i = 0; i < static_cast<unsigned>(n); ++i) {
+            if constexpr (padded) tree[slot(i)] += U(a[i]);
             unsigned j = i | (i + 1);
-            if (j < tree.size()) tree[j] += tree[i];
+            if (j < static_cast<unsigned>(n)) tree[slot(j)] += tree[slot(i)];
         }
     }
 
@@ -63,34 +76,34 @@ public:
     bool empty() const { return n == 0; }
     void add(int i, T x) {
         assert(0 <= i && i < n);
-        for (unsigned p = i; p < tree.size(); p |= p + 1) tree[p] += U(x);
+        for (unsigned p = i; p < static_cast<unsigned>(n); p |= p + 1) tree[slot(p)] += U(x);
     }
     T sum(int r) const {
         assert(0 <= r && r <= n);
         U s{};
-        for (unsigned i = r; i; i &= i - 1) s += tree[i - 1];
+        for (unsigned i = r; i; i &= i - 1) s += tree[slot(i - 1)];
         return T(s);
     }
     T sum(int l, int r) const {
         assert(0 <= l && l <= r && r <= n);
         U s{};
-        // 両方の接頭辞に共通する祖先をたどらない。
-        while (l != r) {
-            if (l < r) {
-                s += tree[r - 1];
-                r &= r - 1;
-            } else {
-                s -= tree[l - 1];
-                l &= l - 1;
-            }
+        unsigned i = l, j = r;
+        // j が初めて i 以下になると、j は両端の共通祖先。
+        while (i < j) {
+            s += tree[slot(j - 1)];
+            j &= j - 1;
+        }
+        while (i != j) {
+            s -= tree[slot(i - 1)];
+            i &= i - 1;
         }
         return T(s);
     }
     T get(int i) const {
         assert(0 <= i && i < n);
-        U s = tree[i];
+        U s = tree[slot(i)];
         unsigned left = unsigned(i) & (unsigned(i) + 1);
-        for (unsigned p = i; p > left; p &= p - 1) s -= tree[p - 1];
+        for (unsigned p = i; p > left; p &= p - 1) s -= tree[slot(p - 1)];
         return T(s);
     }
     void set(int i, T x) { add(i, T(U(x) - U(get(i)))); }
@@ -101,6 +114,10 @@ public:
     int upper_bound(T x) const { return bound<true>(x); }
     std::vector<T> to_vector() const {
         auto a = tree;
+        if constexpr (padded) {
+            for (unsigned i = block_size; i < static_cast<unsigned>(n); ++i) a[i] = a[slot(i)];
+            a.resize(n);
+        }
         for (unsigned i = n; i-- > 0;) {
             unsigned j = i | (i + 1);
             if (j < a.size()) a[j] -= a[i];

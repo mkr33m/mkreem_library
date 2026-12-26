@@ -14,6 +14,46 @@ using namespace std;
 int choose_left(int a, int) { return a; }
 int gcd_op(int a, int b) { return gcd(a, b); }
 
+struct Key {
+    int value;
+    explicit Key(int x) : value(x) {}
+    Key& operator=(const Key&) = delete;
+    bool operator<(const Key& rhs) const { return value < rhs.value; }
+};
+
+void check_sparse_table() {
+    SparseTable<Key> keys({Key(4), Key(1), Key(3)});
+    assert(keys.prod(0, 3).value == 1);
+    SparseTable<bool> bits({true, false, true});
+    assert(!bits.all_prod() && bits.prod(2, 3));
+
+    SparseTable<int> saved;
+    {
+        SparseTable<int> tmp({5, 8, 2, 6, 9});
+        saved = tmp;
+        tmp.build({7, 9});
+        assert(tmp.all_prod() == 7);
+    }
+    assert(saved.get(0) == 5 && saved.prod(1, 5) == 2);
+
+    std::mt19937 gen(622);
+    SparseTable<int> st;
+    for (int n : {0, 1, 2, 7, 15, 16, 17, 63, 64, 65, 511, 512, 513, 1, 0}) {
+        vector<int> a(n);
+        for (int& x : a) x = int(gen() % 1001) - 500;
+        st.build(a);
+        assert(st.size() == n && st.empty() == (n == 0));
+        for (int l = 0; l < n; ++l) {
+            assert(st.get(l) == a[l]);
+            int x = a[l];
+            for (int r = l + 1; r <= n; ++r) {
+                x = min(x, a[r - 1]);
+                assert(st.prod(l, r) == x);
+            }
+        }
+    }
+}
+
 template<class T>
 void check_compression(vector<T> a) {
     auto sorted = a;
@@ -112,6 +152,7 @@ void check_array(const vector<int>& a) {
 }
 
 int main() {
+    check_sparse_table();
     mt19937_64 rng(415927);
     check_compression(vector<long long>{LLONG_MAX, LLONG_MIN, -1, 0, 0});
     check_compression(vector<string>{"foo", "bar", "foo", ""});
@@ -156,7 +197,10 @@ int main() {
     assert(inversion_count(rev) == 4999950000LL);
     assert(subarray_max_sum<__int128>(vector<long long>(100000, LLONG_MAX)) ==
         __int128(LLONG_MAX) * 5000050000LL);
-    for (int n = 0; n < 120; ++n) {
+    vector<int> fenwick_sizes(120);
+    iota(fenwick_sizes.begin(), fenwick_sizes.end(), 0);
+    fenwick_sizes.insert(fenwick_sizes.end(), {1023, 1024, 1025, 2047, 2048, 2049});
+    for (int n : fenwick_sizes) {
         vector<long long> a(n);
         for (auto& x : a) x = rng() % 13;
         FenwickTree bit(a);
@@ -183,6 +227,11 @@ int main() {
             assert(bit.upper_bound(target) == upper_bound(pref.begin(), pref.end(), target) - pref.begin());
         }
     }
+    // 左右の接頭辞で共有する巨大な項を足し引きすると丸めで値が失われる。
+    vector<double> real(1027, 1.0);
+    real[0] = 1e20;
+    FenwickTree decimals(real);
+    assert(decimals.sum(1025, 1027) == 2.0);
     const __int128 wide = __int128(1) << 126;
     RangeAddFenwick<__int128> huge(vector<__int128>{-wide, wide});
     assert(huge.all_sum() == 0 && huge.get(0) == -wide && huge.get(1) == wide);
