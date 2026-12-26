@@ -88,7 +88,7 @@ int main() {
 | 操作 | 内容 | 時間 |
 | --- | --- | --- |
 | `CompressedSegtree()` | 座標を持たない空の木を作る。 | $O(1)$ |
-| `CompressedSegtree(coords)` | `std::vector<Coord>` の座標を登録する。値はすべて `e()`。重複した座標は 1 つにまとめる。 | 幅が `unsigned long long` 以下の整数で $M\ge512$ なら $O(M)$、そうでなければ $O(M\log(M+1))$ |
+| `CompressedSegtree(coords)` | `std::vector<Coord>` の座標を登録する。値はすべて `e()`。重複した座標は 1 つにまとめる。 | `bool` 以外で幅が `unsigned long long` 以下の整数、かつ $M\ge512$ なら $O(M)$、そうでなければ $O(M\log(M+1))$ |
 | `CompressedSegtree(initial)` | `std::vector<std::pair<Coord, S>>` の `(座標, 初期値)` を登録する。同じ座標の初期値は入力順に `op` で合成する。座標の昇順に並んでいれば並べ替えを省く。 | 昇順なら $O(M+N)$、そうでなければ $O(M\log(M+1))$ |
 | `size()` / `empty()` | 登録した異なる座標の個数 $N$、$N=0$ か。 | $O(1)$ |
 | `clear()` | 全点の値を `e()` に戻す（構築時の初期値には戻らない）。登録した座標は残り、木の配列は再確保せず再利用する。 | $O(N)$ |
@@ -150,7 +150,7 @@ int main() {
 ## 制約・注意
 
 - `op` は結合的であればよく、可換でなくてもかまいません。`add` は `op(現在値, v)` で、`v` が右側です。`S` の値が溢れないようにするのは呼び出し側の責任です。
-- 独自型の `Coord` は `<` だけで比較できればよく、`==` は使いません。`!(x < y) && !(y < x)` が成り立つ座標を同じ座標とみなします。`bool` 以外で幅が `unsigned long long` 以下の整数型は、座標だけの構築で重複を `std::unique`（`==`）で取り除きますが、組み込みの整数なので `<` と結果は変わりません。整数型の座標は、`LLONG_MIN` や `ULLONG_MAX` のような両端の値を含めて扱えます。
+- 独自型の `Coord` は `<` だけで比較できればよく、`==` は使いません。`!(x < y) && !(y < x)` が成り立つ座標を同じ座標とみなします。`bool` 以外で幅が `unsigned long long` 以下の整数型で $M\ge512$ のときに限り、座標だけの構築で重複を `std::unique`（`==`）で取り除きますが、組み込みの整数なので `<` と結果は変わりません。それ以外は `compression_detail::normalize` で、重複除去は `<` だけで判定します。整数型の座標は、`LLONG_MIN` や `ULLONG_MAX` のような両端の値を含めて扱えます。
 - 構築に渡す `std::vector` の要素型は、`Coord` または `std::pair<Coord, S>` に一致させます。`Coord` が既定の `long long` のとき、`std::pair<int, long long>` の `vector` は渡せないので、`Coord` に `int` を指定します。
 - 次の前提は `assert` で検査します。`NDEBUG` 下では検査されず、違反すると未定義動作です。ID が範囲内であること（`point`、`get_by_id`、`set_by_id`、`add_by_id`）、`prod` の $l\le r$（`!(r < l)`）、`prod_by_id` の $0\le il\le ir\le N$、境界探索の ID の範囲と `f(e())` が真であること。登録していない座標への `set` / `add` も同様です。
 - 登録できる異なる座標の個数 $N$ は $2^{30}$ 以下です（`int` で扱います）。初期値つきの構築では、重複を含む個数 $M$ も `INT_MAX` 以下でなければなりません。超えると `std::length_error` を送出します。
