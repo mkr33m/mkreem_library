@@ -26,16 +26,19 @@ inline S mapping(F f, S s) {
     if (f.a == LLINF || s.l >= s.r) {
         return s;
     }
-    __int128 m = (__int128)f.a * s.l + f.b;
-    __int128 M = (__int128)f.a * (s.r - 1) + f.b;
-    if (f.a < 0) {
-        std::swap(M, m);
+    const ll n = ll(s.r) - s.l;
+    const __int128 offset = (__int128)f.b * n;
+    if (f.a == 0) {
+        return S{f.b, f.b, (ll)offset, s.l, s.r};
     }
-    return S{
-        (ll)M, (ll)m,
-        (ll)((m + M) * (s.r - s.l) / 2),
-        s.l, s.r
-        };
+    ll low = (ll)((__int128)f.a * s.l + f.b);
+    ll high = (ll)((__int128)f.a * (s.r - 1) + f.b);
+    if (f.a < 0) std::swap(low, high);
+    // 0 <= l < r < INF なので添字の和の分子は ll に収まる。
+    // 係数を掛ける前に 2 で割り、打ち消し合う 2 項は __int128 で足す。
+    const ll index_sum = (ll(s.l) + s.r - 1) * n / 2;
+    const ll sum = (ll)((__int128)f.a * index_sum + offset);
+    return S{high, low, sum, s.l, s.r};
 }
 inline F composition(F f, F g) {
     return (f.a == LLINF ? g : f);

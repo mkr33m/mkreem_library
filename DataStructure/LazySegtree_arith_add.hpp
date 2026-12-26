@@ -26,8 +26,10 @@ inline S mapping(F f, S s) {
     if ((f.a == 0 && f.b == 0) || s.l >= s.r) {
         return s;
     }
-    const __int128 ends = (__int128)f.a * (ll(s.l) + s.r - 1) + 2 * (__int128)f.b;
-    s.sum = (ll)(s.sum + ends * (s.r - s.l) / 2);
+    // 添字和の 2 倍は ll に収まる。係数を掛ける前に 2 で割り、各項の相殺まで幅を保つ。
+    const ll len = ll(s.r) - s.l;
+    const ll index_sum = (ll(s.l) + s.r - 1) * len / 2;
+    s.sum = (ll)(s.sum + (__int128)f.a * index_sum + (__int128)f.b * len);
     return s;
 }
 inline F composition(F f, F g) {
