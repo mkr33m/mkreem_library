@@ -7,6 +7,15 @@ documentation_of: //Graph/LCA.hpp
 
 前処理した根付き木で、最小共通祖先、二点間の距離、パス上の頂点を求めます。辺数なら `get_dist`、重みの和なら `get_weighted_dist`、パス上を $k$ 辺進むなら `jump` を使います。根をクエリごとに指定して、最小共通祖先や部分木の頂点数を求めることもできます。
 
+根を変えずに `lca(u, v)` だけを大量に求めるときは、同じヘッダにある `StaticLCA` が使えます。ダブリング表を持たず、`lca(u, v)` を $O(1)$ 時間で答えます。ただし操作は `lca(u, v)` だけです。
+
+| 状況 | 使うもの |
+| --- | --- |
+| 木の根のまま、`lca(u, v)` だけを多数求める | `StaticLCA`。`lca(u, v)` は $O(1)$ 時間 |
+| 距離、$k$ 個上の祖先、パス上の頂点、根を指定した問い合わせ、部分木の頂点数のどれかが必要 | `LCA`。`lca(u, v)` は $O(\log(H+1))$ 時間 |
+
+$N$ は頂点数、$H$ は根から最も深い頂点までの辺数（木の高さ）です。前処理は、`LCA` が $O(N\log(H+1))$ 時間・空間、`StaticLCA` が木の形により $O(1)$ から $O(N+M\log(M+1))$（$M=\lceil(N-1)/64\rceil$）です。どちらも構築済みの木を参照するので、同じ木から両方を作れます。`StaticLCA` の詳細は後述の「StaticLCA」の節を見てください。
+
 ## 使用例
 
 ```cpp
@@ -35,7 +44,30 @@ bool on = lca.is_on_path(2, 3, 1);        // true
 bool off = lca.is_on_path(2, 3, 0);       // false
 ```
 
+`StaticLCA` も構築済みの木から作ります。次の木は根 0 の高さが 3 で、後述の一般形になります。
+
+```cpp
+#include "Graph/LCA.hpp"
+
+Tree<> tree(6);  // 根は 0。
+tree.add_edge(0, 1);
+tree.add_edge(1, 2);
+tree.add_edge(2, 3);
+tree.add_edge(2, 4);
+tree.add_edge(0, 5);
+tree.build();
+const StaticLCA index(tree);  // tree は index より先に破棄・変更・ムーブしない。
+
+int a = index.lca(3, 5);  // 0
+int b = index.lca(4, 1);  // 1。1 は 4 の祖先。
+int c = index.lca(3, 4);  // 2。兄弟。
+int d = index.lca(2, 2);  // 2
+int dist = tree.get_depth(3) + tree.get_depth(5) - 2 * tree.get_depth(a);  // 4
+```
+
 ## 操作早見表
+
+`LCA` の操作です。`StaticLCA` の操作は後述の節にあります。
 
 | 操作 | 戻り値 |
 | --- | --- |
@@ -87,3 +119,65 @@ int get_subtree_size(int v, int r);
 頂点番号は $[0,N)$ とします。`is_ancestor` は $O(1)$ 時間です。`get_path` は返す頂点数を $K$ として $O(\log(H+1)+K)$ 時間、出力を含めて $O(K)$ の追加空間を使います。他の操作は最悪 $O(\log(H+1))$ 時間、$O(1)$ の追加空間です。`is_on_path` は祖先判定だけで決まる場合は $O(1)$ で、そうでない場合に $O(\log(H+1))$ かかります。
 
 `lca(u, v, r)` と `get_subtree_size(v, r)` の根 `r` はその呼び出しにだけ適用されます。`median`、`get_path`、`path_intersection` は根や辺の重みに依存しません。
+
+## StaticLCA
+
+```cpp
+template <typename T>
+class StaticLCA;
+```
+
+構築済みの木を参照し、`lca(u, v)` だけを答えます。ダブリング表を作らないので、問い合わせは $O(1)$ 時間で、前処理の領域は木の形によっては要りません。
+
+### 構築と前提
+
+```cpp
+explicit StaticLCA(const Tree<T>& tree);
+StaticLCA(const Tree<T>&&) = delete;
+```
+
+- **木**: [Tree](https://mkr33m.github.io/mkreem_library/Graph/Tree.hpp.html) を `build()` または `read()` で構築した非空の根付き木で、全頂点が根から到達できるものです。構築前の木や、根から到達できない頂点がある木は `assert` で検出します。`T` は `Tree<T>` から推論され（`const StaticLCA index(tree);`）、辺の重みは使いません。
+- **参照**: 木をコピーせず参照します。`StaticLCA` が生きている間は、木を破棄・変更・ムーブしないでください。一時オブジェクトの木は、削除されたコンストラクタによりコンパイルエラーになります。
+- **根**: 木の根に固定です。根を指定する `lca(u, v, r)`、距離、`jump` などはありません。距離は `tree.get_depth` を使って $d(u)+d(v)-2d(\mathrm{lca})$ で求められます。
+
+### 操作
+
+```cpp
+int lca(int u, int v) const;
+```
+
+頂点番号は $[0,N)$ で、範囲外は `assert` で検出します。木の根を根としたときの `u`, `v` の最小共通祖先を返します。一方が他方の祖先ならその頂点で、`u == v` なら `u` です。`const` メンバ関数なので `const StaticLCA` からも呼べます（`LCA` の操作は非 const です）。
+
+### 前処理と補助領域
+
+木の構築そのもの（$O(N)$）を除いた、`StaticLCA` 自身の計算量です。構築時に木の形を調べ、表が要らない形では作りません。$M=\lceil(N-1)/64\rceil$ です。
+
+| 木の形 | 判定 | 前処理の時間 | 補助領域 | `lca` |
+| --- | --- | --- | --- | --- |
+| 根が端点のパス（$N=1,2$ を含む） | DFS で最後の頂点の深さが $N-1$ | $O(1)$ | $O(1)$ | 2 頂点のうち浅い方 |
+| 高さ 2 以下（上を除く） | 全頂点の深さが 2 以下 | $O(N)$ | $O(1)$ | 同一・親子・兄弟以外は根 |
+| 一般形 | 上のどちらでもない | $O(N+M\log(M+1))$ | $O(N+M\log(M+1))$ | `StaticRMQ` を 1 回引く |
+
+一般形は、親の入時刻（`get_subtree_range(親).first`）を DFS 順に並べた長さ $N-1$ の列を、既定のブロック幅 $64$ の `StaticRMQ<int>`（[StaticRMQ](https://mkr33m.github.io/mkreem_library/DataStructure/StaticRMQ.hpp.html)）に載せます。列の長さが $N-1$ なのでブロック数は $M$ で、ブロック間の表は $\lfloor\log_2 M\rfloor+1$ 段、$O(M\log(M+1))$ 要素です（1 要素は `int` 2 個）。これに列自身（`int` 1 個）と、ブロック内の位置を持つ 1 バイトの列 2 本が $N-1$ 要素ずつ加わります。
+
+ブロック幅が $64$ なので、$N$ が `int` に収まる範囲では表の段数は高々 26 で、要素数は $N$ の半分に満たない大きさです。ただし $M\log(M+1)$ は漸近的には $N$ に比例するとは限らないので、前処理は $O(N+M\log(M+1))$ と書いています。
+
+`lca` はどの形でも $O(1)$ 時間で、追加領域は使いません。一般形で呼ぶ `StaticRMQ::prod` は、ブロック幅 $64$ が定数なので $O(1)$ ですが、長さ 9 以上で同じブロックに収まる区間では最大 $64$ 要素を走査します。
+
+### 仕組み
+
+根が端点のパスでは、浅い方の頂点が答えです。高さ 2 以下では、同一頂点なら自身、親子なら親、兄弟なら共通の親を返し、それ以外は根です。一般形でも、同一頂点・親子・兄弟は表を引かずに返します。
+
+一般形では、頂点を DFS の入る順（`tree.get_order()`）に並べ、位置 $i$（$1\le i<N$）の頂点の親の入時刻を $p_i$ とします。`u`, `v` の入時刻を $l<r$ にそろえると、最小共通祖先 $w$ の入時刻は $\min_{l<i\le r}p_i$ に等しくなります。
+
+- DFS 順で $(l,r]$ にある頂点は、$w$ の部分木にあって $w$ 自身ではないので、親の入時刻は $w$ の入時刻以上です。
+- `v` を含む $w$ の子 $c$ は $(l,r]$ にあり、その親はちょうど $w$ です。`u` が $w$ 自身か、$c$ より先に訪れる別の子の部分木にあるので、$c$ の入時刻は $l$ より大きく $r$ 以下です。
+
+したがって最小値が $w$ の入時刻で、`get_order()` で頂点に戻せます。列の添字は DFS 順より 1 小さいため、$p_i$ を添字 $i-1$ に置いた列の半開区間 $[l,r)$ の最小値を `prod(l, r)` で取ります。
+
+使用例の木では DFS 順が $0,1,2,3,4,5$、列が $[0,1,2,2,0]$ です。`lca(3, 5)` は、DFS 順 $(3,5]$ の頂点 4, 5 の親 2, 0 の入時刻の最小値 $0$ から、頂点 0 を返します。
+
+## Verify
+
+- Library Checker Lowest Common Ancestor: `tests/verify/tree_features/lca.test.cpp` は、VirtualTree の結果を `LCA` の `lca`、`is_ancestor`、`is_on_path` と照合します。`tests/verify/tree_features/static_lca.test.cpp` は、親から子への有向辺で作った木から `StaticLCA` を構築し、`lca` で答えます。
+- 回帰テスト: `tests/lca.cpp`（`LCA` の各操作と `StaticLCA` を、各頂点から復元した素朴なパスと比べます。頂点数 1〜8 の木は全ての頂点の組、50 頂点以下の無作為な木は無作為な組で確かめます。`StaticLCA` は、`StaticRMQ` の列の長さ $N-1$ がブロック幅の前後になる頂点数の木、頂点数 200000 のパス（根が端と中央）と星も確かめます）。
