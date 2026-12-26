@@ -25,7 +25,7 @@ class RollbackMo {
 
     // 右端が等しいなら、左側の一時変更を積み増せる順に並べる。
     template<bool Add>
-    std::vector<int> order(int first, int width) const {
+    auto order(int first, int width) const {
         using mo_detail::U64;
         const int depth = mo_detail::bits(n_);
         const int extra = std::min(depth, mo_detail::bits(width - 1));
@@ -36,9 +36,33 @@ class RollbackMo {
             const unsigned offset = q.l - first - b * width;
             return (((U64(b) << depth) | unsigned(y)) << extra) | (Add ? mask - offset : offset);
         };
-        std::vector<int> ids(size());
-        mo_detail::sort_ids(ids, depth, [&](int i) { return key(queries_[i]); });
-        return ids;
+        const int id_bits = mo_detail::bits(size() - 1);
+        std::vector<int> ids;
+        std::vector<U64> keys;
+        if (2 * depth + 1 + id_bits <= 64) {
+            // 上位からブロック、右端、ブロック内の位置、ID。整列後は元の配列を引かずに走査する。
+            keys.resize(size());
+            for (int i = 0; i < size(); ++i) keys[i] = (key(queries_[i]) << id_bits) | i;
+            mo_detail::sort_keys(keys, id_bits);
+        } else {
+            ids.resize(size());
+            mo_detail::sort_ids(ids, depth, [&](int i) { return key(queries_[i]); });
+        }
+        struct Item { int l, r, id; };
+        return [this, first, width, depth, extra, mask, id_bits,
+                keys = std::move(keys), ids = std::move(ids)](int i) -> Item {
+            if (keys.empty()) {
+                const auto q = queries_[ids[i]];
+                return {q.l, q.r, ids[i]};
+            }
+            const int id = int(keys[i] & ((1u << id_bits) - 1));
+            const U64 k = keys[i] >> id_bits;
+            const int block = int(k >> (depth + extra));
+            const int y = int((k >> extra) & ((1u << depth) - 1));
+            const unsigned x = k & mask;
+            const int offset = int(Add ? mask - x : x);
+            return {first + block * width + offset, Add ? y : n_ - y, id};
+        };
     }
 
     template<bool Batch, bool Add, class Out>
@@ -53,12 +77,12 @@ class RollbackMo {
         // 左端の分布が狭い場合や短い区間に適応する。通常の幅を上限とする。
         const double area = std::min(double(n_) * n_, 2.0 * (last - first) * max_length);
         const int width = width_ ? width_ : std::max(1, int(std::sqrt(area / size())));
-        const auto ids = order<Add>(first, width);
+        const auto get = order<Add>(first, width);
         int i = 0, left = 0;
-        auto current = [&] { return queries_[ids[i]]; };
+        auto q = get(0);
         auto process = [&] {
             while (i < size()) {
-                const int block = (current().l - first) / width;
+                const int block = (q.l - first) / width;
                 const int begin = first + block * width;
                 const int end = begin + std::min(width - 1, n_ - begin);
                 if constexpr (!Add) {
@@ -69,7 +93,7 @@ class RollbackMo {
                 auto initial = save_();
                 int right = Add ? end : n_;
                 do {
-                    const int r = current().r;
+                    const int r = q.r;
                     if constexpr (Add) {
                         if (right < r) {
                             change_range<Batch, false>(right, r);
@@ -82,14 +106,15 @@ class RollbackMo {
                     auto snapshot = save_();
                     int x = Add ? std::min(end, r) : begin;
                     do {
-                        int l = current().l;
+                        int l = q.l;
                         if constexpr (Add) change_range<Batch, true>(l, x);
                         else change_range<Batch, false>(x, l);
                         x = l;
-                        output(ids[i++]);
-                    } while (i < size() && current().l <= end && current().r == r);
+                        output(std::as_const(q.id));
+                        if (++i < size()) q = get(i);
+                    } while (i < size() && q.l <= end && q.r == r);
                     rollback_(std::move(snapshot));
-                } while (i < size() && current().l <= end);
+                } while (i < size() && q.l <= end);
                 rollback_(std::move(initial));
             }
         };
