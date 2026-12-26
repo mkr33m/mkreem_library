@@ -9,9 +9,12 @@
 #include <vector>
 
 // 更新のない列の最小値と、その最左位置。S の < は狭義弱順序とする。
-template<class S>
+template<class S, int BlockSize = 64>
 class StaticRMQ {
-    static constexpr int width = 64;
+    // 各ブロック内の相対位置は 1 バイト。幅を固定して除算をシフトにする。
+    static_assert(8 <= BlockSize && BlockSize <= 256 && (BlockSize & (BlockSize - 1)) == 0,
+                  "BlockSize must be a power of two in [8, 256]");
+    static constexpr int width = BlockSize;
     // 算術型はブロック全体の最小値も保持し、prod で元配列への間接参照を減らす。
     static constexpr bool cache = std::is_arithmetic_v<S> && !std::is_same_v<S, bool>;
     struct Entry {

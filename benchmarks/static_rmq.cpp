@@ -36,7 +36,7 @@ int main() {
     mt19937 rng(20261226);
     vector<int> a(n);
     for (int& x : a) x = int(rng() >> 2);
-    for (int limit : {0, 8, 256}) {
+    for (int limit : {0, 8, 64, 256}) {
         vector<Query> queries(q);
         for (auto& [l, r] : queries) {
             l = rng() % n;
@@ -47,19 +47,26 @@ int main() {
                 ++r;
             }
         }
-        Samples samples[2];
-        long long sums[2];
+        using Run = decltype(&measure<SparseTable<int>>);
+        const Run run[] = {measure<SparseTable<int>>, measure<StaticRMQ<int, 16>>,
+                           measure<StaticRMQ<int, 32>>, measure<StaticRMQ<int>>,
+                           measure<StaticRMQ<int, 128>>, measure<StaticRMQ<int, 256>>};
+        const char* labels[] = {"SparseTable", "RMQ 16     ", "RMQ 32     ", "RMQ 64     ",
+                                "RMQ 128    ", "RMQ 256    "};
+        constexpr int count = int(sizeof(run) / sizeof(run[0]));
+        Samples samples[count];
+        long long sums[count];
         for (int trial = 0; trial <= 11; ++trial) {
-            for (int i : {trial % 2, 1 - trial % 2}) {
-                if (i == 0) sums[i] = measure<SparseTable<int>>(a, queries, samples[i], trial == 0);
-                else sums[i] = measure<StaticRMQ<int>>(a, queries, samples[i], trial == 0);
+            for (int j = 0; j < count; ++j) {
+                int i = (j + trial) % count;
+                sums[i] = run[i](a, queries, samples[i], trial == 0);
             }
-            if (sums[0] != sums[1]) return 1;
+            for (int i = 1; i < count; ++i) if (sums[i] != sums[0]) return 1;
         }
         cout << "max length " << (limit ? limit : n) << "  checksum " << sums[0] << '\n';
         cout << "             build, queries, total (median ms)\n";
-        for (int i : {0, 1}) {
-            cout << (i ? "StaticRMQ   " : "SparseTable ");
+        for (int i = 0; i < count; ++i) {
+            cout << labels[i];
             for (auto& times : samples[i]) {
                 sort(times.begin(), times.end());
                 cout << ' ' << times[times.size() / 2];

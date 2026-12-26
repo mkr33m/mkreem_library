@@ -9,9 +9,9 @@
 
 using namespace std;
 
-template<class S>
+template<int B = 64, class S>
 void check_all(const vector<S>& a) {
-    StaticRMQ<S> rmq(a);
+    StaticRMQ<S, B> rmq(a);
     const int n = static_cast<int>(a.size());
     assert(rmq.size() == n && rmq.empty() == a.empty());
     for (int l = 0; l < n; ++l) {
@@ -63,6 +63,16 @@ int main() {
         bits.push_back(i % 7 != 0);
     }
     check_all(tagged);
+    check_all<8>(tagged);
+    check_all<256>(tagged);
+    // 幅の上限で相対位置 255 を使い、端と中央のどちらにも同値最小を置く。
+    vector<int> ends(769, 1);
+    ends[255] = ends[511] = ends[767] = 0;
+    check_all<8>(ends);
+    check_all<16>(ends);
+    check_all<32>(ends);
+    check_all<128>(ends);
+    check_all<256>(ends);
     check_all(bits);
     vector<double> zeros(325, 1.0);
     zeros[100] = -0.0;
