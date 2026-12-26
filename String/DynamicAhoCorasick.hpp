@@ -11,6 +11,8 @@ class DynamicAhoCorasick {
         std::vector<int> ids;
         std::size_t mass = 0;
         AC ac;
+
+        explicit Block(int count) : ac(count) {}
     };
     using Forest = std::vector<std::optional<Block>>;
     Forest added, removed;
@@ -21,21 +23,39 @@ class DynamicAhoCorasick {
     // 文字列数ではなく Σ(|s|+1) で階層を決め、長い文字列の再構築回数も抑える。
     void push(Forest& forest, int id) {
         std::size_t mass = patterns[id].size() + 1;
+        std::size_t nodes = mass;
+        int count = 1;
         int k = 0;
         for (auto n = mass; n > 1; n >>= 1) ++k;
-        std::vector<int> ids{id};
+        const int first = k;
         while (k < int(forest.size()) && forest[k]) {
-            auto& b = *forest[k];
+            const auto& b = *forest[k];
             mass += b.mass;
-            ids.insert(ids.end(), b.ids.begin(), b.ids.end());
-            forest[k].reset();
+            count += int(b.ids.size());
+            // 統合後も各 Trie の接頭辞はすべて残るので、最大頂点数が下界になる。
+            nodes = std::max(nodes, std::size_t(b.ac.size()));
             ++k;
         }
+        std::vector<int> ids;
+        ids.reserve(count);
+        ids.push_back(id);
+        for (int i = first; i < k; ++i) {
+            const auto& src = forest[i]->ids;
+            ids.insert(ids.end(), src.begin(), src.end());
+            forest[i].reset();
+        }
         if (k >= int(forest.size())) forest.resize(k + 1);
-        auto& b = forest[k].emplace();
+        auto& b = forest[k].emplace(count);
         b.mass = mass;
         b.ids = std::move(ids);
-        for (int i : b.ids) b.ac.add(patterns[i]);
+        // 単独なら頂点数は確定。統合時は下界を 2 冪に切り上げて再確保を減らす。
+        if (count > 1) {
+            std::size_t capacity = 1;
+            while (capacity < nodes) capacity *= 2;
+            if (capacity <= INT_MAX) nodes = capacity;
+        }
+        if (nodes > 1) b.ac.reserve_nodes(int(nodes));
+        for (int i = 0; i < count; ++i) b.ac.add(patterns[b.ids[i]], i);
         b.ac.build();
     }
     static long long total(const Forest& forest, std::string_view s) {
