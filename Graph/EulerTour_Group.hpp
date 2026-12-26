@@ -154,7 +154,12 @@ private:
     };
 
     // 頻繁に参照するイベント位置を頂点番号と辺 ID から直接引けるようにする。
-    struct Times { int first, last; };
+    struct Times {
+        int first, last;
+        bool contains(int t) const { return first <= t && t <= last; }
+        // 根の辺イベントは単位元なので、含めて前置積として読める。
+        int path_start(bool edge) const { return first + (edge && first != 0); }
+    };
     std::vector<Times> vertex_time, edge_time;
     EventTree vertices, edges;
 
@@ -184,14 +189,39 @@ private:
 
     template <bool Edge>
     S path_prod(const EventTree& data, int u, int v) const {
+        assert(0 <= u && u < size() && 0 <= v && v < size());
         data.prepare_backward();
-        const int a = lca(u, v);
-        const int t = enter(a);
-        // 上りだけ逆順に読む。辺は子の入場に置き、頂点 a は一度だけ数える。
-        if (a == u) return data.template prod<false>(t + Edge, enter(v) + 1);
-        if (a == v) return data.template prod<true>(t + Edge, enter(u) + 1);
-        return op(data.template prod<true>(t + 1, enter(u) + 1),
-                  data.template prod<false>(t + Edge, enter(v) + 1));
+        const auto tu = vertex_time[u], tv = vertex_time[v];
+        if (tu.contains(tv.first))
+            return data.template prod<false>(tu.first + Edge, tv.first + 1);
+        if (tv.contains(tu.first))
+            return data.template prod<true>(tv.first + Edge, tu.first + 1);
+
+        // u から上り、先頭 h の部分木が v を含む最初の重パスに LCA がある。
+        // 両端からそこまで上り、最後に通った軽辺の子をそれぞれ覚える。
+        int x = u, y = v, cx = u, cy = v;
+        int h = chain_head(x);
+        while (!vertex_time[h].contains(tv.first)) {
+            cx = h;
+            x = parent(h);
+            h = chain_head(x);
+        }
+        while (chain_head(y) != h) {
+            cy = chain_head(y);
+            y = parent(cy);
+        }
+
+        // x, y のうち入場が早い方が LCA。軽辺側はその子から読み始め、
+        // それより前の兄弟部分木（順方向・逆方向とも積は単位元）を飛ばす。
+        const auto tx = vertex_time[x], ty = vertex_time[y];
+        const int l = tx.first <= ty.first ? vertex_time[cx].first : ty.path_start(Edge);
+        const int r = ty.first <= tx.first ? vertex_time[cy].first : tx.path_start(Edge);
+        S up = data.template prod<true>(l, tu.first + 1);
+        if constexpr (!Edge) {
+            // 両側が軽辺なら、どちらの区間にも LCA が入らない。
+            if (x == y) up = op(std::move(up), data.get(tx.first));
+        }
+        return op(std::move(up), data.template prod<false>(r, tv.first + 1));
     }
 
 public:
