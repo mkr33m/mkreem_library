@@ -45,7 +45,7 @@ template<int siz, int base>
 class DynamicAhoCorasick;
 ```
 
-文字は `char` を `AhoCorasick<siz, base>` の既定の変換で扱います。`base` が $0$ 以上なら符号なしバイトとして $x-\mathrm{base}$ が $[0,\mathrm{siz})$ に入る必要があります。パターンと本文は `std::string_view` で渡します。空パターンと空テキストも扱えるよう、文字列の長さには $+1$ を加えて数えます。$T$ を `add` と `erase` で処理した文字列の長さ $+1$ の合計、$\sigma=\mathrm{siz}$ とします。
+文字は `char` を `AhoCorasick<siz, base>` の既定の変換で扱います。`base` が $0$ 以上なら符号なしバイトとして $x-\mathrm{base}$ が $[0,\mathrm{siz})$ に入る必要があります。パターンと本文は `std::string_view` で渡します。パターンに範囲外の文字があると `add` が例外を投げますが、`count` と `contains` に渡す本文の範囲外の文字はどのパターンにも一致せず、そこで照合が途切れるだけで例外にはなりません。空パターンと空テキストも扱えるよう、文字列の長さには $+1$ を加えて数えます。$T$ を `add` と `erase` で処理した文字列の長さ $+1$ の合計、$\sigma=\mathrm{siz}$ とします。
 
 | 操作 | 内容 | 時間 |
 | --- | --- | --- |
