@@ -93,6 +93,41 @@ void test_random() {
     }
 }
 
+struct Counted {
+    static inline int moves;
+    int value;
+    explicit Counted(int x) : value(x) {}
+    Counted(const Counted&) = default;
+    Counted(Counted&&) = default;
+    Counted& operator=(const Counted&) = default;
+    Counted& operator=(Counted&& x) {
+        ++moves;
+        value = x.value;
+        x.value = -1;
+        return *this;
+    }
+};
+Counted add(const Counted& x, const Counted& y) { return Counted(x.value + y.value); }
+Counted zero() { return Counted(0); }
+
+void test_move_assignments() {
+    for (int n : {1, 2, 3, 4, 5, 4096, 4097}) {
+        for (bool front : {false, true}) {
+            DequeAggregation<Counted, add, zero> d;
+            for (int i = 1; i <= n; ++i) {
+                if (front) d.push_back(Counted(i));
+                else d.push_front(Counted(i));
+            }
+            Counted::moves = 0;
+            if (front) d.pop_front();
+            else d.pop_back();
+            // Each retained entry needs at most one value and one product assignment.
+            if (Counted::moves > 2 * (n / 2) || d.prod().value != n * (n + 1) / 2 - 1)
+                throw std::runtime_error("unexpected rebalance moves or product");
+        }
+    }
+}
+
 // Optional smoke benchmark. Compile with -std=c++17 -O3 -DNDEBUG and pass --bench.
 template<bool Reverse, bool Alternate>
 void run(const char* name) {
@@ -130,5 +165,6 @@ int main(int argc, char** argv) {
     } else {
         test_splits();
         test_random();
+        test_move_assignments();
     }
 }

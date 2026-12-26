@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <cstddef>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -31,15 +32,24 @@ struct Stack {
             return;
         }
         other.a.reserve(k - 1);
+        // 一括で前詰めできない型は、積を移動先に直接作ってムーブを省く。
+        constexpr bool bulk = std::is_trivially_copyable_v<Entry>;
+        const std::size_t dst = bulk ? k : 0;
         // 中央から両端に向かって、独立な 2 本の累積積を同時に作る。
-        a[k].product = S(a[k].value);
+        a[dst].product = S(a[k].value);
         for (std::size_t i = 1; i < m; ++i) {
             other.push(std::move(a[k - i].value));
-            a[k + i].product = extend(a[k + i - 1].product, a[k + i].value);
+            a[dst + i].product = extend(a[dst + i - 1].product, a[k + i].value);
         }
         // a[0] は削除対象。奇数個のときだけ a[1] がまだ移っていない。
         if (n % 2) other.push(std::move(a[1].value));
-        a.erase(a.begin(), a.begin() + k);
+        if constexpr (bulk) {
+            a.erase(a.begin(), a.begin() + k);
+        } else {
+            // 移送元の value はすべて読み終わってから上書きする。
+            for (std::size_t i = 0; i < m; ++i) a[i].value = std::move(a[k + i].value);
+            a.erase(a.begin() + m, a.end());
+        }
     }
 };
 } // namespace swag_detail
