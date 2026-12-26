@@ -65,6 +65,7 @@
 #include "DataStructure/Segtree.hpp"
 #include "DataStructure/Segtree2D.hpp"
 #include "DataStructure/SparseTable.hpp"
+#include "DataStructure/StaticRMQ.hpp"
 #include "DataStructure/TopkSumStructure.hpp"
 #include "DataStructure/UF_ComponentSum.hpp"
 #include "DataStructure/UnionFind.hpp"
