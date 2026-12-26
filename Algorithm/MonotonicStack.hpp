@@ -24,14 +24,23 @@ template<bool Left, class A, class Compare>
 std::vector<int> nearest(const A& a, Compare better, bool strict) {
     const int n = length(a);
     std::vector<int> result(n);
-    // 既に埋めた答えそのものをスタックのリンクに使う。
-    int p = Left ? -1 : n;
-    for (int j = 0; j < n; ++j) {
-        int i = Left ? j : n - 1 - j;
-        while (p != (Left ? -1 : n)
-            && (strict ? !better(a[p], a[i]) : better(a[i], a[p]))) p = result[p];
+    if (n == 0) return result;
+    const int none = Left ? -1 : n;
+    int p = none;
+    result[Left ? 0 : n - 1] = none;
+    for (int j = 1; j < n; ++j) {
+        const int i = Left ? j : n - 1 - j;
+        const int adjacent = Left ? i - 1 : i + 1;
+        auto discard = [&](int k) {
+            return strict ? !better(a[k], a[i]) : better(a[i], a[k]);
+        };
+        // p は隣の要素の答え。隣を飛ばすときに result[adjacent] を読み直さずに済む。
+        if (discard(adjacent)) {
+            while (p != none && discard(p)) p = result[p];
+        } else {
+            p = adjacent;
+        }
         result[i] = p;
-        p = i;
     }
     return result;
 }
