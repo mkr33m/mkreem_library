@@ -31,15 +31,20 @@ class KMPAutomaton {
 public:
     template<class S>
     explicit KMPAutomaton(const S& pattern) {
-        const auto fail = MP(pattern);
-        next_.reserve(fail.size());
+        const auto& p = mp_detail::view(pattern);
+        const int n = mp_detail::length(p);
+        next_.reserve(n + 1);
         next_.emplace_back();
-        for (int i = 0; i + 1 < int(fail.size()); ++i) {
-            const int c = encode(pattern[i]);
+        int fail = 0;
+        for (int i = 0; i < n; ++i) {
+            const int c = encode(p[i]);
             if (c < 0) throw std::out_of_range("KMPAutomaton symbol");
+            // 上書き前の next_[i][c] をコピー元から読み、長さ i+1 の失敗先を得る。
+            // 先頭 1 文字の失敗先は常に 0。
+            if (i) fail = next_[fail][c];
             next_[i][c] = i + 1;
-            // 失敗先の行を複製。受理状態にも行を用意し、重複一致を拾う。
-            next_.push_back(next_[fail[i + 1]]);
+            // fail == i の場合も更新済みの行を複製し、受理後の重複一致を拾う。
+            next_.push_back(next_[fail]);
         }
     }
 
