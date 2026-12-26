@@ -453,23 +453,44 @@ struct IgnorePair {
 };
 
 template<class Add, class Undo, class F>
-inline bool pair_dfs(Mask bits, std::vector<int>& a, int i, Add& add, Undo& undo, F& f) {
+inline bool pair_dfs(Mask bits, std::vector<int>& a, int i, Add& add, Undo& undo, F& f, int skip) {
+    // 未使用の要素数は a.size() - i + skip。未確定のペアが少なくとも 1 組ある。
     const int x = pop_low(bits);
+    // 余らせる要素が残っていれば、最小要素を使わない枝を先に訪問する。
+    if (skip && !pair_dfs(bits, a, i, add, undo, f, skip - 1)) return false;
     a[i] = x;
+    if (!skip && i + 4 == int(a.size())) {
+        // 残り 4 要素では相手を選ぶと最後のペアも決まる。3 通りを辞書順に処理する。
+        const int y = pop_low(bits);
+        const int z = pop_low(bits);
+        const int w = pop_low(bits);
+        auto finish = [&](const int b, const int c, const int d) {
+            a[i + 1] = b;
+            add(x, b);
+            a[i + 2] = c;
+            a[i + 3] = d;
+            add(c, d);
+            const bool more = enumeration_detail::visit(f, a);
+            undo(c, d);
+            undo(x, b);
+            return more;
+        };
+        return finish(y, z, w) && finish(z, y, w) && finish(w, y, z);
+    }
     Mask candidates = bits;
     while (candidates) {
         const int y = pop_low(candidates);
         a[i + 1] = y;
         add(x, y);
-        const bool more = i + 2 == int(a.size()) ? visit(f, a)
-            : pair_dfs(bits ^ (Mask(1) << y), a, i + 2, add, undo, f);
+        const bool more = i + 2 == int(a.size()) ? enumeration_detail::visit(f, a)
+            : pair_dfs(bits ^ (Mask(1) << y), a, i + 2, add, undo, f, skip);
         undo(x, y);
         if (!more) return false;
     }
     return true;
 }
 
-// 部分ペアリングと 65 要素以上の DFS。未使用の添字を単方向リストに保ち、
+// 組数を指定しない部分ペアリングと 65 要素以上の DFS。未使用の添字を単方向リストに保ち、
 // 再帰の代わりに (先頭, 相手の直前) を積む。prev == -1 は先頭を余らせた枝。
 template<class Add, class Undo, class F>
 inline bool pair_list(int n, int target, Add& add, Undo& undo, F& f) {
@@ -525,16 +546,21 @@ inline bool pair_list(int n, int target, Add& add, Undo& undo, F& f) {
     }
 }
 
+template<class Add, class Undo, class F>
+inline bool pair_fixed(int n, int target, Add& add, Undo& undo, F& f) {
+    if (n > 64) return enumeration_detail::pair_list(n, target, add, undo, f);
+    std::vector<int> a(target);
+    if (!target) return enumeration_detail::visit(f, a);
+    return enumeration_detail::pair_dfs(low_bits(n), a, 0, add, undo, f, n - target);
+}
+
 } // namespace enumeration_detail
 
 template<class Add, class Undo, class F>
 inline bool for_each_pairing(int n, Add&& add, Undo&& undo, F&& f) {
     enumeration_detail::check_size(n);
     if (n % 2) return true;
-    if (n > 64) return enumeration_detail::pair_list(n, n, add, undo, f);
-    std::vector<int> a(n);
-    if (n == 0) return enumeration_detail::visit(f, a);
-    return enumeration_detail::pair_dfs(enumeration_detail::low_bits(n), a, 0, add, undo, f);
+    return enumeration_detail::pair_fixed(n, n, add, undo, f);
 }
 
 template<class F>
@@ -549,7 +575,7 @@ inline bool for_each_partial_pairing(int n, int pairs, F&& f) {
     enumeration_detail::check_size(pairs);
     if (pairs > n / 2) return true;
     enumeration_detail::IgnorePair ignore;
-    return enumeration_detail::pair_list(n, 2 * pairs, ignore, ignore, f);
+    return enumeration_detail::pair_fixed(n, 2 * pairs, ignore, ignore, f);
 }
 
 template<class F>
