@@ -16,7 +16,7 @@ documentation_of: //Algorithm/Inversion.hpp
 
 内部の方式は要素の型で分かれます。
 
-- 算術型（`int`, `long long`, `double` など）: [Compression](https://mkr33m.github.io/mkreem_library/Algorithm/Compression.hpp.html) の `compress` で $0, 1, \dots$ の順位に直し、[FenwickTree](https://mkr33m.github.io/mkreem_library/DataStructure/FenwickTree.hpp.html) で数えます。値の大きさや負の値を気にする必要はありません。
+- 算術型（`int`, `long long`, `double` など）: [Compression](https://mkr33m.github.io/mkreem_library/Algorithm/Compression.hpp.html) の `compress` で $0, 1, \dots$ の順位に直し（条件を満たす `int` は直さずそのまま使います）、[FenwickTree](https://mkr33m.github.io/mkreem_library/DataStructure/FenwickTree.hpp.html) で数えます。値の大きさや負の値を気にする必要はありません。
 - それ以外の型（`std::string` や自作の構造体）: 圧縮せず、添字を安定マージソートしながら数えます。
 
 ## 使用例
@@ -68,12 +68,12 @@ int main() {
 
 ## 操作表
 
-`N` は列の長さ、`M` は異なる値の個数です。
+`N` は列の長さ、`K` は数え上げに使う添字の値域の大きさです（算術型のみ）。圧縮を省略したときは `K = max(ids) + 1`（`ids` は添字に使う値の列）、圧縮したときは異なる値の個数 `M` で `K = M` です。詳しくは「実装の経路と使い分け」を参照してください。
 
 | 関数 | 返り値 | 内容 | 時間 |
 | --- | --- | --- | --- |
 | `inversion_count(a)` | `long long` | 転倒数 | $O(N \log N)$ |
-| `inversion_counts(a)` | `InversionCounts` | 位置ごとの転倒数と総数 | $O(N \log N)$。算術型で $M \le 16$ なら数え上げは $O(N)$ |
+| `inversion_counts(a)` | `InversionCounts` | 位置ごとの転倒数と総数 | $O(N \log N)$。算術型で $K \le 16$ なら数え上げは $O(N)$ |
 | `rotation_inversions(a)` | `std::vector<long long>` | 各回転の転倒数 | $O(N \log N)$ |
 | `min_adjacent_swaps(a, b)` | `long long` | 隣接スワップの最小回数。不可能なら $-1$ | $O(N \log N)$ |
 
@@ -115,10 +115,12 @@ int main() {
 
 値を順位に直したあと、右から走査して Fenwick tree で「すでに見た、狭義に小さい要素の数」を数えます。
 
-- **圧縮を省く条件**: `T` がちょうど `int` で、すべての値が $[0, N)$ に収まるときだけ、圧縮せずに値をそのまま順位として使います。`long long`、`unsigned`、`short` などは範囲内でも圧縮します。圧縮後の順位数 $M$ は $N$ 以下です。圧縮そのものは [Compression](https://mkr33m.github.io/mkreem_library/Algorithm/Compression.hpp.html) の実装に従い、整列済みなら $O(N)$、値域が $2N$ 未満の整数なら表引き、それ以外は基数ソートか `std::sort` です。
-- **安定順位（`inversion_counts`）**: 順位ごとの個数の累積和を作り、右から走査しながら各値の末尾側から枠を割り当てて、安定ソート後の位置を求めます。同じ値は右の要素ほど後ろの枠になります。この位置 $\mathrm{rank}$ と、走査中に得た「右にある狭義に小さい要素の数」から `smaller_right[i]` と `greater_left[i] = i - rank + smaller_right[i]` を決めます。
-- **狭い値域の適用条件**: 位置別の集計（`inversion_counts`）だけで、順位数 $M$ が $2$ 以下、$8$ 以下、$16$ 以下のときは、Fenwick tree の代わりに長さ $2$, $8$, $16$ の固定長の配列を持ちます。配列の $j$ 番目に「右にある、順位が $j$ 未満の要素の数」を保ち、1 要素ごとに全体を更新します。1 要素あたり $O(M)$（最大 $16$）で、$M \ge 17$ では通常の Fenwick tree に戻ります。追加メモリは固定長で、値そのものの大きさには依存しません。値が $10^9$ のように疎でも、圧縮後の順位数 $M$ だけで決まります。
-- **変更しない経路**: `inversion_count`、`rotation_inversions` の最初の転倒数、`min_adjacent_swaps` は常に Fenwick tree です。固定長の配列は使いません。`rotation_inversions` の差分は、順位ごとの個数の累積和から $O(N)$ で求めます。
+- **添字の値域 $K$**: 数え上げに使う添字は $[0, K)$ の整数です。圧縮を省いたときは $K = \max(\mathrm{ids}) + 1$、圧縮したときは異なる値の個数 $M$ に対して $K = M$ です。$M$ と $K$ は別物で、圧縮を省くと $M$ が小さくても $K$ は大きくなりえます。たとえば $N = 32$、値が $0$ と $31$ だけの `std::vector<int>` は $M = 2$ ですが、圧縮されないので $K = 32$ です。
+- **圧縮を省く条件**: `T` がちょうど `int` で、すべての値が $[0, N)$ に収まるときだけ、圧縮せずに値をそのまま添字として使います。このとき $K \le N$ です。`long long`、`unsigned`、`short` などは範囲内でも圧縮します。圧縮後は $K = M \le N$ です。
+- **圧縮の方式**: [Compression](https://mkr33m.github.io/mkreem_library/Algorithm/Compression.hpp.html) の実装に従い、整列済みなら $O(N)$ です。整列済みでなく、`T` が `bool` 以外の幅 8 バイト以下の整数型で、最大 − 最小 $< 2N$ のときは直接表を引きます（表の大きさは最大 $2N$）。それ以外は、同じ整数型で $N \ge 1024$ なら基数ソート、残り（`double` など）は `std::sort` です。
+- **安定順位（`inversion_counts`）**: 添字ごとの個数の累積和を作り、右から走査しながら各値の末尾側から枠を割り当てて、安定ソート後の位置を求めます。同じ値は右の要素ほど後ろの枠になります。この位置 $\mathrm{rank}$ と、走査中に得た「右にある狭義に小さい要素の数」から `smaller_right[i]` と `greater_left[i] = i - rank + smaller_right[i]` を決めます。
+- **狭い値域の適用条件**: 位置別の集計（`inversion_counts`）だけで、$K$ が $2$ 以下、$8$ 以下、$16$ 以下のときは、Fenwick tree の代わりに長さ $2$, $8$, $16$ の固定長の配列を持ちます。配列の $j$ 番目に「右にある、添字が $j$ 未満の要素の数」を保ち、1 要素ごとに全体を更新します。1 要素あたり配列の長さ（最大 $16$）に比例する時間がかかり、$K \ge 17$ では通常の Fenwick tree に戻ります。判定は $K$ で行うので、$M$ が小さくても $K$ が $17$ 以上なら Fenwick tree です。値が $10^9$ のように疎でも、圧縮されれば $K = M$ なので固定長の配列を使えます。
+- **変更しない経路**: `inversion_count`、`rotation_inversions` の最初の転倒数、`min_adjacent_swaps` は常に Fenwick tree です。固定長の配列は使いません。`rotation_inversions` の差分は、添字ごとの個数の累積和から $O(N)$ で求めます。
 
 ### それ以外の型
 
@@ -137,14 +139,21 @@ int main() {
 
 ## 計算量
 
-$N$ は列の長さ、$M$ は異なる値の個数（圧縮後の順位数）です。
+$N$ は列の長さ、$K$ は添字の値域の大きさです（圧縮を省くと $K = \max(\mathrm{ids}) + 1 \le N$、圧縮すると $K = M$、$M$ は異なる値の個数）。どちらでも $K \le N$ です。
 
 | 経路 | 時間 | 追加メモリ |
 | --- | --- | --- |
-| 算術型の `inversion_count`, `rotation_inversions` | 圧縮 + $O(N \log M)$ | $O(N)$ |
-| 算術型の `inversion_counts`、$M \le 16$ | 圧縮 + $O(N M)$（$M \le 16$ なので $O(N)$） | $O(N)$（表は固定長） |
-| 算術型の `inversion_counts`、$M \ge 17$ | 圧縮 + $O(N \log M)$ | $O(N)$ |
+| 算術型の `inversion_count`, `rotation_inversions` | 圧縮 + $O(N \log K)$ | $O(N)$ |
+| 算術型の `inversion_counts`、$K \le 16$ | 圧縮 + $O(N)$（固定長の配列の更新、長さは最大 $16$） | $O(N)$（表は固定長） |
+| 算術型の `inversion_counts`、$K \ge 17$ | 圧縮 + $O(N \log K)$ | $O(N)$ |
 | それ以外の型 | $O(N \log N)$ 回の `<` | $O(N)$（添字 $N$ 個と作業領域 $N/2$ 個） |
 | `min_adjacent_swaps` | $O(N \log N)$ | $O(N)$ |
 
-追加メモリは、出力の `std::vector` を除いて $O(N)$ です。算術型では圧縮後の順位列、順位ごとの個数の配列（`inversion_counts` と `rotation_inversions`）、Fenwick tree が加わります。いずれも大きさは $N$ 以下で、値域の広さには比例しません。
+追加メモリは、出力の `std::vector` を除いて $O(N)$ です。算術型では次の配列が加わります。
+
+- 添字の列（$N$ 個。圧縮したときの順位列、または元の値そのもの）。
+- 累積配列（`inversion_counts` と `rotation_inversions`）: 大きさ $K + 1$。
+- Fenwick tree: 大きさ $O(K)$。
+- 圧縮の直接表（使うときのみ）: 最大 $2N$ 個。圧縮が終われば解放されます。
+
+累積配列と Fenwick tree は $K \le N$ なので $N$ 以下の大きさです（累積配列は高々 $N + 1$）。一方、直接表は最大 $2N$ で、$N$ 以下とは限りません。いずれも値そのものの大きさには比例しません。
