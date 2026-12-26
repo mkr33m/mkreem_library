@@ -43,6 +43,13 @@ using lazy = atcoder::lazy_segtree<S, op, e, F, mapping, composition, id>;
 
 `mapping` は非空区間上の各添字 $i$ に $a i+b$ を代入した集計を返します。`composition(f, g)` は `g` の後に `f` を適用する作用で、`f.a == LLINF` なら `g`、それ以外なら `f` を返します。`id()` は `{LLINF, LLINF}` で、`a == LLINF` は恒等作用として予約されています。各操作は $O(1)$ 時間です。
 
+`mapping` の `F{a, b}` の添字 $i$ は、区間 $[l,r)$ 内の絶対添字です。`apply` は `b` を $b-al_0$（$l_0$ は指定した左端）に直してから渡すので、相対添字の指定も同じ式で扱えます。`mapping` は次のように集計します。$n=r-l$ とします。
+
+- 空区間（`s.l >= s.r`、`e()` を含む）と `a == LLINF` は、`s` をそのまま返します。
+- `a == 0` は定数代入です。最大・最小は `b`、和は $bn$ で、添字和は計算しません。
+- それ以外は、$a<0$ なら最大と最小が入れ替わり、最大・最小は端点 $l, r-1$ の値 $ai+b$ です。
+- 和は $a\sum_{i=l}^{r-1} i + bn$ です。添字和 $(l+r-1)(r-l)/2$ は `ll` で求めます。$0\le l<r<\texttt{INF}$ なら分子は $2\times10^{18}$ 未満で `ll` に収まります。$l+r-1$ と $r-l$ は和が奇数なので一方が偶数で、分子は必ず偶数となり、2 で割り切れます。係数との積と $bn$ の加算は `__int128` で行い、最後に `ll` へ戻します。途中で `ll` を超えても、最終値が `ll` に収まれば相殺されて正しい値になります。
+
 ## コンストラクタ
 
 ```cpp
@@ -66,7 +73,7 @@ struct LazySegtree_arith : lazy {
 
 係数 $a$ が `LLINF` の `F`（`id()`）は恒等作用で、どちらも何もしません。$a=-\texttt{LLINF}$ のように $a\ne\texttt{LLINF}$ なら通常の作用として扱います。
 
-いずれも $O(\log(N+1))$ 時間です。端点を番兵と区別できるよう $0\le N<\texttt{INF}$ とし、さらに同梱の ACL 内部の `int` の `2 * size` のため、32bit の `int` では $N\le2^{29}$ とします。値は $[-\texttt{LLINF},\texttt{LLINF}]$ に収め、区間和と `apply` の内部で求める $b-al$ は `ll` に収めます。`mapping` は空区間の集計をそのまま返します。
+いずれも $O(\log(N+1))$ 時間です。端点を番兵と区別できるよう $0\le N<\texttt{INF}$ とし、さらに同梱の ACL 内部の `int` の `2 * size` のため、32bit の `int` では $N\le2^{29}$ とします。値は $[-\texttt{LLINF},\texttt{LLINF}]$ に収め、区間和と `apply` の内部で求める $b-al$ は `ll` に収めます。$a l$ や $a\sum i$ 自体は `ll` を超えてもかまいません。`mapping` は空区間の集計をそのまま返します。
 
 ## ACL から継承する操作
 
