@@ -88,7 +88,7 @@ int main() {
 | 操作 | 内容 | 時間 |
 | --- | --- | --- |
 | `CompressedSegtree()` | 座標を持たない空の木を作る。 | $O(1)$ |
-| `CompressedSegtree(coords)` | `std::vector<Coord>` の座標を登録する。値はすべて `e()`。重複した座標は 1 つにまとめる。 | $O(M\log(M+1))$ |
+| `CompressedSegtree(coords)` | `std::vector<Coord>` の座標を登録する。値はすべて `e()`。重複した座標は 1 つにまとめる。 | `bool` 以外で幅が `unsigned long long` 以下の整数、かつ $M\ge512$ なら $O(M)$、そうでなければ $O(M\log(M+1))$ |
 | `CompressedSegtree(initial)` | `std::vector<std::pair<Coord, S>>` の `(座標, 初期値)` を登録する。同じ座標の初期値は入力順に `op` で合成する。座標の昇順に並んでいれば並べ替えを省く。 | 昇順なら $O(M+N)$、そうでなければ $O(M\log(M+1))$ |
 | `size()` / `empty()` | 登録した異なる座標の個数 $N$、$N=0$ か。 | $O(1)$ |
 | `clear()` | 全点の値を `e()` に戻す（構築時の初期値には戻らない）。登録した座標は残り、木の配列は再確保せず再利用する。 | $O(N)$ |
@@ -150,7 +150,7 @@ int main() {
 ## 制約・注意
 
 - `op` は結合的であればよく、可換でなくてもかまいません。`add` は `op(現在値, v)` で、`v` が右側です。`S` の値が溢れないようにするのは呼び出し側の責任です。
-- `Coord` は `<` だけで比較できればよく、`==` は使いません。整数型の座標は、`LLONG_MIN` や `ULLONG_MAX` のような両端の値を含めて扱えます。
+- 独自型の `Coord` は `<` だけで比較できればよく、`==` は使いません。`!(x < y) && !(y < x)` が成り立つ座標を同じ座標とみなします。`bool` 以外で幅が `unsigned long long` 以下の整数型で $M\ge512$ のときに限り、座標だけの構築で重複を `std::unique`（`==`）で取り除きますが、組み込みの整数なので `<` と結果は変わりません。それ以外は `compression_detail::normalize` で、重複除去は `<` だけで判定します。整数型の座標は、`LLONG_MIN` や `ULLONG_MAX` のような両端の値を含めて扱えます。
 - 構築に渡す `std::vector` の要素型は、`Coord` または `std::pair<Coord, S>` に一致させます。`Coord` が既定の `long long` のとき、`std::pair<int, long long>` の `vector` は渡せないので、`Coord` に `int` を指定します。
 - 次の前提は `assert` で検査します。`NDEBUG` 下では検査されず、違反すると未定義動作です。ID が範囲内であること（`point`、`get_by_id`、`set_by_id`、`add_by_id`）、`prod` の $l\le r$（`!(r < l)`）、`prod_by_id` の $0\le il\le ir\le N$、境界探索の ID の範囲と `f(e())` が真であること。登録していない座標への `set` / `add` も同様です。
 - 登録できる異なる座標の個数 $N$ は $2^{30}$ 以下です（`int` で扱います）。初期値つきの構築では、重複を含む個数 $M$ も `INT_MAX` 以下でなければなりません。超えると `std::length_error` を送出します。
@@ -159,7 +159,10 @@ int main() {
 
 記号は API 早見表のとおりです。各操作の時間は表に記したとおりです。
 
-- 座標だけの構築は $O(M\log(M+1))$ 時間です。座標の並べ替えと重複の除去が $O(M\log(M+1))$、木の構築が $O(N)$ です。`std::vector<Coord>` を渡す構築は値渡しなので、`std::move` で渡すとコピーしません。
+- 座標だけの構築の時間は、座標の型と個数で決まります。`std::vector<Coord>` を渡す構築は値渡しなので、`std::move` で渡すとコピーしません。
+  - `Coord` が `bool` 以外で幅が `unsigned long long` 以下の整数型、かつ $M\ge512$ のとき、まず座標列が非減少か非増加かを調べます。非増加なら反転するだけ、非減少なら並べ替えを省きます。どちらでもなければ、最小値との差（符号なしで取るので、符号付きの両端を含んでも正確）の上位から 8 ビットずつ、最大 256 区画に配列内で分け、区画が 512 件未満になったら `std::sort` で比較ソートします。512 件以上の区画は次の 8 ビットでさらに分けます。その後 `std::unique` で重複を除きます。
+  - 各段の分割は $O(M)$ で、段数は最大 $\lceil w/8\rceil\le8$ です。$w$ は最大値と最小値の差のビット幅で、64 bit 整数でも 8 段までです。小区画の比較ソートは 1 区画 $512$ 件未満なので、全体で $O(M)$ になります（幅が固定のときの値で、定数は幅に比例します）。木の構築と座標の探索表の構築は $O(N)$ なので、構築全体も $O(M)$ です。
+  - $M<512$ の整数、独自型、`bool`、幅が `unsigned long long` を超える型は、[Compression](../Algorithm/Compression.hpp.html) と同じ比較ソート（整列済みなら省略）と重複除去で、$O(M\log(M+1))$ 時間です。木の構築が $O(N)$ です。この場合の重複除去は `<` だけで判定します。
 - 初期値つきの構築は、`initial` が座標の非減少順（同じ値が連続してもよい）に並んでいると $O(M+N)$ 時間です。並べ替えをせず、隣り合う同じ座標の値を入力順に合成するだけで、座標と ID の一時配列も作りません。昇順でなければ従来どおり $O(M\log(M+1))$ です。どちらの場合も、同じ座標の値は入力順に合成されます。
 - 空間は、構築後は $O(N)$ です。座標だけの構築と、昇順でない初期値つきの構築は、構築中は一時領域を含めて $O(M+N)$ です。
 - 座標から ID を求める探索では、`unsigned long long` 以下の幅の標準整数型の座標に限り、座標の範囲を等間隔の区画に分けた表で探索範囲を絞ってから探します。座標が偏っていても、最悪 $O(\log(N+1))$ 時間で、空間は $O(N)$ のままです。
@@ -172,9 +175,10 @@ int main() {
 
 ## 仕組み
 
-登録した座標を昇順に並べて重複を除き、その ID を添字とする通常の [Segtree](Segtree.hpp.html) を持ちます。座標の圧縮には [Compression](../Algorithm/Compression.hpp.html) を使います。座標版の操作は、座標を（整数なら区画の表で絞ってから）ID に直して、そのまま `Segtree` に渡します。ID が昇順なので、非可換な `op` でも積の順序は座標の順になります。
+登録した座標を昇順に並べて重複を除き、その ID を添字とする通常の [Segtree](Segtree.hpp.html) を持ちます。座標だけの構築では、幅が `unsigned long long` 以下の整数（`bool` を除く）で $M\ge512$ のときに限り、上で述べた配列内の分割ソートを使います。それ以外の座標の正規化と、初期値つきで昇順でない構築の順位付けには [Compression](../Algorithm/Compression.hpp.html) の処理を使います。座標版の操作は、座標を（整数なら区画の表で絞ってから）ID に直して、そのまま `Segtree` に渡します。ID が昇順なので、非可換な `op` でも積の順序は座標の順になります。
 
 ## Verify
 
 - [Library Checker: Point Set Range Composite](https://judge.yosupo.jp/problem/point_set_range_composite)（`tests/verify/segtree_1d/point_set_range_composite.test.cpp`）: 非可換な一次関数の合成を、離れた座標 $10^9+7$ 刻みの点に置いて、`set` と `prod` で答えます。`Coord` は `long long` です。
+- `tests/perf_CompressedSegtree.cpp`: 引数なしの実行は、座標だけの構築を、$M=511,512,513,65537$ の `unsigned long long`・`int`・`signed char`（`unsigned long long` は最大値と $0$ を含む）、昇順・降順に整列した列、すべて同じ値の列で、`std::sort` と `std::unique` の結果と比べます。また $M=0$ から $32768$ までの `long long`（`LLONG_MIN` と `LLONG_MAX` を含む）で、2 種類の構築と `set` / `add` / `get` / `prod` を `std::map` による愚直な実装と照合します。`--bench [n]` は構築と各操作の時間、`--build [n]` は構築だけの時間を、一様乱数・広い値域・密・昇順・降順の座標で表示します（$1\le n\le10^6$、既定は $2\times10^5$）。
 - `tests/segtree_1d.cpp`: 和について、2 種類の構築、座標と ID による `get` / `set` / `add`、`clear`（木の再利用を含む）、`prod`、`prod_by_id`、`lower_bound` / `upper_bound` / `id`、`max_right` / `min_left` とその ID 版を、愚直な実装と乱択比較します。座標には `LLONG_MIN` と `LLONG_MAX`、`unsigned long long` の最大値を含みます。また、`==` を持たない座標型と、文字列の連結（非可換）で、同じ座標の入力順の合成と積の順序を検査します。同じ上位ビットを持つ 63・64・65 点などの密集区画と両端の外れ値、座標順に整列した初期値の構築も、愚直な実装と比べて検査します。
