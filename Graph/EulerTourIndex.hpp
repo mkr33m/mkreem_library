@@ -22,7 +22,9 @@ void check_size(const std::vector<S>& values, int n) {
 class EulerTourIndex {
     int n_, root_;
     std::vector<int> tin_, tout_, order_, depth_, parent_, edge_, child_, edge_pos_;
-    std::vector<int> head_, pos_, chain_;
+    struct ChainInfo { int head, pos; };
+    std::vector<ChainInfo> info_;
+    std::vector<int> chain_;
 
     void check_vertex(int v) const { assert(0 <= v && v < n_); (void)v; }
 
@@ -85,12 +87,13 @@ class EulerTourIndex {
             int& h = heavy[parent_[v]];
             if (h == -1 || subtree_size(h) < subtree_size(v)) h = v;
         }
+        // 先頭の DFS 順に各 heavy path を連続して置く。
+        // 異なるパスでは、pos が後の側の先頭は他方の頂点の祖先にならない。
         int k = 0;
         for (int h : order_) {
             if (h != root_ && heavy[parent_[h]] == h) continue;
             for (int v = h; v != -1; v = heavy[v]) {
-                head_[v] = h;
-                pos_[v] = k;
+                info_[v] = {h, k};
                 chain_[k++] = v;
             }
         }
@@ -98,27 +101,29 @@ class EulerTourIndex {
 
     // u 側を直ちに処理し、v 側の区間だけをスタックに積む。
     // 軽辺を下ると部分木の大きさは半分以下になる。
-    template <class F>
+    template <bool EarlyExit, class F>
     int scan_path(int u, int v, bool edges, F&& scan) const {
         check_vertex(u);
         check_vertex(v);
         struct Interval { int l, r; };
         Interval pending[std::numeric_limits<int>::digits];
         int count = 0;
-        while (head_[u] != head_[v]) {
-            int a = head_[u], b = head_[v];
-            if (depth_[a] >= depth_[b]) {
-                int at = scan(pos_[a], pos_[u] + 1, true);
+        auto a = info_[u], b = info_[v];
+        while (a.head != b.head) {
+            // 全列挙では先頭の深さを引かずに済む。途中で打ち切る検索では
+            // u 側が深いときに v 側を先に積み切らないよう、深さを優先する。
+            if (EarlyExit ? depth_[a.head] >= depth_[b.head] : a.pos > b.pos) {
+                int at = scan(info_[a.head].pos, a.pos + 1, true);
                 if (at != -1) return at;
-                u = parent_[a];
+                a = info_[parent_[a.head]];
             } else {
-                pending[count++] = {pos_[b], pos_[v] + 1};
-                v = parent_[b];
+                pending[count++] = {info_[b.head].pos, b.pos + 1};
+                b = info_[parent_[b.head]];
             }
         }
-        const bool rev = pos_[u] > pos_[v];
-        int l = std::min(pos_[u], pos_[v]) + int(edges);
-        int r = std::max(pos_[u], pos_[v]) + 1;
+        const bool rev = a.pos > b.pos;
+        int l = std::min(a.pos, b.pos) + int(edges);
+        int r = std::max(a.pos, b.pos) + 1;
         if (l < r) {
             int at = scan(l, r, rev);
             if (at != -1) return at;
@@ -148,8 +153,7 @@ public:
         traverse(tree);
         edge_pos_.resize(n_ - 1);
         for (int i = 0; i < n_ - 1; ++i) edge_pos_[i] = tin_[child_[i]];
-        head_.resize(n_);
-        pos_.resize(n_);
+        info_.resize(n_);
         chain_.resize(n_);
         decompose();
     }
@@ -169,17 +173,17 @@ public:
     std::pair<int, int> subtree_range(int v) const { return {in(v), out(v)}; }
     int subtree_size(int v) const { return out(v) - in(v); }
     bool is_ancestor(int u, int v) const { return in(u) <= in(v) && in(v) < out(u); }
-    int chain_head(int v) const { check_vertex(v); return head_[v]; }
-    int chain_pos(int v) const { check_vertex(v); return pos_[v]; }
+    int chain_head(int v) const { check_vertex(v); return info_[v].head; }
+    int chain_pos(int v) const { check_vertex(v); return info_[v].pos; }
 
     int chain_vertex_at(int i) const { assert(0 <= i && i < n_); return chain_[i]; }
-    int chain_edge_pos(int i) const { return pos_[edge_to_vertex(i)]; }
+    int chain_edge_pos(int i) const { return info_[edge_to_vertex(i)].pos; }
 
     // chain_pos 順の [l,r) を u から v へ列挙。rev なら r-1 から l へたどる。
     // 辺は子の位置に置き、LCA 自身の位置を除く。部分木用の in 順とは異なる。
     template <class F>
     void for_each_path(int u, int v, bool edges, F&& visit) const {
-        scan_path(u, v, edges, [&](int l, int r, bool rev) {
+        scan_path<false>(u, v, edges, [&](int l, int r, bool rev) {
             if constexpr (std::is_invocable_v<F&, int, int, bool>) visit(l, r, rev);
             else visit(l, r);
             return -1;
@@ -195,7 +199,7 @@ public:
     // 最初の成功時に停止し、元の頂点 ID（edges なら辺 ID）に戻す。
     template <class F>
     int find_first_on_path(int u, int v, bool edges, F&& search) const {
-        int pos = scan_path(u, v, edges, [&](int l, int r, bool rev) {
+        int pos = scan_path<true>(u, v, edges, [&](int l, int r, bool rev) {
             int at = search(l, r, rev);
             assert(at == -1 || (l <= at && at < r));
             return at;
@@ -207,19 +211,25 @@ public:
     int lca(int u, int v) const {
         check_vertex(u);
         check_vertex(v);
-        while (head_[u] != head_[v]) {
-            if (depth_[head_[u]] < depth_[head_[v]]) std::swap(u, v);
-            u = parent_[head_[u]];
+        auto a = info_[u], b = info_[v];
+        while (a.head != b.head) {
+            if (a.pos > b.pos) {
+                u = parent_[a.head];
+                a = info_[u];
+            } else {
+                v = parent_[b.head];
+                b = info_[v];
+            }
         }
-        return depth_[u] < depth_[v] ? u : v;
+        return a.pos < b.pos ? u : v;
     }
 
     int kth_ancestor(int v, int k) const {
         check_vertex(v);
         if (k < 0 || k > depth_[v]) return -1;
         int d = depth_[v] - k;
-        while (depth_[head_[v]] > d) v = parent_[head_[v]];
-        return chain_[pos_[v] - (depth_[v] - d)];
+        while (depth_[info_[v].head] > d) v = parent_[info_[v].head];
+        return chain_[info_[v].pos - (depth_[v] - d)];
     }
 
     int jump(int u, int v, int k) const {
