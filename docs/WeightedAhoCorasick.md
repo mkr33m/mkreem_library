@@ -9,6 +9,8 @@ documentation_of: //String/WeightedAhoCorasick.hpp
 
 重み $w$ の登録 $P$ は、失敗木で $P$ の終端状態の部分木の全状態から $P$ を接尾辞に持つと見なせます。そこで部分木への加算を、Euler Tour 上の区間加算（差分の Fenwick Tree）で管理します。状態 $v$ の `score(v)` は 1 点の値で、$v$ で終わる一致の重みの合計です。
 
+区間 $[l,r)$ への加算は、差分配列の $l$ に $+c$、$r$ に $-c$ を足す操作です。差分の Fenwick Tree（0-indexed）では、$l$ から `l |= l + 1` で、$r$ から `r |= r + 1` で更新先をたどります。この実装は、$l$ の経路が初めて $r$ 以上になった時点で止めます。その節点は $r$ の経路にも現れ、それ以降は $+c$ と $-c$ が相殺するため、両方とも更新しません。右端 $r$ が状態数 $V$ のときは $-c$ の更新先が存在せず、$l$ 側の更新だけです。根（空文字列）の区間は $[0,V)$ なので、右端の更新は行いません。
+
 ## 使用例
 
 ```cpp
@@ -45,7 +47,7 @@ template<int siz, int base, class T = long long>
 class WeightedAhoCorasick;
 ```
 
-`T` は整数型です。重みの値と結果は `T` に収めてください。内部は符号なしで計算するので、途中経過がオーバーフローしても、最終結果が `T` に収まれば正しい値になります。文字の変換は [AhoCorasick](https://mkr33m.github.io/mkreem_library/String/AhoCorasick.hpp.html) の既定（$x-\mathrm{base}$、`char` は `base` が $0$ 以上のとき符号なしバイト）で、`Mapper` や `store_matches` は指定できません。
+`T` は整数型です。重みの値と結果は `T` に収めてください。内部の差分は `T` に対応する符号なし整数で持ち、差や符号反転も符号なしで計算するので、途中経過がオーバーフローしても、最終結果が `T` に収まれば正しい値になります。文字の変換は [AhoCorasick](https://mkr33m.github.io/mkreem_library/String/AhoCorasick.hpp.html) の既定（$x-\mathrm{base}$、`char` は `base` が $0$ 以上のとき符号なしバイト）で、`Mapper` や `store_matches` は指定できません。
 
 $V$ を状態数、$A$ を登録数、$N$ を本文の長さ、$L$ を登録文字列の長さの合計とします。
 
@@ -64,6 +66,7 @@ $V$ を状態数、$A$ を登録数、$N$ を本文の長さ、$L$ を登録文�
 | `reserve_nodes(n)` | 状態数の領域を確保（`add` 前） | |
 
 - `id` は $0\le id<A$ とします。範囲外は検査しません。
+- 重みの更新は、左端と右端の経路が合流する手前で止まるため、$O(\log(V+1))$ の範囲で追加の加算が少なくなります。`score` は 1 点の前置和で $O(\log(V+1))$ です。
 - 有効な登録が 0 件のまま `build` した場合は、最初の `score`、`count`、または `enable` で、Euler Tour の作成に $O(V)$ が別に一度だけかかります。
 - 重みは ID（登録）ごとです。同じ文字列を二度登録すると別々の重みを持ち、どちらも一致します。
 - 無効な ID の重みは `count` と `score` に含まれません。`build` 前の `set_weight` や `disable` は設定だけを変え、`build` でまとめて反映されます。
