@@ -1,7 +1,7 @@
 #ifndef LargestRectangle_HPP
 #define LargestRectangle_HPP
 
-#include <utility>
+#include <algorithm>
 #include <vector>
 
 #include "../Others/GridRect.hpp"
@@ -10,29 +10,29 @@ template<typename Allowed>
 GridRect largest_rectangle(int h, int w, Allowed allowed) {
     assert(h >= 0 && w >= 0);
     if (h == 0 || w == 0) return {};
-    std::vector<int> heights(static_cast<std::size_t>(w) + 1, 0);
-    std::vector<std::pair<int, int>> stack;
-    stack.reserve(w);
+    std::vector<int> heights(w, 0);
+    // Strictly increasing positive heights occupy at most min(h, w) slots above stack[0] = {0, 0}.
+    struct Bar { int left, height; };
+    std::vector<Bar> stack(static_cast<std::size_t>(std::min(h, w)) + 1);
     GridRect best;
     for (int i = 0; i < h; ++i) {
-        for (int j = 0; j < w; ++j) heights[j] = allowed(i, j) ? heights[j] + 1 : 0;
-        stack.clear();
-        // The trailing zero closes any remaining intervals.
-        for (std::size_t j = 0; j < heights.size(); ++j) {
-            const int right = static_cast<int>(j);
-            const int height = heights[j];
+        int top = 0;
+        auto append = [&](int right, int height) {
             int left = right;
-            while (!stack.empty() && stack.back().second > height) {
-                const auto [start, old_height] = stack.back();
-                stack.pop_back();
+            while (stack[top].height > height) {
+                const auto [start, old_height] = stack[top--];
                 const GridRect candidate{i + 1 - old_height, i + 1, start, right};
                 if (candidate.area() > best.area()) best = candidate;
                 left = start;
             }
-            if (height > 0 && (stack.empty() || stack.back().second < height)) {
-                stack.emplace_back(left, height);
-            }
+            if (stack[top].height < height) stack[++top] = {left, height};
+        };
+        for (int j = 0; j < w; ++j) {
+            heights[j] = allowed(i, j) ? heights[j] + 1 : 0;
+            append(j, heights[j]);
         }
+        // The trailing zero empties the stack without calling allowed(i, w).
+        append(w, 0);
     }
     return best;
 }
