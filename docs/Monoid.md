@@ -150,7 +150,7 @@ struct Rev {
 
 `Sum`、`Product`、`MinCount` と `MaxCount` の `count`（型は `Count`）、`MaxSubarray` の各値、`Affine` の `a` と `b` は `T`（`count` は `Count`）の演算で計算し、オーバーフローは検査しません。符号付き整数のオーバーフローは未定義動作です。結果と途中の値が収まる型を選んでください。
 
-- $|A_i|\le 10^9$、$N\le 2\times 10^5$ の区間和は `long long` にします。
+- $-10^9 \le A_i \le 10^9$、$N\le 2\times 10^5$ の区間和は `long long` にします。
 - 個数が $2^{31}$ に近づくなら `MinCountSegtree<int, long long>` のように `Count` を広げます。
 - `std::vector<int>` を `long long` の和で畳むなら、`SumSegtree<long long> seg(a.size(), [&](int i) { return a[i]; });` で広げながら作れます。`SumSegtree<long long>` に `std::vector<int>` は直接渡せません。
 - `Affine` は、剰余を取るなら modint を `T` に指定します。$2^{32}$ や $2^{64}$ での自然なオーバーフローが目的なら、符号なし整数を使います。
