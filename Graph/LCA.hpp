@@ -206,7 +206,7 @@ template <typename T>
 class StaticLCA {
     const Tree<T>& tree;
     StaticRMQ<int> rmq;
-    enum class Shape { general, path, shallow };
+    enum class Shape { general, ordered, path, shallow };
     Shape shape = Shape::general;
 
 public:
@@ -222,12 +222,20 @@ public:
         })) {
             shape = Shape::shallow;
         } else {
-            std::vector<int> parent_order(n - 1);
+            std::vector<int> parents(n - 1);
+            bool ordered = true;
             for (int i = 1; i < n; ++i) {
-                int p = tree.get_parent(order[i]);
-                parent_order[i - 1] = tree.get_subtree_range(p).first;
+                int v = order[i], p = tree.get_parent(v);
+                parents[i - 1] = p;
+                ordered &= p < v;
             }
-            rmq.build(std::move(parent_order));
+            // 全辺で親番号 < 子番号なら、各部分木で根の番号が最小。DFS 順への変換は不要。
+            if (ordered) {
+                shape = Shape::ordered;
+            } else {
+                for (int& p : parents) p = tree.get_subtree_range(p).first;
+            }
+            rmq.build(std::move(parents));
         }
     }
     StaticLCA(const Tree<T>&&) = delete;
@@ -246,7 +254,8 @@ public:
         if (l > r) std::swap(l, r);
         // DFS 順 (l, r] の各頂点の親は LCA の部分木内にあり、
         // r 側の子部分木に入るときに LCA 自身が親として現れる。
-        return tree.get_order()[rmq.prod(l, r)];
+        int a = rmq.prod(l, r);
+        return shape == Shape::ordered ? a : tree.get_order()[a];
     }
 };
 
