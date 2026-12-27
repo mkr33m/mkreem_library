@@ -29,6 +29,7 @@
 #include "Algorithm/exponential_search.hpp"
 #include "Algorithm/fibonacci_search.hpp"
 #include "Algorithm/golden_section_search.hpp"
+#include "Algorithm/parallel_binary_search.hpp"
 #include "Algorithm/ternary_search.hpp"
 #include "Algorithm/unimodal_search.hpp"
 
@@ -107,6 +108,7 @@
 #include "Graph/OfflineDynamicConnectivity.hpp"
 #include "Graph/Tree.hpp"
 #include "Graph/TreeDoubling.hpp"
+#include "Graph/TreeImos.hpp"
 #include "Graph/VirtualTree.hpp"
 
 // Math/
