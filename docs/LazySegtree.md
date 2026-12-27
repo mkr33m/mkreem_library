@@ -3,7 +3,12 @@ title: LazySegtree
 documentation_of: //DataStructure/LazySegtree.hpp
 ---
 
-区間への更新と区間の集計を、どちらも $O(\log N)$ 時間で行う遅延セグメント木です。作用を自分で定義する汎用の木ではなく、競技でよく使う 3 種類があらかじめ用意されています。区間加算・区間代入で和・最小・最大を求める `RangeAddSetSum`、区間に $x\leftarrow ax+b$ を作用させて和を求める `RangeAffineSum`、$0/1$ 列の区間反転・代入で個数・転倒数・最長連続を求める `RangeFlip` です。区間は半開区間 $[l,r)$、添字は $0$ 始まりです。C++17 以降で使えます。GCC / Clang の `__int128` を使います。
+区間への更新と区間の集計を、どちらも $O(\log N)$ 時間で行う遅延セグメント木です。次の 2 通りで使えます。
+
+- 作用を自分で定義する: `LazySegtree`（関数名を渡す）と `LazySegtreeFor`（作用を 1 つの型にまとめて渡す）。任意のモノイド `S` と作用 `F` を扱えます。
+- 競技でよく使う作用があらかじめ用意された 3 種類: 区間加算・区間代入で和・最小・最大を求める `RangeAddSetSum`、区間に $x\leftarrow ax+b$ を作用させて和を求める `RangeAffineSum`、$0/1$ 列の区間反転・代入で個数・転倒数・最長連続を求める `RangeFlip`。
+
+作用を 1 つの型 `A` にまとめておくと、同じ `A` を木の [HeavyLightLazy](https://mkr33m.github.io/mkreem_library/Graph/HeavyLightLazy.hpp.html) の `HeavyLightLazyFor<A>` にも渡せます。配列と木で、作用の定義を共有できます。区間は半開区間 $[l,r)$、添字は $0$ 始まりです。C++17 以降で使えます。GCC / Clang の `__int128` を使います。
 
 ## 目的別の選び方
 
@@ -12,25 +17,85 @@ documentation_of: //DataStructure/LazySegtree.hpp
 | 区間加算・区間代入、区間の和・最小・最大 | `RangeAddSetSum<T, Sum>` |
 | 区間の加算・代入・乗算（まとめて $x\leftarrow ax+b$）、区間和。mod の計算も可 | `RangeAffineSum<T>` |
 | $0/1$ 列の区間反転・区間代入、$1$ の個数・転倒数・最長連続 | `RangeFlip` |
+| 上のどれにも当てはまらない作用・集計（非可換な積、区間長を使う作用など） | `LazySegtree` / `LazySegtreeFor`（下の「LazySegtree / LazySegtreeFor」） |
+| 同じ作用を木のパス・部分木に対して使う | [HeavyLightLazy](https://mkr33m.github.io/mkreem_library/Graph/HeavyLightLazy.hpp.html) の `HeavyLightLazyFor<A>` |
 | 区間 chmin / chmax と加算、区間和 | [SegmentTreeBeats](https://mkr33m.github.io/mkreem_library/DataStructure/SegmentTreeBeats.hpp.html) |
 | 区間を等差数列で上書き・加算 | [LazySegtree_arith](https://mkr33m.github.io/mkreem_library/DataStructure/LazySegtree_arith.hpp.html) / [LazySegtree_arith_add](https://mkr33m.github.io/mkreem_library/DataStructure/LazySegtree_arith_add.hpp.html) |
-| 上のどれにも当てはまらない作用 | ACL の `atcoder::lazy_segtree`（作用を自分で定義する） |
 | 区間更新がなく、一点更新と区間積だけ | [Segtree](https://mkr33m.github.io/mkreem_library/DataStructure/Segtree.hpp.html) |
 
-## 3 種類の違い
-
-| | `RangeAddSetSum<T, Sum>` | `RangeAffineSum<T>` | `RangeFlip` |
-| --- | --- | --- | --- |
-| 要素 | `T`（整数型を想定） | `T`（整数、modint など） | $0$ または $1$ |
-| 区間更新 | `add`、`assign` | `apply(a, b)`、`add`、`assign`、`multiply` | `flip`、`assign` |
-| 点操作 | `set`、`get` | `set`、`get` | `set`、`get` |
-| 区間集計 | `sum`、`min`、`max` | `sum` | `ones`、`inversions`、`longest` |
-| 乗算 | なし | あり | なし |
-| 最小・最大 | あり | なし | なし |
-
-`RangeAddSetSum` は加算と代入を混ぜて使えますが、乗算はできません。`RangeAffineSum` は乗算を含む作用を扱えますが、乗算で大小関係が変わるので最小・最大は持ちません。3 種類は互いに組み合わせられません。たとえば「区間加算と区間乗算、さらに最大値」のような組み合わせは、ACL の `atcoder::lazy_segtree` で作用を定義します。
-
 ## 使用例
+
+### 作用を自分で定義する
+
+区間代入と区間和です。関数名を `LazySegtree` に渡します。代入する値はどれも有効な作用で、恒等作用がないので `id` は省略します。
+
+```cpp
+#include <iostream>
+#include <vector>
+#include "DataStructure/LazySegtree.hpp"
+
+using ll = long long;
+ll op(ll a, ll b) { return a + b; }                // 区間の積（和）
+ll e() { return 0; }                               // op の単位元
+ll mapping(ll f, ll, int len) { return f * len; }  // len 個の要素をすべて f にしたときの和
+ll composition(ll f, ll) { return f; }             // composition(f, g): g の後に f。後の代入が勝つ
+
+int main() {
+    LazySegtree<ll, op, e, ll, mapping, composition> seg(std::vector<ll>{3, 1, 4, 1, 5, 9});
+    seg.apply(1, 4, 2);  // {3, 2, 2, 2, 5, 9}
+    std::cout << seg.prod(0, 6) << ' ' << seg.prod(2, 5) << '\n';  // 23 9
+
+    seg.apply(0, 3, 10);  // {10, 10, 10, 2, 5, 9}
+    seg.set(5, 0);        // {10, 10, 10, 2, 5, 0}
+    std::cout << seg.get(2) << ' ' << seg.all_prod() << '\n';  // 10 37
+
+    // 左端 0 から和が 25 以下に収まる最大の右端と、右端 6 から和が 10 以下に収まる最小の左端
+    std::cout << seg.max_right(0, [](ll s) { return s <= 25; }) << ' '
+              << seg.min_left(6, [](ll s) { return s <= 10; }) << '\n';  // 2 3
+
+    for (ll x : seg.to_vector()) std::cout << x << ' ';  // 10 10 10 2 5 0
+    std::cout << '\n';
+}
+```
+
+### 同じ作用を配列と木で使う
+
+区間加算と区間和を 1 つの型 `RangeAddSum` にまとめ、配列の `LazySegtreeFor` と、木の `HeavyLightLazyFor` の両方に渡します。積 `op`（和）が可換なので、木には `Commutative = true` を指定します。
+
+```cpp
+#include <iostream>
+#include <vector>
+#include "Graph/HeavyLightLazy.hpp"  // DataStructure/LazySegtree.hpp も読み込まれる
+
+struct RangeAddSum {
+    using S = long long;  // 区間の和
+    using F = long long;  // 各要素に足す値
+    static S op(S x, S y) { return x + y; }
+    static S e() { return 0; }
+    static S mapping(F f, S x, int len) { return x + f * len; }
+    static F composition(F f, F g) { return f + g; }
+    static F id() { return 0; }
+};
+
+int main() {
+    std::vector<long long> a = {5, 3, 4, 1, 2};
+
+    LazySegtreeFor<RangeAddSum> seg(a);
+    seg.apply(1, 4, 10);  // {5, 13, 14, 11, 2}
+    std::cout << seg.prod(0, 5) << ' ' << seg.prod(0, 2) << '\n';  // 45 18
+
+    Tree<> tree(5);       // 根は 0。tree.build() は不要。
+    tree.add_edge(0, 1);
+    tree.add_edge(0, 2);
+    tree.add_edge(2, 3);
+    tree.add_edge(2, 4);
+    HeavyLightLazyFor<RangeAddSum, true> hld(tree, a);  // 頂点 v の初期値は a[v]
+    hld.apply_path(1, 4, 10);  // 頂点 1, 0, 2, 4 に 10 を足す。値は 0:15, 1:13, 2:14, 3:1, 4:12
+    std::cout << hld.prod_path(1, 4) << ' ' << hld.prod_subtree(2) << '\n';  // 54 27
+}
+```
+
+### 用意された 3 種類
 
 ```cpp
 #include <iostream>
@@ -82,9 +147,104 @@ int main() {
 }
 ```
 
+## LazySegtree / LazySegtreeFor
+
+```cpp
+template <class S, auto op, auto e, class F, auto mapping, auto composition, auto id = nullptr>
+using LazySegtree = LazySegtreeFor<LazyAction<S, op, e, F, mapping, composition, id>>;
+
+template <class Action> class LazySegtreeFor;
+```
+
+### 作用の渡し方
+
+| 書き方 | 内容 |
+| --- | --- |
+| `LazySegtree<S, op, e, F, mapping, composition, id>` | 関数名で渡す。`id` は省略できる。`LazySegtreeFor<LazyAction<同じ引数>>` の別名 |
+| `LazyAction<S, op, e, F, mapping, composition, id>` | 同じ引数を 1 つの型にまとめる。`LazySegtreeFor<A>` と `HeavyLightLazyFor<A>` に渡せる |
+| 自作の構造体 `A` | `using S`, `using F` と、`static` な `op`, `e`, `mapping`, `composition`（任意で `id`）を持つ型。`LazySegtreeFor<A>` と `HeavyLightLazyFor<A>` に直接渡せる |
+
+`LazySegtreeFor<A>` は `S`, `F`, `action_type` の型名も持ちます。ACL の `atcoder::lazy_segtree` 用に書いた `op`、`e`、`mapping(f, x)`、`composition`、`id` も、同じ順でそのまま渡せます。
+
+| 引数 | 内容 |
+| --- | --- |
+| `S` | 要素（区間の積）の型。コピー・代入ができればよく、既定構築・比較は不要 |
+| `op(x, y)` | 結合的な積。左から右の順に取る。可換でなくてよい |
+| `e()` | `op` の単位元 |
+| `F` | 作用の型。コピー・代入ができればよく、既定構築は不要。`==` での比較が要るのは、`id` を使うときだけ |
+| `mapping(f, x, len)` または `mapping(f, x)` | `len` 個の要素の積 `x` に、各要素へ `f` を作用させた結果の積を返す。3 引数で呼べれば 3 引数版が使われる。オーバーロードやテンプレートにはしない |
+| `composition(f, g)` | `g` の後に `f` を適用する合成作用。`apply` を続けて呼ぶと、後の作用が `f` |
+| `id()` | 省略可。恒等作用 |
+
+### 作用に必要な性質
+
+- `(S, op, e)` はモノイドです。`op` は結合的で、`op(e(), x) == op(x, e()) == x`。
+- `mapping` は区間の連結と両立します。`mapping(f, op(x, y), a + b) == op(mapping(f, x, a), mapping(f, y, b))`（`a`, `b` は `x`, `y` の要素数）。
+- `mapping(composition(f, g), x, len) == mapping(f, mapping(g, x, len), len)`。
+- `id` を渡すときは `mapping(id(), x, len) == x`、`composition(id(), g) == g`、`composition(f, id()) == f`。
+- `len` は、渡す `x` が表す要素数です。木の末尾の余白は含めず、`0` では呼ばれません。区間長は `mapping` に渡されるので、`S` に長さを持たせる必要はありません。区間加算と和なら `x + f * len` です。
+- 溢れの前提: 節点に溜まる作用は、伝播されるまで更新のたびに `composition` で重なります。重ねた作用と、`mapping` が返す区間積が、`F` と `S` に収まる必要があります。`LazySegtreeFor` は型を広げません（`RangeAddSetSum` と `RangeAffineSum` は内部で 128 ビット整数を使います）。`long long` のアフィン変換で $|a|\ge2$ の作用を重ねると溢れうるので、modint を使います。`len` は `int` なので、`F` や `S` が `int` のときは `f * len` を `long long` に直してから掛けます。
+
+`id` を省略した場合と、`id` があっても `F` が `==` で比較できない場合は、未作用かどうかを `std::optional<F>` で別に持ちます。恒等作用がなくても、`F` が既定構築できなくても使えます。代入 `f = false` のように、`F` のどの値も有効な作用なら、こちらを使います。`id` を渡し、`F` が `==` で比較できる場合は、フラグと合成時の分岐を省き、`f == id()` の作用は何もしません。
+
+### 操作
+
+$N$ は `size()` です。以下の時間は、`op`、`mapping`、`composition` とコピーが $O(1)$ であるとした値です。
+
+| 操作 | 内容 | 時間 |
+| --- | --- | --- |
+| `LazySegtreeFor<A>()` | 長さ $0$ | $O(1)$ |
+| `LazySegtreeFor<A>(n)` | 長さ `n`。すべて `e()` | $O(N)$ |
+| `LazySegtreeFor<A>(n, x)` | 長さ `n`。すべて `x` | $O(N)$ |
+| `LazySegtreeFor<A>(a)` | `std::vector<S>` の `a` から作る | $O(N)$ |
+| `size()` / `empty()` | 長さ、$N=0$ かどうか | $O(1)$ |
+| `clear()` | すべての要素を `e()` にし、未伝播の作用も捨てる。初期値には戻らない | $O(N)$ |
+| `get(i)` | 要素 `i`。`const` | $O(\log N)$ |
+| `set(i, x)` | 要素 `i` を `x` に置き換える | $O(\log N)$ |
+| `apply(i, f)` | 要素 `i` に作用 `f` | $O(\log N)$ |
+| `apply(l, r, f)` | $[l,r)$ の各要素に作用 `f`。全体 `apply(0, size(), f)` は根だけを使う | $O(\log N)$、全体は $O(1)$ |
+| `prod(l, r)` | $[l,r)$ の積を左から右の順に返す。空区間は `e()`。`const` | $O(\log N)$ |
+| `all_prod()` | 全体の積。`const` | $O(1)$ |
+| `max_right(l, pred)` / `max_right<pred>(l)` | 下記 | $O(\log N)$ |
+| `min_left(r, pred)` / `min_left<pred>(r)` | 下記 | $O(\log N)$ |
+| `to_vector()` | 現在の全要素を `std::vector<S>` で返す。内部で伝播するので `const` ではない。以後も更新できる | $O(N)$ |
+
+- 構築は $0\le N\le2^{30}$ で、範囲外（負の数を含む）は `std::length_error` を送出します。実際にはメモリで制限されます。
+- 区間は $0\le l\le r\le N$、点の添字は $0\le i<N$ で、違反は `assert` で検出されます（`NDEBUG` 下では検査されません）。
+- 空区間への `apply` は何もせず、`prod(l, l)` は `e()` です。
+- `n` だけで作る場合と `clear()` の後は、すべて `e()` です。葉に `e()` と違う状態が要るとき（たとえば `S` が値と $10$ の冪の組で、`e()` の冪は $1$、各葉の冪は $10$）は、`(n, x)` か `vector` で作ります。`clear()` の後は `set` で入れ直します。
+- `set(i, x)` の後の `get(i)` は `x` です。それまでに `i` へ作用した内容は残りません。
+
+### max_right / min_left
+
+`pred` は `S` を受け取って `bool` を返す関数やラムダで、実行時の変数も取り込めます。`max_right<pred>(l)` のように関数名をテンプレート引数にもできます。
+
+- `max_right(l, pred)` は、`pred(prod(l, r))` が真となる最大の `r`（$l\le r\le N$）を返します。`l == N` なら `N` です。
+- `min_left(r, pred)` は、`pred(prod(l, r))` が真となる最小の `l`（$0\le l\le r$）を返します。`r == 0` なら `0` です。
+- `pred(e())` は真にします（`assert` で検査。`NDEBUG` 下では検査されません）。
+- `pred` は、区間を広げると真から偽へ高々一度だけ変わる（単調な）ものにします。単調でないと、最大・最小とは限りません。このときも、返る `r` は `pred(prod(l, r))` が真で、`r < N` なら `pred(prod(l, r + 1))` が偽です（`min_left` も同様）。
+- `pred` の呼び出しは $O(\log N)$ 回です。探索する経路の遅延を伝播するので、どちらも `const` ではありません。
+
+### 木で使う
+
+`LazySegtreeFor<A>` に渡せる `A`（`LazyAction` を含む）は、[HeavyLightLazy](https://mkr33m.github.io/mkreem_library/Graph/HeavyLightLazy.hpp.html) の `HeavyLightLazyFor<A, Commutative = false>` にも渡せます。木のパスと部分木は、HL 分解で並べた列の区間として、同じ `mapping` と `composition` で更新・集計されます。`op` が可換なときだけ `Commutative = true` にでき、逆順の積を省けます。非可換な `op` では、逆順の積にも同じ `mapping` が適用されます。パスの向き、辺の ID、空パスなどは HeavyLightLazy を参照してください。
+
+## 3 種類の違い
+
+| | `RangeAddSetSum<T, Sum>` | `RangeAffineSum<T>` | `RangeFlip` |
+| --- | --- | --- | --- |
+| 要素 | `T`（整数型を想定） | `T`（整数、modint など） | $0$ または $1$ |
+| 区間更新 | `add`、`assign` | `apply(a, b)`、`add`、`assign`、`multiply` | `flip`、`assign` |
+| 点操作 | `set`、`get` | `set`、`get` | `set`、`get` |
+| 区間集計 | `sum`、`min`、`max` | `sum` | `ones`、`inversions`、`longest` |
+| 乗算 | なし | あり | なし |
+| 最小・最大 | あり | なし | なし |
+
+`RangeAddSetSum` は加算と代入を混ぜて使えますが、乗算はできません。`RangeAffineSum` は乗算を含む作用を扱えますが、乗算で大小関係が変わるので最小・最大は持ちません。3 種類は互いに組み合わせられません。当てはまらない作用や集計は、`LazySegtree` / `LazySegtreeFor` で自分で定義します。
+
 ## 共通の操作
 
-3 種類とも、次の操作を持ちます。$N$ は `size()` です。`prod`、`max_right`、`min_left` は内部で遅延を伝播するので `const` ではありません。
+3 種類とも、次の操作を持ちます。$N$ は `size()` です。`prod` と `all_prod` は `const` で、遅延を書き戻しません。`max_right` と `min_left` は探索する経路の遅延を伝播するので `const` ではありません。`get`、`sum`、`min`、`max`、`ones`、`inversions`、`longest` など個別の関数も `const` ではありません。
 
 | 操作 | 内容 | 時間 |
 | --- | --- | --- |
@@ -157,10 +317,22 @@ class RangeAffineSum;
 
 ## 計算量とメモリ
 
-構築は $O(N)$、`add`、`assign`、`apply`、`flip` などの区間更新と、`prod`、`sum`、`get` などの集計は $O(\log N)$ です。`all_prod` は $O(1)$、`size` と `empty` も $O(1)$ です。木と遅延の配列は、どちらも $O(N)$ です。更新と集計は、区間の両端を通る経路の節点だけで遅延を伝播します。区間が全体のときは根だけを使うので、更新も集計も $O(1)$ です。作用が恒等（`add(l, r, 0)` や `apply(l, r, 1, 0)` など）のときは、何もしません。
+構築は $O(N)$、`add`、`assign`、`apply`、`flip` などの区間更新と、`prod`、`sum`、`get` などの集計は $O(\log N)$ です。`all_prod` は $O(1)$、`size` と `empty` も $O(1)$ です。木と遅延の配列は、どちらも $O(N)$ です。
+
+遅延の扱いは操作ごとに違います。
+
+- 区間更新は、区間の両端を通る経路の節点だけを子へ伝播してから作用させ、同じ経路を再計算します。
+- 点への `set`・`apply` と、`max_right`・`min_left` は、通る経路の節点だけを伝播します。`to_vector` は全体を一度だけ伝播します。
+- `prod`、`get`、`all_prod` は何も書き換えません（`const`）。未伝播の作用は、下から順に部分積へ重ねて読みます。
+
+区間が全体のときは根だけを使うので、更新も集計も $O(1)$ です。作用が恒等のとき（`add(l, r, 0)` や `apply(l, r, 1, 0)`、`LazySegtreeFor` で `id` を渡して `f == id()` など）は、何もしません。
 
 ## Verify
 
 - `RangeFlip`: AtCoder ABC322 F（`tests/verify/segment_variants/abc322_f.test.cpp`）
 - `RangeAffineSum<atcoder::modint998244353>`: Library Checker Range Affine Range Sum（`tests/verify/segment_variants/range_affine_range_sum.test.cpp`）
+- `LazySegtree<Mint, op, e, Affine, mapping, composition, id>`: Library Checker Range Affine Range Sum。作用 `Affine` は `==` で比較でき、`mapping(f, x, len)` が `f.a * x + f.b * len` を返す（`tests/verify/generic_lazy_segtree/range_affine_range_sum.test.cpp`）
+- `LazySegtreeFor<ReplaceDigits>`: AtCoder ACL Beginner Contest E Replace Digits。`S` は値と桁の冪の組で `op` は非可換、`F` は `int`、`id` は省略、`mapping` が `len` を使い、`(n, x)` で葉を作る（`tests/verify/generic_lazy_segtree/abl_e.test.cpp`）
 - 回帰テスト: `tests/segment_variants.cpp`。3 種類を独立した素朴な計算と比較する（`RangeAddSetSum` の Verify はこのテストのみ）。`long long` の極端な値や `short`、`unsigned long long` の確認も含む。
+- 回帰テスト: `tests/generic_lazy_segtree.cpp`。`LazySegtree` / `LazyAction` / `LazySegtreeFor` を素朴な計算と比較する。空の木と不正な長さ（`std::length_error`）、長さ $2^k-1,2^k,2^k+1$ での全体作用と `max_right` / `min_left`、`const` 参照からの `get` / `prod` / `all_prod`、`set`・点作用・`to_vector`・`clear` を混ぜたランダム列、`S` と `F` が既定構築も比較もできない非可換な文字列、`false` も有効な作用になる `id` なしの `bool` を確認する。
+- 回帰テスト: `tests/generic_lazy_tree.cpp`。同じ作用を `LazySegtreeFor` と `HeavyLightLazyFor` に渡し、頂点・辺の両モードで、パスと部分木の積を愚直な計算と照合する。部分木の積は、配列の `LazySegtreeFor` の区間積とも比較する。
