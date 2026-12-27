@@ -13,7 +13,7 @@ documentation_of: //DataStructure/TopkSumStructure.hpp
 | 配列の添字を指定して値を更新（`set`、`add`）するたびに、大きい方（小さい方）から $k$ 個の和を求める | `IndexedMaxTopkSum<T, Sum>`（`IndexedMinTopkSum<T, Sum>`） |
 | 追加だけで $k$ が固定。各時点の $k$ 番目の値や和を求める | `StaticMaxTopkSum<T, Sum>`（`StaticMinTopkSum<T, Sum>`） |
 | 追加・削除する多重集合の中央値と、中央値からの絶対偏差の和を求める | `MedianSum<T, Sum>` |
-| 入りうる値が先にすべて分かる。クエリごとに $k$ を変える、順位や順位の区間の和を求める、同じ値をまとめて追加・削除する | `CompressedTopkSum<T, Sum>` |
+| 入りうる値が先にすべて分かる。クエリごとに $k$ を変える、順位の区間や値の範囲の和を求める、ある値からの絶対偏差の和や中央値を求める、同じ値をまとめて追加・削除する | `CompressedTopkSum<T, Sum>` |
 
 Max は大きい方、Min は小さい方から選び、ほかの API は同じです。`T` は要素の型、`Sum` は和の型で、省略すると `T` です。要素の和が `T` に収まらないときは、`Sum` に `long long` などを指定します（後述の「和の型」）。添字と順位は 0 始まりです。
 
@@ -198,6 +198,50 @@ int main() {
 false 50
 ```
 
+### 値の範囲の和・偏差和・中央値（CompressedTopkSum）
+
+順位で区切る `sum_range(l, r)` に対し、値で区切るのが `range_sum(lo, hi)` です。しきい値は候補に含まれていなくてもかまいません。
+
+```cpp
+#include <iostream>
+#include <vector>
+#include "DataStructure/TopkSumStructure.hpp"
+
+int main() {
+    const std::vector<int> a = {6, 1, 9, 3, 3};
+    CompressedTopkSum<int, long long> s(a);  // 入れる値をそのまま候補にする
+    for (int x : a) s.insert(x);             // {1, 3, 3, 6, 9}
+    std::cout << s.count_lt(3) << ' ' << s.count_le(3) << '\n';
+    std::cout << s.sum_lt(4) << ' ' << s.sum_le(100) << '\n';
+    auto [cnt, sum] = s.count_sum_lt(7);
+    std::cout << cnt << ' ' << sum << '\n';
+    std::cout << s.sum_range(1, 3) << ' ' << s.range_freq(2, 7) << ' ' << s.range_sum(2, 7) << '\n';
+    std::cout << s.abs_sum(5) << '\n';
+    std::cout << s.median() << ' ' << s.upper_median() << ' ' << s.median_cost() << '\n';
+    s.insert(6);                             // {1, 3, 3, 6, 6, 9}
+    std::cout << s.median() << ' ' << s.upper_median() << ' ' << s.median_cost() << '\n';
+}
+```
+
+結果です。
+
+- 1 行目は、3 未満が 1 個（1）、3 以下が 3 個（1、3、3）です。
+- 2 行目は、4 未満の和が 1 + 3 + 3、100 以下の和が全体の和です。`100` は候補になく、最大の候補より大きくても構いません。
+- 3 行目は、7 未満の 4 個（1、3、3、6）とその和 13 です。
+- 4 行目の `sum_range(1, 3)` は昇順の 1、2 番目の 3 + 3 です。`range_freq(2, 7)`、`range_sum(2, 7)` は値が $[2,7)$ にある 3、3、6 の個数と和です。
+- `abs_sum(5)` は $\lvert1-5\rvert+2\lvert3-5\rvert+\lvert6-5\rvert+\lvert9-5\rvert$ です。
+- 偶数個の `{1, 3, 3, 6, 6, 9}` では、下側中央値が 3、上側中央値が 6 になります。偏差和はどちらの値を中心にしても 14 です。
+
+```text
+1 3
+7 22
+4 13
+6 3 12
+13
+3 3 11
+3 6 14
+```
+
 ## 操作一覧
 
 選ぶ順は Max が大きい順、Min が小さい順です（`TopkSumStructure` では `Compare` で先になる方が先）。先頭 $\min(n,k)$ 個を「選ばれた要素」、それ以外を「残りの要素」と呼びます。型は次のとおりです。`IndexedMinTopkSum`、`IndexedMaxTopkSum` は内部名前空間 `topk_detail` の `IndexedTopkSum<T, Sum, Largest>` の別名なので、別名のほうを使ってください。
@@ -317,7 +361,15 @@ $m$ は構築時に渡した候補の個数（重複を含む）、$n$ は現在
 | `count(x)`、`contains(x)` | `x` の個数、1 個以上あるか。候補にない値は 0 個 | $O(\log(m+1))$ |
 | `kth_smallest(i)`、`kth_largest(i)` | 小さい方、大きい方から $i$ 番目の値（0 始まり）。$0\le i<n$ | $O(\log(m+1))$ |
 | `sum_smallest(k)`、`sum_largest(k)` | 小さい方、大きい方から $k$ 個の和。$k\ge0$ で、$k\ge n$ なら全体の和 | $O(\log(m+1))$ |
-| `sum_range(l, r)` | 昇順の順位 $[l,r)$ の和。$0\le l\le r\le n$ | $O(\log(m+1))$ |
+| `sum_range(l, r)` | 昇順の**順位** $[l,r)$ の和（0 始まり）。$0\le l\le r\le n$。値の範囲で区切るときは `range_sum` | $O(\log(m+1))$ |
+| `count_lt(x)`、`count_le(x)` | 値が `x` 未満、`x` 以下の個数（`int`）。`x` は候補になくてよい | $O(\log(m+1))$ |
+| `sum_lt(x)`、`sum_le(x)` | 値が `x` 未満、`x` 以下の要素の和 | $O(\log(m+1))$ |
+| `count_sum_lt(x)`、`count_sum_le(x)` | 上の個数と和の組（`std::pair<int, Sum>`） | $O(\log(m+1))$ |
+| `range_freq(lo, hi)` | 値が $[lo,hi)$ にある要素の個数（`int`）。`lo >= hi` なら 0。`lo`、`hi` は候補になくてよい | $O(\log(m+1))$ |
+| `range_sum(lo, hi)` | 値が $[lo,hi)$ にある要素の和。`lo >= hi` なら 0。`lo`、`hi` は候補になくてよい | $O(\log(m+1))$ |
+| `abs_sum(x)` | $\sum_i\lvert a_i-x\rvert$。要素がなければ 0。`x` は候補になくてよい | $O(\log(m+1))$ |
+| `median()`、`upper_median()` | 下側中央値（昇順で $\lceil n/2\rceil$ 番目）、上側中央値（$\lfloor n/2\rfloor+1$ 番目）。空でないこと | $O(\log(m+1))$ |
+| `median_cost()` | $c$ を動かしたときの $\sum_i\lvert a_i-c\rvert$ の最小値。$n\le1$ なら 0 | $O(\log(m+1))$ |
 | `sum_all()`、`size()`、`empty()` | 全体の和、要素数、空か | $O(1)$ |
 | `clear()` | 空にする。候補は保たれる | $O(m+1)$ |
 
@@ -365,6 +417,11 @@ $m$ は構築時に渡した候補の個数（重複を含む）、$n$ は現在
 - 個数が正の `insert` は、候補にない値だと `assert` で失敗します。`copies = 0` の `insert`、`erase`、`try_erase` は何もしないので、候補にない値でも構いません。`count`、`contains`、`copies > 0` の `try_erase` は、候補にない値を 0 個として扱います。クエリを先読みして、入りうる値をすべて集めてから渡します。
 - `copies` が大きくても、`insert`、`erase` の時間は変わりません。`erase` は足りないと `assert` で失敗するので、不明なら `try_erase` を使います。
 - `Sum` には、個数を掛けた和まで含めて、取得する答えが表せる型を指定します。
+- `sum_range` は順位、`range_sum`、`range_freq` は値で区間を指定します。どちらも半開区間 $[\cdot,\cdot)$ ですが、引数の意味が違うので取り違えないでください。値の閉区間 $[lo,hi]$（$lo\le hi$）の和がほしいときは、`range_sum(lo, hi + 1)` ではなく `sum_le(hi) - sum_lt(lo)` と書くと、`hi` が `T` の最大値でも溢れません。
+- `count_lt`、`count_le`、`sum_lt`、`sum_le`、`count_sum_*`、`range_freq`、`range_sum`、`abs_sum` のしきい値には、候補にない `T` の値も渡せます。比較は `<` だけで行い、`x + 1` は作りません。
+- 要素がないとき、個数と和は 0、`abs_sum(x)` と `median_cost()` も 0 です。`median()`、`upper_median()` は空では使えません（`assert`）。
+- `abs_sum(x)` は引数つきで、`MedianSum` の引数なしの `abs_sum()` とは別物です。`MedianSum::abs_sum()` と同じ値は `CompressedTopkSum` では `median_cost()` です。
+- 偏差和は値の差を足すので、`T` が `long long` で値が正負に大きく散らばると、`Sum = long long` には収まりません。このときは `CompressedTopkSum<long long, __int128>` のように `Sum` を広げます（対応する環境）。
 
 ## アルゴリズム
 
@@ -392,6 +449,10 @@ $\sum_i\lvert x_i-c\rvert$ は $c$ が中央値のとき最小で、残りの和
 
 候補を昇順・重複なしに並べ、値ごとの個数と和を Fenwick 木に持ちます。昇順で $i$ 番目の値は、木を上から降りて、個数が $i$ 以下に収まる接頭辞をまとめて飛ばして求めます。小さい方から $k$ 個の和は、その接頭辞の和に、境界の値を残りの個数だけ足したものです。大きい方から $k$ 個の和は、全体の和から小さい方 $n-k$ 個の和を引いて求めます。値ごとの個数をまとめて更新できるので、`copies` が大きくても時間は変わりません。
 
+値で区切る問い合わせは、しきい値を候補の列に二分探索して、その位置までの接頭辞の個数と和を木から読みます。`count_lt` は最初に `x` 以上になる位置、`count_le` は最初に `x` より大きくなる位置までです。`range_sum(lo, hi)` は、この接頭辞の和どうしの差です。
+
+絶対偏差の和は、$x$ 未満の要素の個数 $c$ と和 $s$ を使い、$(xc-s)+\bigl((\text{全体の和}-s)-x(n-c)\bigr)$ で求めます。`median_cost()` は、小さい方 $\lfloor n/2\rfloor$ 個の和 $h$ を使い、$\text{全体の和}-2h$ です。奇数個のときは、中央値の分を 1 回引きます。
+
 ## Verify
 
 AtCoder の問題は公開サンプルで確認しています。提出が AC になることを確認したものではありません。
@@ -402,5 +463,6 @@ AtCoder の問題は公開サンプルで確認しています。提出が AC �
 - [ABC127 F](https://atcoder.jp/contests/abc127/tasks/abc127_f): `MedianSum` の `insert`、`median()`、`abs_sum()`（`tests/verify/topk/abc127_f.test.cpp`）
 - [ABC287 G](https://atcoder.jp/contests/abc287/tasks/abc287_g): `CompressedTopkSum` の個数つきの `insert`、`erase` と `sum_largest`（`tests/verify/topk/abc287_g.test.cpp`）
 - [Library Checker Double-Ended Priority Queue](https://judge.yosupo.jp/problem/double_ended_priority_queue): `CompressedTopkSum` の `kth_smallest`、`kth_largest`、`erase`（`tests/verify/topk/double_ended_priority_queue.test.cpp`）
+- [ABC255 D](https://atcoder.jp/contests/abc255/tasks/abc255_d): `CompressedTopkSum` の `abs_sum(x)`。各クエリ $x$ について $\sum_i\lvert a_i-x\rvert$ を出力（`tests/verify/contest_hld_topk/abc255_d.test.cpp`）
 
-回帰テストの `tests/topk.cpp`、`tests/topk_indexed.cpp`、`tests/topk_compressed.cpp` は、乱数で作った操作列の結果を、並べ替えた配列から求めた値と突き合わせます。
+回帰テストの `tests/topk.cpp`、`tests/topk_indexed.cpp`、`tests/topk_compressed.cpp` は、乱数で作った操作列の結果を、並べ替えた配列から求めた値と突き合わせます。`tests/contest_hld_topk.cpp` は、`CompressedTopkSum` の個数・和・値域・偏差和・中央値を、乱数で作った多重集合の愚直な計算と比べます。`long long` の最小値・最大値を使った境界の場合と、候補が空の場合も確認します。

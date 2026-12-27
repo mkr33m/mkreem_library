@@ -16,10 +16,15 @@ documentation_of: //Graph/Graph.hpp
 | 重みが非負 | `Dijkstra` |
 | 負の重みがある（始点が一つ） | `bellman_ford` / `bellman_ford_with_negative_cycle` |
 | 全頂点対の距離（$N$ が小さいとき） | `warshall_floyd` |
+| 終点が一つで、経路も欲しい（確定したら探索を止める） | `bfs_to` / `bfs01_to` / `dijkstra_to` |
 | 辺数が最短の経路の本数 | `count_shortest_paths`（重みは無視） |
+| 正の整数重みの最短路の本数 | `count_weighted_shortest_paths` |
+| 正の整数重みで、最短路になる辺だけの DAG | `shortest_path_dag` |
 | DAG の最長路・経路数 | `dag_longest_path` / `dag_path_count` |
 
-`BFS`、`BFS01`、`Dijkstra` と `count_shortest_paths` は、始点を複数まとめて渡す多始点にも対応します。
+`BFS`、`BFS01`、`Dijkstra`、小文字の `bfs`、`bfs01`、`dijkstra`、`count_shortest_paths` などは、始点を複数まとめて渡す多始点にも対応します。大文字の `BFS`、`BFS01`、`Dijkstra` は `std::pair`（距離と直前の辺）、小文字は `SearchResult` を返し、`trace = false` で直前の辺の配列を省けます。
+
+入力は、従来の標準入力版（`read(M, ...)` と `std::cin`）に加えて、名前付きの `read_undirected`、`read_weighted_directed` などと、[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) を渡す版があります。詳しくは「入力」の節にあります。
 
 ## 使用例
 
@@ -87,6 +92,30 @@ int main() {
 }
 ```
 
+`FastIO` で重み付き有向グラフを読み、始点から終点への最短路を出力する例です。頂点が $0$ 始まりの入力なので、`padding` は $0$ です。
+
+```cpp
+#include "Graph/Graph.hpp"
+#include "Others/FastIO.hpp"
+
+int main() {
+    FastIO io;
+    int n, m, s, t;
+    if (!io.read(n, m, s, t)) return 1;
+    Graph<long long> g(n);
+    if (!g.read_weighted_directed(io, m, 0)) return 1;  // 各行 u v w
+    const auto route = g.dijkstra_to(s, t);
+    if (!route.reachable()) {
+        io.write(-1);
+        return 0;
+    }
+    io.writeln(route.distance, route.path.size());
+    for (const auto& e : route.path) io.writeln(e.from, e.to);
+}
+```
+
+入力 `3 3 0 2`、`0 1 4`、`1 2 3`、`0 2 9`（各行は改行区切り）では、`7 2`、`0 1`、`1 2` を各行に出力します。
+
 ## 操作早見表
 
 $N$ は頂点数、$M$ は `add_edge` と `add_directed_edge` で追加した辺の本数です。無向辺は隣接リストに二つ入りますが、$M$ は $1$ 本と数えます。
@@ -96,6 +125,7 @@ $N$ は頂点数、$M$ は `add_edge` と `add_directed_edge` で追加した辺
 | `Graph(N)` | 頂点数 $N$、辺なしのグラフを作る | $O(N+1)$ |
 | `add_edge(u, v, w)` / `add_directed_edge(u, v, w)` | 無向辺 / 有向辺を追加する（既定の重みは $1$） | 償却 $O(1)$ |
 | `read(M, weighted, directed, padding)` | 標準入力から $M$ 本の辺を読む | 償却 $O(M+1)$ |
+| `read_undirected` / `read_directed` / `read_weighted_undirected` / `read_weighted_directed` | 向きと重みを名前で選んで $M$ 本読む。`FastIO` などを渡す版は読めたかを返す | 償却 $O(M+1)$ |
 | `size()` / `edge_count()` | 頂点数 / 辺数 | $O(1)$ |
 | `operator[](v)` | 頂点 `v` から出る辺の列 | $O(1)$ |
 | `edges()` | 辺 ID 順に一辺一要素の配列 | $O(N+M+1)$ |
@@ -103,11 +133,15 @@ $N$ は頂点数、$M$ は `add_edge` と `add_directed_edge` で追加した辺
 | `BFS` | 各辺を長さ $1$ として最短距離と直前の辺 | $O(S+N+M)$ |
 | `BFS01` | 重み $0$ か $1$ の最短距離と直前の辺 | $O(S+N+M)$ |
 | `Dijkstra` | 非負重みの最短距離と直前の辺 | 64 bit 以下の整数型: $O(S+(N+M)w)$、他: $O(S+(N+M)\log(N+M+2))$ |
+| `bfs` / `bfs01` / `dijkstra` | 小文字版。`SearchResult` を返し、`trace` で直前の辺を省ける | 大文字と同じ |
+| `bfs_to` / `bfs01_to` / `dijkstra_to` | 終点が確定したら止め、距離と経路を `Route` で返す | 上界は大文字と同じ |
 | `bellman_ford` | 負辺ありの最短距離と、負閉路が影響するか | $O(N(M+1))$ |
 | `bellman_ford_with_negative_cycle` | 同上。頂点ごとの影響の有無も返す | $O(N(M+1))$ |
 | `warshall_floyd` | 全頂点対の最短距離 | $O(N^3+M)$ |
 | `path(start, target, prev)` / `path(target, prev)` | 最短路探索の `prev` から辺列を復元 | 経路長 $k$ に対し $O(k+1)$ |
 | `count_shortest_paths` | 辺数が最短の経路の本数（重みは無視） | $O(S+N+M)$ |
+| `count_weighted_shortest_paths` | 正の整数重みの最短距離と、その経路の本数 | `Dijkstra` と同じ |
+| `shortest_path_dag(starts, target)` | 正の整数重みの最短路になる辺だけの DAG | `Dijkstra` と同じ |
 | `topological_sort(lexicographical)` | トポロジカル順序と、DAG か・一意か | $O(N+M)$、辞書順は $O(M+N\log(N+2))$ |
 | `dag_longest_path(start)` | DAG の最長路（重みの和が最大） | $O(N+M)$ |
 | `dag_path_count(start)` | DAG の `start` からの経路数 | $O(N+M)$ |
@@ -166,12 +200,55 @@ Graph reversed() const;
 - `Graph(N)` は $N\ge0$ 頂点で辺のないグラフを作ります。時間・空間 $O(N+1)$。デフォルト構築では頂点数 $0$ のグラフを作ります。
 - `add_edge` は無向辺、`add_directed_edge` は有向辺を追加します。追加は償却 $O(1)$ 時間です。無向辺は両端の隣接リストに同じ ID で入ります。自己ループを `add_edge` で追加すると、同じ頂点の隣接リストに二本入ります。
 - `add_edge` の引数に、隣接リストの要素（`g[v][i].to` など）を渡しても安全です。端点は、隣接リストが再確保される前に読み取ります。ただし、追加すると `g[v]` への参照やイテレータは使えなくなることがあります。
-- `read` は標準入力から `M` 本の辺を追加します。各行を `u v` または `weighted` が真なら `u v w` として読み、両端から `padding` を引きます。`directed` が真なら有向辺として追加します。償却 $O(M+1)$ 時間です。
+- `read` は標準入力から `M` 本の辺を追加します。各行を `u v` または `weighted` が真なら `u v w` として読み、両端から `padding` を引きます。`directed` が真なら有向辺として追加します。償却 $O(M+1)$ 時間です。名前付きの版と読み取り器を渡す版は、次の「入力」の節にあります。
 - `size` は頂点数、`edge_count` は辺数、`operator[]` は隣接リストへの参照を $O(1)$ 時間で返します。直接変更する場合は端点と辺 ID の整合性を保つ必要があります。
 - `edges` は辺 ID 順に一辺につき一要素を返します。無向辺では端点の大きい方から出る向きが残ります。全隣接リストを走査するため時間 $O(N+M+1)$、返り値の空間 $O(M+1)$ です。
 - `reversed` は全ての辺の向きを逆にしたグラフを返します。辺 ID、重み、`is_weighted` は保たれます。無向辺は両方向とも残るので、向きの入れ替えで形は変わりません。
 
 公開フラグ `is_weighted` の初期値は偽で、重みが $1$ 以外の辺を加えたとき、または重み付き入力を読んだときに真になります。グラフの保持空間は $O(N+M+1)$ です。
+
+## 入力
+
+```cpp
+// 標準入力（std::cin）から読む。戻り値はない。
+void read(const int& M, bool weighted = false, bool directed = false, int padding = 1);
+void read_undirected(int m, int padding = 1);
+void read_directed(int m, int padding = 1);
+void read_weighted_undirected(int m, int padding = 1);
+void read_weighted_directed(int m, int padding = 1);
+
+// 読み取り器 io から読む。M 本読めたら true。
+template <class Reader>
+bool read(Reader& io, int m, bool weighted = false, bool directed = false, int padding = 1);
+template <class Reader> bool read_undirected(Reader& io, int m, int padding = 1);
+template <class Reader> bool read_directed(Reader& io, int m, int padding = 1);
+template <class Reader> bool read_weighted_undirected(Reader& io, int m, int padding = 1);
+template <class Reader> bool read_weighted_directed(Reader& io, int m, int padding = 1);
+```
+
+`read_*` は `read(m, weighted, directed, padding)` の短い書き方です。名前の `undirected` / `directed` が辺の向き、`weighted` が重み付き（各行 `u v w`）です。重みなしの辺は重み $1$ で追加します。どの版も、各行の両端から `padding` を引きます。既定は $1$（頂点が $1$ 始まりの入力）で、$0$ 始まりなら $0$ を渡します。
+
+- 読み取り器を渡さない版は `std::cin` から読み、戻り値がありません。入力が尽きたら、そこで黙って止まります。それまでに読んだ辺は追加済みです。
+- 読み取り器を渡す版は、`m` 本全て読めたら `true` を返します。途中で読めなくなったら `false` を返し、読み切れなかった行の辺は追加しません。それ以前の辺は残ります。
+- 読み取り器は、`int` の変数二つを受ける `io.read(u, v)`（重み付きならさらに `T` の変数を受ける `io.read(w)`）で読み、成功を `bool` に変換できる値で返す型です。[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) をそのまま渡せます。`std::cin` などの `std::istream` は渡せません。
+- 重みなしの入力は重みを読みません。そのため `Graph<double>` や `Graph<__int128>` でも `FastIO` で読めます。重み付きの入力を `FastIO` で読むには、`T` が 64 bit 以下の整数型である必要があります。
+- `FastIO` はバッファに先読みするので、同じ入力に `std::cin` や `scanf` を混在させません。
+
+```cpp
+#include "Graph/Graph.hpp"
+#include "Others/FastIO.hpp"
+
+int main() {
+    FastIO io;
+    int n, m;
+    if (!io.read(n, m)) return 1;       // 入力が空なら 1 で終了
+    Graph<> g(n);
+    if (!g.read_undirected(io, m)) return 1;  // 頂点は 1 始まり。足りない行があれば false
+    io.write(g.edge_count());
+}
+```
+
+入力 `3 2`、`1 2`、`2 3` では `2` を出力します。
 
 ## 最短路と経路復元
 
@@ -217,6 +294,57 @@ std::vector<Edge> path(int target, const std::vector<Edge>& prev) const;
 - `BFS01` は、走査した辺（到達可能な頂点から出る辺）の重みが $0$ か $1$ であることを `assert` で検査します（`NDEBUG` では検査しません）。
 - `Dijkstra` は、走査した辺の重みが負だと `std::invalid_argument` を送出します。検査されるのは、到達可能な頂点から出る辺だけです。
 
+### 小文字版と終点での打切り
+
+```cpp
+struct SearchResult {
+    std::vector<T> dist;
+    std::vector<Edge> prev;
+    bool reachable(int v) const;
+    std::vector<Edge> path_to(int v) const;
+};
+struct Route {
+    T distance;
+    std::vector<Edge> path;
+    bool reachable() const;
+};
+
+template <class Sources = std::initializer_list<int>>
+SearchResult bfs(const Sources& starts, bool trace = true) const;   // bfs01, dijkstra も同様
+template <class Sources = std::initializer_list<int>>
+Route bfs_to(const Sources& starts, int target, bool trace = true) const;   // bfs01_to, dijkstra_to も同様
+```
+
+`bfs`、`bfs01`、`dijkstra` は大文字の `BFS`、`BFS01`、`Dijkstra` と同じ探索を、`SearchResult` で返します。`starts` は頂点一つ（`g.dijkstra(0)`）、`std::vector<int>`、`{0, 3}` のいずれかで、多始点の扱い、番兵、重みの前提は大文字と同じです。
+
+- `dist` は大文字の距離配列と同じです。`reachable(v)` は `v` の距離が到達不能の値（`T` の最大値）でないかを返します。
+- `path_to(v)` は、始点側から順の辺列を返します。`v` が始点か到達不能なら空です。`Graph` を参照せず、`SearchResult` だけで復元できます。
+- `trace` が真（既定）なら `prev` に直前の辺を持ちます。偽なら `prev` は空で、$N$ 個の `Edge` を確保しません。この場合の `path_to` は `std::logic_error` を送出するので、距離だけが必要なときに使います。
+- `bfs_to`、`bfs01_to`、`dijkstra_to` は、`target` の距離が確定した時点で探索を止めます。`distance` は始点から `target` までの距離で、到達不能なら `T` の最大値です。`reachable()` は、`distance` が到達不能の値でないかを返します。他の頂点の途中の距離は返しません。
+- `Route::path` は、`target` が始点か到達不能なら空です。`trace` が偽でも空になるので、`trace = false` では `distance` だけを使います。
+- 打ち切っても、最悪の時間は大文字と同じです。各呼び出しで距離配列 $O(N)$ を確保するので、同じ始点から多数の終点を調べるときは、`dijkstra` を一度だけ呼んで `dist` を引きます。
+- `Dijkstra` の負の重みや `BFS01` の重みの検査は、止める前に走査した辺だけが対象です。`target` の頂点から出る辺は走査しません。
+
+```cpp
+#include <iostream>
+#include "Graph/Graph.hpp"
+
+int main() {
+    Graph<long long> g(4);
+    g.add_edge(0, 1, 5);  // 辺 ID 0
+    g.add_edge(1, 2, 2);  // 辺 ID 1
+    g.add_edge(0, 2, 9);  // 辺 ID 2。頂点 3 は孤立
+
+    auto all = g.dijkstra({0, 3});        // 多始点。dist == {0, 5, 7, 0}
+    auto route = g.dijkstra_to(0, 2);     // route.distance == 7
+    // route.path は辺 0→1（ID 0）、1→2（ID 1）
+    auto light = g.dijkstra(0, false);    // prev を作らない
+    // light.reachable(3) == false。light.path_to(2) は std::logic_error
+
+    std::cout << all.dist[2] << ' ' << route.path.size() << ' ' << route.reachable() << '\n';  // 7 2 1
+}
+```
+
 ## 辺数が最短の経路の本数
 
 ```cpp
@@ -243,6 +371,52 @@ int main() {
     auto [hops, ways] = g.count_shortest_paths(0);
     // hops == {0, 1, 1, 2}、ways == {1, 1, 1, 3}
     std::cout << ways[3] << '\n';  // 3
+}
+```
+
+## 正の整数重みの経路数と最短路 DAG
+
+```cpp
+template <class Count = long long, class Sources = std::initializer_list<int>>
+std::pair<std::vector<T>, std::vector<Count>> count_weighted_shortest_paths(const Sources& starts) const;
+
+struct ShortestPathDAG {
+    std::vector<T> dist;
+    std::vector<int> vertices;
+    std::vector<std::vector<Edge>> out;
+    bool contains(int v) const;
+};
+template <class Sources = std::initializer_list<int>>
+ShortestPathDAG shortest_path_dag(const Sources& starts, int target = -1) const;
+```
+
+どちらも、辺の重みを使った最短路を扱います。`T` は整数型（浮動小数点数は `static_assert` で拒否）で、走査する辺の重みが全て $1$ 以上である必要があります。重みが $0$ か負の辺を走査すると `std::invalid_argument` を送出します。重みが正なら、`Dijkstra` で距離が確定した順が、最短路になる辺だけを集めた DAG のトポロジカル順になります。`starts` は小文字の `dijkstra` と同じく、頂点一つ、`std::vector<int>`、`{0, 3}` のいずれかです。
+
+- `count_weighted_shortest_paths` は、`Dijkstra` と同じ距離配列と、その距離を達成する経路の本数を返します。始点の本数は $1$、到達不能な頂点は $0$ です。平行辺は別々に数えます。多始点では、各頂点への最短距離を達成する全ての始点からの本数を合算します。
+- `Count` は `count_shortest_paths` と同じ扱いで、有界な整数型で和が範囲を超えると `std::overflow_error` を送出します。本数が $2^{63}$ を超えそうなら `Count` を広げます。`atcoder::modint1000000007` のような剰余の型も指定でき、その場合は桁あふれの検査をしません。
+- `shortest_path_dag` は、始点から到達できる頂点と、最短路上の辺（`dist[to] == dist[from] + cost` を満たす辺）を返します。`vertices` は距離の小さい順の頂点列で、そのままトポロジカル順です。距離が等しい頂点の順は決まっていません。`out[v]` は `v` から出る最短路上の辺で、平行辺は別々に入り、`id` は元の辺 ID です。無向辺は、距離が増える向きだけが入ります。`contains(v)` は `v` が DAG に含まれるかです。
+- `target` を指定すると、始点から `target` への最短路のどれかに含まれる頂点と辺だけに絞ります。`target` へ届かない頂点は `vertices` と `out` から消え、`dist` も到達不能の値（`T` の最大値）になります。つまり `target` を指定したときの `dist` は、全頂点の最短距離ではありません。`target` に到達できなければ `vertices` は空です。`target` は $-1$（絞らない）または $[0,N)$ とし、`assert` で検査します。
+- 時間は `Dijkstra` と同じで、DAG の構築に $O(N+M)$、追加空間 $O(N+M)$ です。
+
+```cpp
+#include <iostream>
+#include "Graph/Graph.hpp"
+
+int main() {
+    Graph<long long> g(5);
+    g.add_edge(0, 1, 1);  // 辺 ID 0
+    g.add_edge(0, 2, 1);  // 辺 ID 1
+    g.add_edge(1, 3, 2);  // 辺 ID 2
+    g.add_edge(2, 3, 2);  // 辺 ID 3
+    g.add_edge(3, 4, 1);  // 辺 ID 4
+    g.add_edge(0, 3, 5);  // 辺 ID 5。最短路にならない
+
+    auto [dist, ways] = g.count_weighted_shortest_paths(0);
+    // dist == {0, 1, 1, 3, 4}、ways == {1, 1, 1, 2, 2}
+    auto dag = g.shortest_path_dag(0, 3);
+    // 頂点 3 への最短路になる頂点 0, 1, 2, 3 だけ。頂点 4 は含まない
+    // dag.out[0] は辺 ID 0 と 1、dag.out[1] は ID 2、dag.out[2] は ID 3、dag.out[3] は空
+    std::cout << ways[4] << ' ' << dag.vertices.size() << ' ' << dag.contains(4) << '\n';  // 2 4 0
 }
 ```
 
@@ -469,11 +643,15 @@ int main() {
 - `connected_components` と `minimum_spanning_forest` は内部で [UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/UnionFind.hpp.html) を使うため、`Graph/Graph.hpp` は `DataStructure/UnionFind.hpp` を include します。
 - 橋、関節点、二重辺連結成分は [Lowlink](https://mkr33m.github.io/mkreem_library/Graph/Lowlink.hpp.html)、二部グラフの最大マッチングと最小点被覆は [BipartiteMatching](https://mkr33m.github.io/mkreem_library/Graph/BipartiteMatching.hpp.html) を使います。
 - 実装の確認は `tests/graph_extensions.cpp` で、全探索などの別実装と比較しています。強連結成分分解は `tests/connectivity_geometry.cpp` で、乱数で作った有向グラフの到達可能性と、`scc`、`scc_ids`、`can_reach_cycle` の結果を比べます。成分番号の向き、自己ループ、多重辺、隣接リストの要素を渡した `add_edge` も確認します。頂点数 $2\times10^5$ の一本道とその閉路でも動きます。
+- 名前付きの入力、小文字の最短路、正の整数重みの経路数と最短路 DAG は `tests/contest_graph_io.cpp` で確認しています。小さな有向・無向混在グラフを乱数で $1500$ 個作り、単純路を全て列挙した結果と、各 API の距離・経路・本数・DAG を比べます。`FastIO` での入力が途中で尽きる場合、`LLONG_MAX` に近い重み、重み $0$ の辺、本数の桁あふれ、`Graph<double>` も確認します。
 
 ## Verify
 
 - 強連結成分分解: Library Checker Strongly Connected Components（`tests/verify/connectivity_geometry/scc.test.cpp`）。`read(m, false, true, 0)` で有向辺を読み、`scc()` の成分数と `groups` をそのまま出力します。
 - 最短路: Library Checker Shortest Path（`tests/verify/graph_extensions/shortest_path.test.cpp`）
+- 最短路と `FastIO`: 同じ問題を `read_weighted_directed(io, m, 0)` と `dijkstra_to` で解きます（`tests/verify/contest_graph_io/shortest_path.test.cpp`）。
+- 重み付きの経路数: AtCoder ABC021 C（`tests/verify/contest_graph_io/abc021_c.test.cpp`）。`count_weighted_shortest_paths<atcoder::modint1000000007>` で本数を求めます。
+- 最短路 DAG: AtCoder ABC375 G（`tests/verify/contest_graph_io/abc375_g.test.cpp`）。`shortest_path_dag(0, n - 1)` の `vertices` と `out` で、最短路が必ず通る辺を判定します。
 - 有向閉路の復元: Library Checker Cycle Detection（`tests/verify/graph_extensions/cycle_detection.test.cpp`）
 - 無向閉路の復元: Library Checker Cycle Detection (Undirected)（`tests/verify/graph_extensions/cycle_detection_undirected.test.cpp`）
 - 最小全域木: Library Checker Minimum Spanning Tree（`tests/verify/graph_extensions/minimum_spanning_tree.test.cpp`）
