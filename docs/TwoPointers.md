@@ -11,7 +11,7 @@ documentation_of: //Algorithm/TwoPointers.hpp
 
 | 条件の向き | 例 | 使うもの |
 | --- | --- | --- |
-| 区間を縮めても成り立つ | 非負の和が $B$ 以下、種類数が $k$ 以下、重複がない、gcd が $1$ より大きい | `max_right_all`、`count_subarrays`、`longest_subarray` |
+| 区間を縮めても成り立つ | 非負の和が $B$ 以下、種類数が $k$ 以下、重複がない、正整数列の gcd が $1$ より大きい | `max_right_all`、`count_subarrays`、`longest_subarray` |
 | 区間を広げても成り立つ | 非負の和が $B$ 以上、特定の値を含む | `min_right_all`、`shortest_subarray` |
 
 文字列や `std::vector` の「種類数が $k$ 以下」「重複がない」は、`max_right_at_most_k` / `max_right_distinct` が専用です。条件が単調でないと結果は不正になります。検査はありません。
@@ -67,7 +67,7 @@ int main() {
     const std::vector<int> a = {6, 10, 15, 7, 21};
     SWAG<M::S, M::op, M::e> q;                // 現在の区間の gcd
 
-    // gcd が 1 より大きい区間（縮めても成り立つ）
+    // gcd が 1 より大きい区間（正整数列なら縮めても成り立つ。0 を含むと [0, 2] → [0] で崩れる）
     auto can_add = [&](int i) { return M::op(q.prod(), a[i]) > 1; };
     auto add = [&](int i) { q.push(a[i]); };
     auto remove = [&](int) { q.pop(); };
@@ -81,7 +81,7 @@ int main() {
 
 ### 円環
 
-`circular = true` を渡すと、末尾の次を先頭とみなします。返す右端は折り返さず、$l<r\le l+n$ の範囲です。
+`circular = true` を渡すと、末尾の次を先頭とみなします。返す右端は折り返さず、非空の解については $l<r\le l+n$ の範囲です。解がないときは、最大版（`max_right_all`）は $l$、最小版（`min_right_all`）は $-1$ です。
 
 ```cpp
 #include <utility>
@@ -205,7 +205,7 @@ template <class Sequence> std::vector<int> max_right_distinct(const Sequence& a)
 
 ### 最長・最短・個数の集計
 
-`count_subarrays`、`longest_subarray`、`shortest_subarray` のコールバック版は、右端の列を作りません。追加領域は $O(1)$ です。すでに `right` があるなら、`right` を受け取る版を使います。`max_right_all`、`max_right_at_most_k`、`max_right_distinct` の結果には `count_subarrays(right)` と `longest_subarray(right)`、`min_right_all` の結果には `shortest_subarray(right)` を使います。`min_right_all` の結果を `count_subarrays(right)` に渡してはいけません。$-1$ が含まれるためです。
+`count_subarrays`、`longest_subarray`、`shortest_subarray` のコールバック版は、右端の列を作りません。追加領域は $O(1)$ です。すでに `right` があるなら、`right` を受け取る版を使います。`max_right_all`、`max_right_at_most_k`、`max_right_distinct` の結果には `count_subarrays(right)` と `longest_subarray(right)`、`min_right_all` の結果には `shortest_subarray(right)` を使います。`min_right_all` の結果を `count_subarrays(right)` に渡してはいけません。$-1$ の有無によらず、最小の右端の列では $r-l$ が条件を満たす区間の個数を表さないためです。
 
 ## 計算量と制約
 
@@ -220,9 +220,9 @@ template <class Sequence> std::vector<int> max_right_distinct(const Sequence& a)
 
 ## アルゴリズムの要点
 
-状態は常に $[l,r)$ だけを表します。$l$ を進めるときは `remove(l)`、$r$ を進めるときは `add(i)` を呼びます。条件が単調なので、各 $l$ の右端は $l$ について減りません。$r$ は戻らず、$l$ と $r$ は高々 $n$ 回（円環では $2n$ 回）しか進みません。
+状態は常に $[l,r)$ だけを表します。$l$ を進めるときは `remove(l)`、$r$ を進めるときは `add(i)` を呼びます。条件が単調なので、走査中の内部の右端 $r$ は減りません。返り値の `right` は、`min_right_all` の $-1$ を含むため、非減少とは限りません。$r$ は戻らず、$l$ と $r$ は高々 $n$ 回（円環では $2n$ 回）しか進みません。
 
-`max_right_all` 系は、`can_add(r)` が真の間 $r$ を進めます。止まったところが `right[l]` です。`min_right_all` 系は、状態が空なら 1 要素を足してから、`ok()` が真になるまで $r$ を進めます。末尾まで進んでも偽なら $-1$ です。
+`max_right_all` 系は、`can_add(r)` が真の間 $r$ を進めます。止まったところが `right[l]` です。単体の $a[l]$ すら足せないときは、追加も削除もせずに次の $l$ へ進みます。円環では、コールバックに折り返した添字を渡します。`min_right_all` 系は、状態が空なら 1 要素を足してから、`ok()` が真になるまで $r$ を進めます。末尾まで進んでも偽なら $-1$ です。
 
 ## 注意
 

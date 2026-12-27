@@ -118,7 +118,7 @@ int main() {
 | `A(shape)`、`A(shape, x)` | `shape` は `std::array<int, D>` |
 | `A({n_0, ..., n_{D-1}})`、`A({n_0, ..., n_{D-1}}, x)` | 波括弧で長さを並べる書き方 |
 
-長さの引数は整数型ならどれでも、軸ごとに型が違っていても構いません。`std::vector` の `(個数, 値)` と違い、`Array2D<int> a(h, w)` は $h \times w$ の表です。`D = 1` のときだけ `ArrayND<int, 1> a(4, 19)` が「長さ $4$、初期値 $19$」で、`std::vector` と同じ並びになります。
+各軸を個別の引数で渡す場合、長さの引数は整数型ならどれでも、軸ごとに型が違っていても構いません。波括弧の形状指定（`A({n_0, ..., n_{D-1}})`）は `int` の配列として受けるので、`long long` などの変数からは `int` への縮小変換になりコンパイルできません。`std::vector` の `(個数, 値)` と違い、`Array2D<int> a(h, w)` は $h \times w$ の表です。`D = 1` のときだけ `ArrayND<int, 1> a(4, 19)` が「長さ $4$、初期値 $19$」で、`std::vector` と同じ並びになります。
 
 ### 要素と形
 
@@ -127,7 +127,7 @@ int main() {
 | `a(i_0, ..., i_{D-1})`、`a(pos)` | `T&`（`const` 版は `const T&`）。`pos` は `std::array<int, D>`。各添字は整数型 |
 | `a[k]` | 平坦な $k$ 番目の要素への参照。`Array2D` でも **`a[i]` は第 $i$ 行ではない** |
 | `a.index(i_0, ..., i_{D-1})`、`a.index(pos)` | `std::size_t`。平坦な添字。$D=2$ なら $i_0 \cdot \mathrm{size}(1) + i_1$、$D=3$ なら $(i_0 \cdot \mathrm{size}(1) + i_1) \cdot \mathrm{size}(2) + i_2$（行優先） |
-| `a.position(k)` | `std::array<int, D>`。`index` の逆変換 |
+| `a.position(k)` | `std::array<int, D>`（各成分が `int`）。`index` の逆変換 |
 | `a.shape()` | `std::array<int, D>`（コピー） |
 | `a.size()` | `std::size_t`。総要素数 |
 | `a.size(axis)` | `int`。軸 `axis`（$0$ 始まり）の長さ |
@@ -150,6 +150,7 @@ int main() {
 
 | 場面 | 条件 | 条件を外れたとき |
 | --- | --- | --- |
+| 次元数 | $D \ge 1$ | `static_assert` でコンパイルエラー |
 | 構築 | 各軸の長さが $0$ 以上 `INT_MAX` 以下の整数 | `std::length_error` |
 | 構築 | 総要素数が `std::vector<T>::max_size()` 以下 | `std::length_error`。メモリを確保できない場合は `std::bad_alloc` |
 | 要素・`index` | 各軸の添字 $i_k$ が $0 \le i_k <$ `size(k)` | `assert` のみ。`NDEBUG` では未定義動作 |
@@ -169,8 +170,10 @@ int main() {
 
 | 操作 | 時間 |
 | --- | --- |
-| 構築、`fill`、コピー | $O(N)$ |
-| ムーブ、`swap` | $O(1)$ |
+| 構築、コピー構築 | $O(D + N)$ |
+| `fill` | $O(N)$ |
+| ムーブ構築、`swap` | 形状の交換で $O(D)$ |
+| 代入 | コピー代入は $O(D + N)$ に加えて旧要素の破棄、ムーブ代入は $O(D)$ に加えて旧要素の破棄 |
 | `a(i, j, ...)`、`index` | $O(D)$ |
 | `position` | $O(D)$（除算を $D-1$ 回使う） |
 | `a[k]`、`row`、行の `operator[]` | $O(1)$ |
@@ -180,7 +183,7 @@ int main() {
 
 ## 注意点
 
-- 平坦な添字は `std::size_t` です。軸の長さは `int` なので、`a.index(i, j)` や `a.position(k)` の結果を `int` に入れる前に、$N$ が `int` に収まるか確かめてください。
+- 平坦な添字は `std::size_t` です。`a.index(i, j)` の戻り値や `a.size()` を `int` に入れる前に、その値が `int` に収まるか確かめてください。`a.position(k)` は各成分が `int` の配列を返すので、成分を `int` に入れる際の縮小は起きません。
 - `row` が返す参照は配列を指すだけで、所有しません。元の配列が破棄されたり、代入で置き換えられたりしたら使えません。一時オブジェクトからは取り出せない（`Array2D<int>(3, 4).row(0)` はコンパイルエラー）ようになっています。`column` の結果はコピーなので、あとで配列を変更しても影響を受けません。
 - `a.row(i)` は `auto` で受けるのが簡単です。同じ式で 2 行取るときは `auto prev = dp.row(i), next = dp.row(i + 1);` のように書けます。
 - 幅 $0$ の `Array2D<int> c(3, 0)` では `c.row(2).empty()` が真で、`begin() == end()` です。行数 $0$ の配列に `row` を呼ぶと `assert` に引っかかります。

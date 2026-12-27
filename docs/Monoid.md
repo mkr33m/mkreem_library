@@ -111,11 +111,11 @@ std::vector<typename M::S> make_leaves(const std::vector<T>& a);
 
 ## Segtree、SWAG との組み合わせ
 
-`MonoidSegtree<M>` と各別名は、`Segtree<M::S, M::op, M::e>` と同じ型です。構築の方法は型で分かれます。
+`MonoidSegtree<M>` と、`Sum` から `BitXor` の 9 種および `Affine` の専用別名（`SumSegtree<T>`、`AffineSegtree<T>` など）は、`Segtree<M::S, M::op, M::e>` そのものです。一方、`leaf` を持つ 5 種の専用別名（`MinCountSegtree`、`MaxCountSegtree`、`ArgminSegtree`、`ArgmaxSegtree`、`MaxSubarraySegtree`）は、`MonoidSegtree<M>` を継承した `LeafSegtree` です。生の値の配列や生の値での `set` を使えるのは、この `LeafSegtree` の専用型だけです。`MonoidSegtree<monoid::Argmin<int>>` には集約値 `S` を渡す必要があります。構築の方法は型で分かれます。
 
 | 作りたいもの | 書き方 |
 | --- | --- |
-| `S = T` の型（`Sum` から `BitXor`、`Affine`）を値の配列から | `SumSegtree<T> seg(a);`。`a` は `std::vector<S>` です。 |
+| `S = T` の型（`Sum` から `BitXor`）や `S = Affine<T>` の `Affine` を値の配列から | `SumSegtree<T> seg(a);`。`a` は `std::vector<S>` です（`Affine` では `std::vector<Affine<T>>`）。 |
 | `leaf` を持つ 5 種を値の配列から | `ArgminSegtree<int> seg(a);`。`a[i]` が `leaf(a[i], i)` になります。`a` の要素型が `T` と違っても、`T` に変換できればよいです（`std::vector<int>` から `MaxSubarraySegtree<long long>`）。 |
 | 葉の配列を自分で作って | `ArgminSegtree<int> seg(monoid::make_leaves<monoid::Argmin<int>>(a));` |
 | 葉を 1 つずつ生成して | `SumSegtree<long long> seg(n, f);`。`f(i)` は $i$ 番目の葉 `S` を返す関数です。中間の配列を作りません。 |
@@ -148,13 +148,13 @@ struct Rev {
 
 ### 整数の中間値
 
-`Sum`、`Product`、`MinCount` の `count`、`MaxSubarray` の各値、`Affine` の `a` と `b` は `T` の演算で計算し、オーバーフローは検査しません。符号付き整数のオーバーフローは未定義動作です。結果と途中の値が収まる型を選んでください。
+`Sum`、`Product`、`MinCount` と `MaxCount` の `count`（型は `Count`）、`MaxSubarray` の各値、`Affine` の `a` と `b` は `T`（`count` は `Count`）の演算で計算し、オーバーフローは検査しません。符号付き整数のオーバーフローは未定義動作です。結果と途中の値が収まる型を選んでください。
 
 - $|A_i|\le 10^9$、$N\le 2\times 10^5$ の区間和は `long long` にします。
 - 個数が $2^{31}$ に近づくなら `MinCountSegtree<int, long long>` のように `Count` を広げます。
 - `std::vector<int>` を `long long` の和で畳むなら、`SumSegtree<long long> seg(a.size(), [&](int i) { return a[i]; });` で広げながら作れます。`SumSegtree<long long>` に `std::vector<int>` は直接渡せません。
 - `Affine` は、剰余を取るなら modint を `T` に指定します。$2^{32}$ や $2^{64}$ での自然なオーバーフローが目的なら、符号なし整数を使います。
-- `Sum` と `Product` は、`+`、`*`、`T{}`、`T(1)` が使える型であれば modint でも使えます。
+- `Sum` は `T{}` と加算、`Product` は `T(1)` と乗算が使え、それぞれ単位元と結合律を満たす型であれば modint でも使えます。
 
 ### Gcd と Lcm
 
@@ -180,7 +180,7 @@ Segtree は内部で区間ごとの積を持つため、問い合わせない区
 
 - `Argmin`、`Argmax` は、値が等しければ小さい `index` を選びます。演算の順序や木の形に依存せず、区間の最左の最小（最大）の添字を返します。空の `index` は `-1` ですが、有効な葉の `index` が常に勝ちます。
 - 浮動小数点の `Min`、`Max` と、これらを使う型に NaN を入れないでください。結合律が成り立たなくなります。$\pm\infty$ は入れられます。
-- 浮動小数点の `Sum` は、結合の順序で丸め誤差が変わることがあります。
+- 浮動小数点の `Sum` は、結合の順序で丸め誤差が変わることがあります。`Product`、`Affine` の合成、`MaxSubarray` の和も同様で、丸めのため厳密な結合律は成り立ちません。
 
 ### 最大部分区間和の空の扱い
 
@@ -200,12 +200,13 @@ Segtree は内部で区間ごとの積を持つため、問い合わせない区
 
 | 型 | `T` の前提 |
 | --- | --- |
-| `Sum`、`Product` | `+`、`*`、`T{}`、`T(1)` が使える型。 |
+| `Sum` | `+` と `T{}` が使える型。`T{}` が加算の単位元で、加算が結合的であること。 |
+| `Product` | `*` と `T(1)` が使える型。`T(1)` が乗算の単位元で、乗算が結合的であること。 |
 | `Min`、`Max`、`MinCount`、`MaxCount`、`Argmin`、`Argmax` | `std::numeric_limits<T>` が特殊化されている型（整数、浮動小数点）。浮動小数点は NaN を除く。`Count` は個数を数えられる整数型。 |
 | `Gcd`、`Lcm` | 非負の整数型（`bool` を除く）。 |
 | `BitAnd`、`BitOr`、`BitXor` | 整数型。`BitAnd` は `bool` も可。 |
 | `MaxSubarray` | 整数または浮動小数点。途中の和が `T` に収まること。 |
-| `Affine` | `+` と `*` が使える型。modint を指定できます。 |
+| `Affine` | `+` と `*` が使え、`0` と `1` を持つ半環（分配則など）をなす型。modint を指定できます。 |
 
 - `op`、`e`、`leaf` は $O(1)$ 時間で、追加の領域を使いません。`Gcd` と `Lcm` の `op` は互除法の分だけ対数時間かかります。
 - `make_leaves` は $O(n)$ 時間・$O(n)$ 空間です。
