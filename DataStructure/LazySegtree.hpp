@@ -5,16 +5,93 @@
 #include <cassert>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+// 同じ定義を配列と HL 分解で使う。composition(f, g) は g の後に f。
+// 同じメンバを持つ構造体を直接 LazySegtreeFor 等へ渡してもよい。
+template <class Value, auto Op, auto Identity, class Update, auto Mapping, auto Composition,
+          auto Id = nullptr>
+struct LazyAction {
+    using S = Value;
+    using F = Update;
+    static constexpr auto op = Op;
+    static constexpr auto e = Identity;
+    static constexpr auto mapping = Mapping;
+    static constexpr auto composition = Composition;
+    static constexpr auto id = Id;
+};
+
 namespace lazy_segtree_detail {
 
+// 通常は未作用を別に表し、F の単位元・比較・既定構築を要求しない。
+template <class A, class = void>
+struct Tags {
+    using F = typename A::F;
+    using Tag = std::optional<F>;
+    static Tag wrap(const F& f) { return Tag(std::in_place, f); }
+    static const F& value(const Tag& f) { return *f; }
+    static bool idle(const Tag& f) { return !f; }
+    static void compose(Tag& old, const Tag& f) {
+        if (old) *old = A::composition(*f, *old);
+        else old = f;
+    }
+};
+
+// 比較可能な単位作用を明示したときはフラグと合成時の分岐を省く。
+template <class A>
+struct Tags<A, std::enable_if_t<std::is_convertible_v<
+        decltype(std::declval<const typename A::F&>() == A::id()), bool>>> {
+    using F = typename A::F;
+    struct Tag { F value = A::id(); };
+    static Tag wrap(const F& f) { return {f}; }
+    static const F& value(const Tag& f) { return f.value; }
+    static bool idle(const Tag& f) { return f.value == A::id(); }
+    static void compose(Tag& old, const Tag& f) {
+        old.value = A::composition(f.value, old.value);
+    }
+};
+
+// 非可換なパス積だけ逆順も保持する。区間長は節点に持たせない。
+template <class Action, bool Directed = false>
+struct Monoid : Tags<Action> {
+    using S = typename Action::S;
+    using F = typename Action::F;
+    struct Forward { S forward = Action::e(); };
+    struct Both { S forward = Action::e(), backward = Action::e(); };
+    using Node = std::conditional_t<Directed, Both, Forward>;
+    using Tag = typename Tags<Action>::Tag;
+    static Node leaf(const S& x) {
+        if constexpr (Directed) return {x, x};
+        else return {x};
+    }
+    static Node merge(const Node& a, const Node& b) {
+        if constexpr (Directed) {
+            return {Action::op(a.forward, b.forward), Action::op(b.backward, a.backward)};
+        } else {
+            return {Action::op(a.forward, b.forward)};
+        }
+    }
+    static S act(const F& f, const S& x, int len) {
+        if constexpr (std::is_invocable_v<decltype(Action::mapping), const F&, const S&, int>)
+            return Action::mapping(f, x, len);
+        else
+            return Action::mapping(f, x);
+    }
+    static void apply(Node& x, const Tag& f, int len) {
+        const F& g = Tags<Action>::value(f);
+        x.forward = act(g, x.forward, len);
+        if constexpr (Directed)
+            x.backward = len == 1 ? x.forward : act(g, x.backward, len);
+    }
+};
+
 // 端点をまたぐ節点だけを降ろし、更新後も同じ経路だけを再計算する。
-// 3 種類とも長さ 0 の節点は単位元。列全体の操作は根だけで処理できる。
+// 末尾の余白は単位元。列全体の操作は根だけで処理できる。
 template <class Ops>
 class Tree {
 public:
@@ -23,6 +100,8 @@ private:
     using Tag = typename Ops::Tag;
     using Id = unsigned;
     int n_, height_ = 0;
+    // 保留中の作用があり得る最大の高さ。短い区間しか更新しないときに上段を飛ばす。
+    int pending_height_ = 0;
     Id base_ = 1;
     std::vector<Node> tree_;
     std::vector<Tag> lazy_;
@@ -40,43 +119,83 @@ private:
     }
 
     void pull(Id p) { tree_[p] = Ops::merge(tree_[p * 2], tree_[p * 2 + 1]); }
-    void apply(Id p, const Tag& f) {
-        Ops::apply(tree_[p], f);
+    void apply(Id p, const Tag& f, int len) {
+        Ops::apply(tree_[p], f, len);
         if (p < base_) Ops::compose(lazy_[p], f);
     }
-    void push(Id p) {
+    void push(Id p, int h) {
         if (Ops::idle(lazy_[p])) return;
-        apply(2 * p, lazy_[p]);
-        if (tree_[2 * p + 1].len) apply(2 * p + 1, lazy_[p]);
+        // p の担当は葉の添字で [p*2^h, (p+1)*2^h)。
+        // 末尾が欠けた節点では実要素だけを数える。空の子には作用させない。
+        const Id half = Id(1) << (h - 1);
+        const Id remaining = base_ + n_ - (p << h);
+        apply(2 * p, lazy_[p], std::min(half, remaining));
+        if (remaining > half) apply(2 * p + 1, lazy_[p], std::min(half, remaining - half));
         lazy_[p] = Tag{};
     }
+    Id expose(int i) {
+        assert(0 <= i && i < n_);
+        const Id p = base_ + i;
+        for (int h = pending_height_; h > 0; --h) push(p >> h, h);
+        return p;
+    }
+    void rebuild(Id p) {
+        for (p >>= 1; p; p >>= 1) pull(p);
+    }
     struct Paths { int left, right, split; };
-    Paths descend(Id l, Id r) {
+    static int high_bit(Id x) {
+#if defined(__GNUC__) || defined(__clang__)
+        return std::numeric_limits<Id>::digits - 1 - __builtin_clz(x);
+#else
+        int h = 0;
+        while (x >>= 1) ++h;
+        return h;
+#endif
+    }
+    static int split_height(Id l, Id r) {
         // 両端の葉の最上位の相違ビットは、最小共通祖先の子の高さ。
         // 区間が祖先全体なら長さのビットが 1 段上に立ち、祖先で止まる。
         // 1 点でも長さが 1 なので x は 0 にならない。
-        Id x = (l ^ (r - 1)) | (r - l);
-#if defined(__GNUC__) || defined(__clang__)
-        const int split = std::numeric_limits<Id>::digits - 1 - __builtin_clz(x);
-#else
-        int split = 0;
-        while (x >>= 1) ++split;
-#endif
+        return high_bit((l ^ (r - 1)) | (r - l));
+    }
+    Paths descend(Id l, Id r) {
+        const int split = split_height(l, r);
         // 共通祖先は左の経路に含め、右は分岐後だけをたどる。
         // h > zeros(r) なら r >> h と (r - 1) >> h は等しい。
         const int a = std::min(zeros(l), split), b = zeros(r);
-        for (int h = height_; h > a; --h) push(l >> h);
-        for (int h = split; h > b; --h) push(r >> h);
+        for (int h = pending_height_; h > a; --h) push(l >> h, h);
+        for (int h = std::min(pending_height_, split); h > b; --h) push(r >> h, h);
         return {a, b, split};
     }
-    template <class Left, class Right>
-    static void cover(Id l, Id r, int split, Left left, Right right) {
-        // 分岐点の左右をそれぞれ端から列挙する。1 節点で覆えるときは mid == l。
-        // 各長さの立っているビット h に対し、左は l を幅 2^h で切り上げた
-        // 位置から、右は r を同じ幅で切り下げた位置までの節点を使う。
+    // 読み取りでは子へ書き戻さず、未伝播の作用を下から部分積にかける。
+    // 祖先の作用ほど新しく、上るにつれ部分積に含まれる要素数も増える。
+    void reflect(Id p, Node& x, int len) const {
+        if (!Ops::idle(lazy_[p])) Ops::apply(x, lazy_[p], len);
+    }
+    template <bool Left>
+    Node side(Id end, Id len, int split) const {
+        int h = zeros(len);
+        Id p = Left ? ((end - 1) >> h) + 1 : (end >> h) - 1;
+        Node x = tree_[p];
+        int used = 1 << h;
+        for (; h < split; ++h) {
+            if (Left ? !(p & 1) : (p & 1)) {
+                if constexpr (Left) x = Ops::merge(x, tree_[p + 1]);
+                else x = Ops::merge(tree_[p - 1], x);
+                used += 1 << h;
+            }
+            p >>= 1;
+            if (h < pending_height_) reflect(p, x, used);
+        }
+        return x;
+    }
+    Node fold(Id l, Id r) const {
+        const int split = split_height(l, r);
         const Id mid = ((r - 1) >> split) << split;
-        for (Id len = mid - l; len; len &= len - 1) left(((l - 1) >> zeros(len)) + 1);
-        for (Id len = r - mid; len; len &= len - 1) right((r >> zeros(len)) - 1);
+        Node x = side<false>(r, r - mid, split);
+        if (l != mid) x = Ops::merge(side<true>(l, mid - l, split), x);
+        for (int h = split + 1; h <= pending_height_; ++h) reflect(l >> h, x, r - l);
+        return x;
     }
     void check(int l, int r) const {
         assert(0 <= l && l <= r && r <= n_);
@@ -91,85 +210,150 @@ protected:
         while (base_ < n) { base_ *= 2; ++height_; }
         // 末尾の葉は、実データと再計算時に参照する兄弟だけを確保する。
         const Id end = base_ + n_;
-        tree_.resize(end + (end & 1));
+        tree_.resize(end + (end & 1), Node{});
         lazy_.resize(base_);
         for (int i = 0; i < n_; ++i) tree_[base_ + i] = Ops::leaf(init(i));
         for (Id i = (end - 1) / 2; i; --i) pull(i);
     }
+    Node get_node(int i) const {
+        assert(0 <= i && i < n_);
+        const Id p = base_ + i;
+        Node x = tree_[p];
+        for (int h = 1; h <= pending_height_; ++h) reflect(p >> h, x, 1);
+        return x;
+    }
+    template <class T>
+    void set_leaf(int i, const T& x) {
+        const Id p = expose(i);
+        tree_[p] = Ops::leaf(x);
+        rebuild(p);
+    }
+    void update_point(int i, const Tag& f) {
+        assert(0 <= i && i < n_);
+        if (Ops::idle(f)) return;
+        const Id p = expose(i);
+        Ops::apply(tree_[p], f, 1);
+        rebuild(p);
+    }
     void update(int l, int r, const Tag& f) {
         check(l, r);
         if (l == r || Ops::idle(f)) return;
-        if (l == 0 && r == n_) { apply(1, f); return; }
+        if (l == 0 && r == n_) {
+            pending_height_ = height_;
+            apply(1, f, n_);
+            return;
+        }
+        if (r - l == 1) { update_point(l, f); return; }
         const Id left = base_ + l, right = base_ + r;
+        // 末尾までなら、右端で分割せず最後の実要素を含む節点ごと使える。
+        if (r == n_) {
+            const int lo = zeros(left), hi = high_bit((l - 1) ^ (n_ - 1));
+            for (int h = pending_height_; h > lo; --h) push(left >> h, h);
+            pending_height_ = std::max(pending_height_, hi);
+            for (Id mask = -left & ((Id(1) << hi) - 1); mask; mask &= mask - 1) {
+                const int h = zeros(mask);
+                apply(((left - 1) >> h) + 1, f, 1 << h);
+            }
+            const Id p = ((left - 1) >> hi) + 1;
+            apply(p, f, right - (p << hi));
+            rebuild(left >> lo);
+            return;
+        }
         const auto path = descend(left, right);
-        auto act = [&](Id p) { apply(p, f); };
-        cover(left, right, path.split, act, act);
+        // 左右の長さの立っているビット h ごとに、幅 2^h の節点を処理する。
+        const Id mid = ((right - 1) >> path.split) << path.split;
+        pending_height_ = std::max(pending_height_, high_bit((mid - left) | (right - mid)));
+        for (Id len = mid - left; len; len &= len - 1) {
+            const int h = zeros(len);
+            apply(((left - 1) >> h) + 1, f, 1 << h);
+        }
+        for (Id len = right - mid; len; len &= len - 1) {
+            const int h = zeros(len);
+            apply((right >> h) - 1, f, 1 << h);
+        }
         for (int h = path.right + 1; h <= path.split; ++h) pull(right >> h);
-        for (Id p = left >> path.left; p > 1; p >>= 1) pull(p >> 1);
+        rebuild(left >> path.left);
+    }
+
+    void reset() {
+        pending_height_ = 0;
+        std::fill(tree_.begin(), tree_.end(), Node{});
+        std::fill(lazy_.begin(), lazy_.end(), Tag{});
+    }
+    template <class S>
+    std::vector<S> materialize() {
+        // 根から深さごとに一度だけ伝播する。取得後も引き続き更新可能。
+        for (int h = pending_height_; h > 0; --h) {
+            const Id last = (base_ + n_ - 1) >> h;
+            for (Id p = base_ >> h; p <= last; ++p) push(p, h);
+        }
+        pending_height_ = 0;
+        std::vector<S> a;
+        a.reserve(n_);
+        for (int i = 0; i < n_; ++i) a.push_back(tree_[base_ + i].forward);
+        return a;
     }
 
 public:
     int size() const { return n_; }
     bool empty() const { return n_ == 0; }
     Node all_prod() const { return tree_[1]; }
-    Node prod(int l, int r) {
+    Node prod(int l, int r) const {
         check(l, r);
         if (l == r) return {};
         if (l == 0 && r == n_) return all_prod();
+        if (r - l == 1) return get_node(l);
         const Id i = base_ + l, j = base_ + r;
-        const auto path = descend(i, j);
-        Node x{}, y{};
-        cover(i, j, path.split,
-              [&](Id p) { x = Ops::merge(x, tree_[p]); },
-              [&](Id p) { y = Ops::merge(tree_[p], y); });
-        return Ops::merge(x, y);
+        return fold(i, j);
     }
     template <class F>
     int max_right(int l, F f) {
         assert(0 <= l && l <= n_ && f(Node{}));
         if (l == n_) return n_;
-        Id p = base_ + l;
-        for (int h = height_; h > 0; --h) push(p >> h);
+        const Id start = base_ + l;
+        for (int h = pending_height_, stop = zeros(start); h > stop; --h) push(start >> h, h);
         Node acc{};
-        do {
-            p >>= zeros(p);
+        Id mask = base_ - l;
+        if (l) mask &= (Id(2) << high_bit((l - 1) ^ (n_ - 1))) - 1;
+        for (; mask; mask &= mask - 1) {
+            int h = zeros(mask);
+            Id p = ((start - 1) >> h) + 1;
             Node next = Ops::merge(acc, tree_[p]);
             if (!f(next)) {
-                while (p < base_) {
-                    push(p);
+                while (h) {
+                    push(p, h--);
                     p <<= 1;
                     next = Ops::merge(acc, tree_[p]);
-                    if (f(next)) { ++p; acc = next; }
+                    if (f(next)) { ++p; acc = std::move(next); }
                 }
                 return static_cast<int>(p - base_);
             }
-            acc = next;
-            ++p;
-        } while (p & (p - 1));
+            acc = std::move(next);
+        }
         return n_;
     }
     template <class F>
     int min_left(int r, F f) {
         assert(0 <= r && r <= n_ && f(Node{}));
         if (!r) return 0;
-        Id p = base_ + r;
-        for (int h = height_; h > 0; --h) push((p - 1) >> h);
+        const Id end = base_ + r;
+        for (int h = pending_height_, stop = zeros(end); h > stop; --h) push(end >> h, h);
         Node acc{};
-        do {
-            --p;
-            while (p > 1 && (p & 1)) p >>= 1;
+        for (Id mask = r; mask; mask &= mask - 1) {
+            int h = zeros(mask);
+            Id p = (end >> h) - 1;
             Node next = Ops::merge(tree_[p], acc);
             if (!f(next)) {
-                while (p < base_) {
-                    push(p);
+                while (h) {
+                    push(p, h--);
                     p = p * 2 + 1;
                     next = Ops::merge(tree_[p], acc);
-                    if (f(next)) { --p; acc = next; }
+                    if (f(next)) { --p; acc = std::move(next); }
                 }
                 return static_cast<int>(p + 1 - base_);
             }
-            acc = next;
-        } while (p & (p - 1));
+            acc = std::move(next);
+        }
         return 0;
     }
 };
@@ -193,7 +377,7 @@ struct AddSet {
     static Node merge(const Node& a, const Node& b) {
         return {Sum(a.sum + b.sum), std::min(a.min, b.min), std::max(a.max, b.max), a.len + b.len};
     }
-    static void apply(Node& a, const Tag& f) {
+    static void apply(Node& a, const Tag& f, int) {
         if (f.assign) {
             a.min = a.max = T(f.value);
             a.sum = Sum(f.value * a.len);
@@ -217,7 +401,7 @@ struct Affine {
     static bool idle(const Tag& f) { return f.a == T(1) && f.b == T(0); }
     static Node leaf(T x) { return {x, 1}; }
     static Node merge(const Node& a, const Node& b) { return {T(a.sum + b.sum), a.len + b.len}; }
-    static void apply(Node& x, const Tag& f) {
+    static void apply(Node& x, const Tag& f, int) {
         x.sum = T(W(f.a) * x.sum + W(f.b) * x.len);
     }
     static void compose(Tag& old, const Tag& f) {
@@ -257,7 +441,7 @@ struct Flip {
         }
         return c;
     }
-    static void apply(Node& a, Tag f) {
+    static void apply(Node& a, Tag f, int) {
         if (f >= 2) { a = uniform(a.len, f & 1); return; }
         a.inversions = 1LL * a.ones * (a.len - a.ones) - a.inversions;
         a.ones = a.len - a.ones;
@@ -269,6 +453,53 @@ struct Flip {
 };
 
 } // namespace lazy_segtree_detail
+
+// op は左から右への積。mapping(f, x, len) または mapping(f, x) は
+// 要素ごとの一様な作用を区間積に反映し、区間の連結と両立すること。
+template <class Action>
+class LazySegtreeFor : private lazy_segtree_detail::Tree<lazy_segtree_detail::Monoid<Action>> {
+    using Ops = lazy_segtree_detail::Monoid<Action>;
+    using Base = lazy_segtree_detail::Tree<Ops>;
+
+public:
+    using S = typename Action::S;
+    using F = typename Action::F;
+    using action_type = Action;
+
+    LazySegtreeFor() : LazySegtreeFor(0) {}
+    explicit LazySegtreeFor(int n) : LazySegtreeFor(n, Action::e()) {}
+    LazySegtreeFor(int n, const S& x) : Base(n, [&](int) -> const S& { return x; }) {}
+    explicit LazySegtreeFor(const std::vector<S>& a)
+        : Base(a.size(), [&](int i) -> decltype(auto) { return a[i]; }) {}
+
+    using Base::size;
+    using Base::empty;
+    void clear() { this->reset(); }
+    S get(int i) const { return this->get_node(i).forward; }
+    void set(int i, const S& x) { this->set_leaf(i, x); }
+    void apply(int i, const F& f) { this->update_point(i, Ops::wrap(f)); }
+    void apply(int l, int r, const F& f) { this->update(l, r, Ops::wrap(f)); }
+    S prod(int l, int r) const { return Base::prod(l, r).forward; }
+    S all_prod() const { return Base::all_prod().forward; }
+    std::vector<S> to_vector() { return this->template materialize<S>(); }
+
+    template <class Pred>
+    int max_right(int l, Pred pred) {
+        return Base::max_right(l, [&](const typename Ops::Node& x) { return pred(x.forward); });
+    }
+    template <auto pred>
+    int max_right(int l) { return max_right(l, pred); }
+
+    template <class Pred>
+    int min_left(int r, Pred pred) {
+        return Base::min_left(r, [&](const typename Ops::Node& x) { return pred(x.forward); });
+    }
+    template <auto pred>
+    int min_left(int r) { return min_left(r, pred); }
+};
+
+template <class S, auto op, auto e, class F, auto mapping, auto composition, auto id = nullptr>
+using LazySegtree = LazySegtreeFor<LazyAction<S, op, e, F, mapping, composition, id>>;
 
 // 値は T、各区間の和は Sum に収まること。区間代入と区間加算を混在できる。
 template <class T = long long, class Sum = std::conditional_t<
