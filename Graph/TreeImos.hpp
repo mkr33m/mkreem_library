@@ -18,7 +18,7 @@ class TreeImos {
     const Tree<W>& tree_;
     StaticLCA<W> lca_;
     std::vector<U> ends_, tops_;
-    bool star_, ordered_;
+    bool star_, ordered_, numbered_path_;
 
     int common_ancestor(int u, int v) const {
         if (star_) return u == v ? u : tree_.get_root();
@@ -29,6 +29,16 @@ class TreeImos {
     // 片端だけが残る経路がちょうど親辺を通る。
     std::vector<T> accumulate_edges() const {
         std::vector<T> values(size());
+        if (numbered_path_) {
+            // 浅い端点は LCA と一致する。深い端点の加算と浅い端点の減算だけでよい。
+            U sum{};
+            for (int i = size() - 1; i > 0; --i) {
+                sum += ends_[i];
+                sum -= tops_[i];
+                values[i] = T(sum);
+            }
+            return values;
+        }
         for (int v = 0; v < size(); ++v) {
             U x = ends_[v];
             x -= tops_[v];
@@ -86,6 +96,8 @@ public:
           ordered_(!star_ && tree.get_root() == 0) {
         assert(tree.edge_count() == size() - 1);
         for (int v = 1; ordered_ && v < size(); ++v) ordered_ = tree.get_parent(v) < v;
+        // 全辺で番号が増え、深さ N-1 まであれば、根から順に 0,1,...,N-1 の鎖。
+        numbered_path_ = ordered_ && tree.get_depth(size() - 1) == size() - 1;
     }
     TreeImos(const Tree<W>&&) = delete;
 
@@ -98,21 +110,34 @@ public:
     // w は構築時の根での LCA。既知のときは RMQ を省ける。
     void add_path_with_lca(int u, int v, int w, T x = T(1)) {
         assert(0 <= u && u < size() && 0 <= v && v < size() && 0 <= w && w < size());
-        ends_[u] += U(x);
-        ends_[v] += U(x);
+        if (numbered_path_) {
+            ends_[std::max(u, v)] += U(x);
+        } else {
+            ends_[u] += U(x);
+            ends_[v] += U(x);
+        }
         tops_[w] += U(x);
     }
 
     void add_path(int u, int v, T x = T(1)) {
         assert(0 <= u && u < size() && 0 <= v && v < size());
-        ends_[u] += U(x);
-        ends_[v] += U(x);
-        tops_[common_ancestor(u, v)] += U(x);
+        if (numbered_path_) {
+            ends_[std::max(u, v)] += U(x);
+            tops_[std::min(u, v)] += U(x);
+        } else {
+            ends_[u] += U(x);
+            ends_[v] += U(x);
+            tops_[common_ancestor(u, v)] += U(x);
+        }
     }
 
     // 連続する各 2 点に add_path。中継点は前後の経路で 1 回ずつ数える。
     void add_walk(const std::vector<int>& vs, T x = T(1)) {
         if (vs.size() < 2) return;
+        if (numbered_path_) {
+            for (std::size_t i = 1; i < vs.size(); ++i) add_path(vs[i - 1], vs[i], x);
+            return;
+        }
         U twice(x);
         twice += U(x);
         int u = vs.front();

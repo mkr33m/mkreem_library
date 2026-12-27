@@ -128,6 +128,17 @@ void check_random(int n, bool directed, std::mt19937& rng) {
 }
 
 void check_chain() {
+    // 深さが頂点番号に等しくても、辺 ID 順とは限らない。
+    Tree<> path(5);
+    for (int v : {3, 1, 4, 2}) path.add_edge(v, v - 1);
+    path.build();
+    TreeImos<> line(path);
+    line.add_walk({4, 1, 1, 3});
+    line.add_path_with_lca(2, 0, 0, -2);
+    line.add_path(4, 4, 3);
+    check(line, {-2, 1, 0, 2, 4}, {2, -2, 1, 0});
+    assert(line.edge_values_by_child() == std::vector<ll>({0, -2, 0, 2, 1}));
+
     constexpr int n = 150000;
     Tree<> tree(n, n - 1);
     for (int v = 0; v < n - 1; ++v) tree.add_directed_edge(v + 1, v);
