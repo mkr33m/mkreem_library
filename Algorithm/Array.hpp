@@ -2,6 +2,7 @@
 #define MKREEM_ARRAY_HPP
 
 #include "Compression.hpp"
+#include "OccurrenceIndex.hpp"
 #include <stdexcept>
 
 // 異なる値の昇順の一覧と、各値が現れた添字の昇順の一覧を返す。

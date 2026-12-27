@@ -1,16 +1,15 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/rational_approximation
 #include "../../../Math/SternBrocot.hpp"
-#include <iostream>
+#include "../../../Others/FastIO.hpp"
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
+    FastIO io;
     int t;
-    std::cin >> t;
+    if (!io.read(t)) return 0;
     while (t--) {
         int n, x, y;
-        std::cin >> n >> x >> y;
+        io.read(n, x, y);
         auto [l, r] = SternBrocot<int>::approximate(x, y, n);
-        std::cout << l.num() << ' ' << l.den() << ' ' << r.num() << ' ' << r.den() << '\n';
+        io.writeln(l.num(), l.den(), r.num(), r.den());
     }
 }

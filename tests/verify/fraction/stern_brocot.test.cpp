@@ -1,46 +1,48 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/stern_brocot_tree
 #include "../../../Math/SternBrocot.hpp"
-#include <iostream>
+#include "../../../Others/FastIO.hpp"
 #include <string>
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
-
+    FastIO io;
     using S = SternBrocot<int>;
     S::Path path;
-    auto print = [](Fraction<int> x) { std::cout << x.num() << ' ' << x.den(); };
+    auto print = [&](Fraction<int> x) { io.writeln(x.num(), x.den()); };
+    std::string op;
     int t;
-    std::cin >> t;
+    if (!io.read(t)) return 0;
     while (t--) {
-        std::string op;
-        std::cin >> op;
+        io.read(op);
         int a, b, c, d, k;
         if (op == "ENCODE_PATH") {
-            std::cin >> a >> b;
+            io.read(a, b);
             S::encode(a, b, path);
-            std::cout << path.size();
-            for (auto [dir, n] : path) std::cout << ' ' << dir << ' ' << n;
+            io.write(path.size(), path.empty() ? '\n' : ' ');
+            for (std::size_t i = 0; i < path.size(); ++i) {
+                io.put(path[i].first);
+                io.put(' ');
+                io.write(path[i].second, i + 1 == path.size() ? '\n' : ' ');
+            }
         } else if (op == "DECODE_PATH") {
-            std::cin >> k;
+            io.read(k);
             path.resize(k);
-            for (auto& [dir, n] : path) std::cin >> dir >> n;
+            for (auto& [dir, n] : path) {
+                io.read_char(dir);
+                io.read(n);
+            }
             print(S::decode(path));
         } else if (op == "LCA") {
-            std::cin >> a >> b >> c >> d;
+            io.read(a, b, c, d);
             print(S::lca(a, b, c, d));
         } else if (op == "ANCESTOR") {
-            std::cin >> k >> a >> b;
+            io.read(k, a, b);
             auto x = S::ancestor(a, b, k);
             if (x) print(*x);
-            else std::cout << -1;
+            else io.write(-1);
         } else {
-            std::cin >> a >> b;
+            io.read(a, b);
             auto [l, r] = S::range(a, b);
-            print(l);
-            std::cout << ' ';
-            print(r);
+            io.writeln(l.num(), l.den(), r.num(), r.den());
         }
-        std::cout << '\n';
     }
 }

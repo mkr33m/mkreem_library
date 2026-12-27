@@ -1,17 +1,16 @@
 // verification-helper: PROBLEM https://atcoder.jp/contests/abc308/tasks/abc308_c
 #include "../../../Math/FractionCompare.hpp"
-#include <iostream>
+#include "../../../Others/FastIO.hpp"
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
+    FastIO io;
     int n;
-    std::cin >> n;
+    if (!io.read(n)) return 0;
     std::vector<std::pair<int, int>> rates(n);
     for (auto& [a, b] : rates) {
-        std::cin >> a >> b;
+        io.read(a, b);
         b += a;
     }
     auto order = fraction_argsort(rates, true);
-    for (int i = 0; i < n; ++i) std::cout << order[i] + 1 << (i + 1 == n ? '\n' : ' ');
+    for (int i = 0; i < n; ++i) io.write(order[i] + 1, i + 1 == n ? '\n' : ' ');
 }

@@ -261,7 +261,7 @@ int main() {
     assert(F::parse("+.5") == F(1, 2) && F::parse("1.") == 1);
     assert(F::parse("-001.2500") == F(-5, 4));
     assert(F::parse("0.000000000000000001000") == F(1, 1000000000000000000LL));
-    for (const char* bad : {"", "+", ".", "-.", "1.2.3", "2/3/4", "1e2", "1.5/2"}) {
+    for (const char* bad : {"", "+", ".", "-.", "1.2.3", "0.123456789012345678x", "2/3/4", "1e2", "1.5/2"}) {
         throws<std::invalid_argument>([&] { return F::parse(bad); });
     }
     throws<std::overflow_error>([] { return F::parse("9223372036854775808"); });

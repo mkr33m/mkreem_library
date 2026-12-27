@@ -302,7 +302,11 @@ public:
             if (digits.empty()) throw std::invalid_argument("Fraction: missing digits");
         } else part = integer(whole);
         while (!digits.empty() && digits.back() == '0') digits.remove_suffix(1);
-        if (digits.size() > 18) throw std::overflow_error("Fraction: too many decimal places");
+        if (digits.size() > 18) {
+            if (digits.find_first_not_of("0123456789") != digits.npos)
+                throw std::invalid_argument("Fraction: not a decimal");
+            throw std::overflow_error("Fraction: too many decimal places");
+        }
         std::int64_t f = 0, scale = 1;
         for (char c : digits) {
             if (c < '0' || c > '9') throw std::invalid_argument("Fraction: not a decimal");
