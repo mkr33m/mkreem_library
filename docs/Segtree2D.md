@@ -5,7 +5,7 @@ documentation_of: //DataStructure/Segtree2D.hpp
 
 $H\times W$ の盤面で、1 マスの値を更新しながら矩形の積（和、最大値、最小値、gcd、xor など）を求める二次元セグメント木です。演算は結合的かつ可換なもの（可換モノイド）に限ります。矩形の積が条件を満たす限り矩形を上下左右へ広げる境界探索（`max_right`・`min_left`・`max_bottom`・`min_top`）もできます。
 
-矩形は [GridRect](../Others/GridRect.hpp.html) と同じく、`top, bottom, left, right` の順（行の範囲、列の範囲の順）に渡す $0$ 始まりの半開区間 $[top,bottom)\times[left,right)$ です。`Segtree2D.hpp` を include すれば `GridRect` も使えます。
+矩形は [GridRect](../Others/GridRect.hpp.html) と同じく、`top, bottom, left, right` の順（行の範囲、列の範囲の順）に渡す $0$ 始まりの半開区間 $[top,bottom)\times[left,right)$ です。`Segtree2D.hpp` を include すれば `GridRect` も使えます。一次元の列なら [Segtree](Segtree.hpp.html)、更新が矩形加算ばかりなら次の表の [Imos2D](Imos2D.hpp.html) や [RectangleAddSum2D](RectangleAddSum2D.hpp.html) が向きます。
 
 ## 目的別の選び方
 
@@ -15,11 +15,24 @@ $H\times W$ の盤面で、1 マスの値を更新しながら矩形の積（和
 | 積が条件を満たす限界まで、矩形を上下左右に広げる | `Segtree2D` の境界探索 |
 | 矩形加算と矩形和 | [RectangleAddSum2D](RectangleAddSum2D.hpp.html) |
 | 更新がなく、矩形和だけ | [PrefixSum2D](PrefixSum2D.hpp.html) |
+| 矩形加算をすべて行ってから、各マスの値をまとめて知る（密な盤面） | [Imos2D](Imos2D.hpp.html) |
 | 座標が巨大で疎。更新する点を先に登録できる | [CompressedSegtree2D](CompressedSegtree2D.hpp.html) |
 | 座標が巨大で疎。更新する点を先読みできない | [DynamicSegtree2D](DynamicSegtree2D.hpp.html) |
 | 矩形への可換な作用と、一点の取得 | [DualSegtree2D](DualSegtree2D.hpp.html) |
 
 疎な座標を扱う `CompressedSegtree2D` と `DynamicSegtree2D` は、矩形を `xl, xr, yl, yr`（$x$ の範囲が先）の半開区間で渡します。
+
+### 密な盤面と疎な点集合
+
+| | `Segtree2D` | `CompressedSegtree2D` | `DynamicSegtree2D` |
+| --- | --- | --- | --- |
+| 盤面 | 密（$H\times W$ の全マスを持つ） | 疎（登録した点だけ） | 疎（更新した点だけ） |
+| 更新する場所 | 盤面内のどこでも | 構築時に登録した点（オフライン） | 事前の登録は不要（オンライン） |
+| 座標の大きさ | $H$、$W$ に比例してメモリを使う（約 $4HW$ 個の値） | 大きくてよい。座標圧縮は内部で行う | 大きくてよい（$10^9$、$10^{18}$ など） |
+| 境界探索 | 上下左右の 4 方向 | $x$ 方向のみ | なし |
+| 演算 | 可換モノイド | 可換モノイド | 可換モノイド |
+
+矩形の積に `op` の逆元が要らないのは、3 つとも共通です。求めるのが和だけで、盤面が密なら、一点更新も矩形加算も [RectangleAddSum2D](RectangleAddSum2D.hpp.html) で扱えます。
 
 ## 使用例
 

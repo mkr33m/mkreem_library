@@ -1,5 +1,4 @@
 // verification-helper: PROBLEM https://atcoder.jp/contests/abc340/tasks/abc340_e
-#include <algorithm>
 #include <iostream>
 #include <vector>
 #include "../../../DataStructure/FenwickTree.hpp"
@@ -16,11 +15,8 @@ int main() {
         int b;
         std::cin >> b;
         long long x = bit.get(b);
-        bit.add(b, -x);
-        bit.add(0, n, x / n);
-        int end = b + 1 + x % n;
-        bit.add(b + 1, std::min(n, end), 1);
-        if (end > n) bit.add(0, end - n, 1);
+        bit.set(b, 0);
+        bit.add_periodic(b + 1, b + 1 + x, 1);
     }
     for (int i = 0; i < n; ++i) std::cout << (i ? " " : "") << bit.get(i);
     std::cout << '\n';

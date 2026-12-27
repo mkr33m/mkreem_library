@@ -5,7 +5,7 @@ documentation_of: //DataStructure/UnionFind.hpp
 
 ## 概要
 
-辺を追加しながら、二頂点が同じ連結成分にあるか、成分のサイズや個数を調べます。頂点は $0$ 始まりで、成分ごとに代表元（根）が 1 つあります。目的に合う操作を選びます。履歴や成分ごとの値が要るときは、下の「他の型との使い分け」を見てください。
+辺を追加しながら、二頂点が同じ連結成分にあるか、成分のサイズや個数を調べます。頂点は $0$ 始まりで、成分ごとに代表元（根）が 1 つあります。目的に合う操作を選びます。履歴、成分ごとの値、ポテンシャル、辺の削除が要るときは、下の「他の型との使い分け」を見てください。
 
 | 目的 | 使うもの |
 | --- | --- |
@@ -30,6 +30,10 @@ documentation_of: //DataStructure/UnionFind.hpp
 | 辺の本数、閉路階数（成分では辺数 - 頂点数 + 1）、木・森かどうか。自己ループと多重辺も 1 本ずつ数える | [GraphUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/GraphUnionFind.hpp.html)。`add_edge(u, v)` |
 | 辺を足しながら二部グラフかを判定し、2 彩色を求める | [BipartiteUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/BipartiteUnionFind.hpp.html) |
 | 頂点間の差（ポテンシャル）を持つ | [Potentialized_UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/Potentialized_UnionFind.hpp.html) |
+| ポテンシャルを持ち、併合を取り消す | [RollbackPotentializedUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/RollbackPotentializedUnionFind.hpp.html) |
+| ポテンシャルを持ち、過去の時刻の状態を調べる | [PartiallyPersistentPotentializedUnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/PartiallyPersistentPotentializedUnionFind.hpp.html) |
+| ポテンシャルと、成分ごとの値を持つ | [PotentializedUnionFindWithData](https://mkr33m.github.io/mkreem_library/DataStructure/PotentializedUnionFindWithData.hpp.html) |
+| 辺の削除もある（問い合わせの答えは最後にまとめて求めてよい） | [OfflineDynamicConnectivity](https://mkr33m.github.io/mkreem_library/Graph/OfflineDynamicConnectivity.hpp.html)。操作を先に登録し、`solve()` でまとめて答える |
 
 履歴を持つ 3 型は、何ができれば足りるかで選びます。併合を取り消すだけなら RollbackUnionFind、過去の状態を照会するだけなら PartiallyPersistentUnionFind、過去の版から更新を続けるなら PersistentUnionFind です。いずれも経路圧縮をしないので、照会は $O(\log(N+1))$（PersistentUnionFind は $O(\log^2(N+1))$）かかり、`groups()` や `add_vertex()` もありません。履歴が要らなければ、償却 $O(\alpha(N))$ の `UnionFind` を使います。
 
@@ -116,7 +120,7 @@ $N$ を頂点数、$\alpha$ を逆アッカーマン関数とします。内部�
 - 代表元は成分の最小の頂点とは限りません。`roots()`、`groups()`、`component_ids()` は、どれも代表元の昇順で成分を扱います。`roots()[k]` が `groups()[k]` の代表元で、`component_ids()[v] == k` なら $v$ は `groups()[k]` に含まれます。最小の頂点の順にしたいときは、`groups()` の各成分の先頭で並べ替えます。
 - 頂点が $0$ 個のとき、`roots()`、`groups()`、`component_ids()` は空で、`component_count()` は $0$、`connected()` は `true` です。
 - `root`、`leader`、`same`、`size`、`merge`、`unite`、`merge_info`、`groups`、`component_ids` は経路圧縮で内部を書き換えるので、`const` 参照からは呼べません。
-- 辺の削除や併合の取り消しはできません。最初からやり直すには `reset` を使います。取り消しや過去の状態の照会が要るときは、「他の型との使い分け」の履歴を持つ型を使います。
+- 辺の削除や併合の取り消しはできません。最初からやり直すには `reset` を使います。取り消しや過去の状態の照会が要るときは、「他の型との使い分け」の履歴を持つ型を使います。辺の削除があり、答えを後でまとめて求めてよい問題は、[OfflineDynamicConnectivity](https://mkr33m.github.io/mkreem_library/Graph/OfflineDynamicConnectivity.hpp.html) の対象です。
 
 ## Verify
 
