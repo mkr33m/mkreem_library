@@ -114,6 +114,7 @@
 #include "Math/Binom.hpp"
 #include "Math/BinomAnyMod.hpp"
 #include "Math/LinearAlgebra.hpp"
+#include "Math/LinearRecurrence.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/MatrixPower.hpp"
 #include "Math/MatrixProduct.hpp"
