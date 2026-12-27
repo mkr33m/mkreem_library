@@ -109,6 +109,7 @@
 #include "Graph/OfflineDynamicConnectivity.hpp"
 #include "Graph/Tree.hpp"
 #include "Graph/TreeDoubling.hpp"
+#include "Graph/TreeImos.hpp"
 #include "Graph/VirtualTree.hpp"
 
 // Math/
