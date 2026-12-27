@@ -9,6 +9,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "../Others/Monoid.hpp"
 
 template <typename S, auto op, auto e>
 struct Segtree {
@@ -140,6 +141,18 @@ public:
         build();
     }
 
+    // i 番目の葉を直接生成する。大きな集約値の中間配列は作らない。
+    template<class Init, std::enable_if_t<std::is_invocable_r_v<S, Init&, int>, int> = 0>
+    Segtree(std::size_t n, Init init) : siz(checked_size(n)), N(ceil_pow2(siz)) {
+        const S identity = e();
+        const Index capacity = storage_size();
+        seg.reserve(capacity);
+        seg.resize(N, identity);
+        for (int i = 0; i < siz; ++i) seg.push_back(init(i));
+        seg.resize(capacity, identity);
+        build();
+    }
+
     int size() const { return siz; }
     bool empty() const { return siz == 0; }
     void clear() { std::fill(seg.begin(), seg.end(), e()); }
@@ -150,12 +163,26 @@ public:
     }
     void set(int i, S s) {
         assert(0 <= i && i < siz);
+        // LCM は上位の節点で初めて桁あふれすることがある。
+        // 例外時だけ元の葉から経路を再計算し、部分的な書き換えを残さない。
+        if constexpr (std::is_integral_v<S> && !std::is_same_v<S, bool>) {
+            using L = monoid::Lcm<S>;
+            if constexpr (std::is_same_v<Segtree, Segtree<S, L::op, L::e>>) {
+                const S old = seg[N + i];
+                try {
+                    assign_leaf(N + i, s);
+                } catch (const std::overflow_error&) {
+                    assign_leaf(N + i, old);
+                    throw;
+                }
+                return;
+            }
+        }
         assign_leaf(N + i, std::move(s));
     }
     void add(int i, S s) {
         assert(0 <= i && i < siz);
-        const Index k = N + i;
-        assign_leaf(k, op(seg[k], std::move(s)));
+        set(i, op(seg[N + i], std::move(s)));
     }
 
     S prod(int l, int r) const { // [l,r)
@@ -246,5 +273,43 @@ public:
     template <auto f>
     int min_left(int R) const { return min_left(R, f); }
 };
+
+// M::S, M::op, M::e を定義した任意のモノイドで使える。
+template<class M> using MonoidSegtree = Segtree<typename M::S, M::op, M::e>;
+template<class T> using MinSegtree = MonoidSegtree<monoid::Min<T>>;
+template<class T> using MaxSegtree = MonoidSegtree<monoid::Max<T>>;
+template<class T> using SumSegtree = MonoidSegtree<monoid::Sum<T>>;
+template<class T> using ProductSegtree = MonoidSegtree<monoid::Product<T>>;
+template<class T> using GcdSegtree = MonoidSegtree<monoid::Gcd<T>>;
+template<class T> using LcmSegtree = MonoidSegtree<monoid::Lcm<T>>;
+template<class T> using AndSegtree = MonoidSegtree<monoid::BitAnd<T>>;
+template<class T> using OrSegtree = MonoidSegtree<monoid::BitOr<T>>;
+template<class T> using XorSegtree = MonoidSegtree<monoid::BitXor<T>>;
+template<class T> using AffineSegtree = MonoidSegtree<monoid::Affine<T>>;
+
+namespace segtree_detail {
+// set と初期構築で同じ方法で値を葉に変換する。長さだけ渡す場合は全て単位元。
+template<class T, class M>
+struct LeafSegtree : MonoidSegtree<M> {
+    using Base = MonoidSegtree<M>;
+    using Base::Base;
+    using Base::set;
+
+    template<class V>
+    explicit LeafSegtree(const std::vector<V>& a)
+        : Base(a.size(), [&](int i) { return M::leaf(a[i], i); }) {}
+
+    void set(int i, T value) { Base::set(i, M::leaf(std::move(value), i)); }
+};
+} // namespace segtree_detail
+
+template<class T, class Count = int>
+using MinCountSegtree = segtree_detail::LeafSegtree<T, monoid::MinCount<T, Count>>;
+template<class T, class Count = int>
+using MaxCountSegtree = segtree_detail::LeafSegtree<T, monoid::MaxCount<T, Count>>;
+template<class T> using ArgminSegtree = segtree_detail::LeafSegtree<T, monoid::Argmin<T>>;
+template<class T> using ArgmaxSegtree = segtree_detail::LeafSegtree<T, monoid::Argmax<T>>;
+template<class T, bool AllowEmpty = false>
+using MaxSubarraySegtree = segtree_detail::LeafSegtree<T, monoid::MaxSubarray<T, AllowEmpty>>;
 
 #endif // Segtree_HPP

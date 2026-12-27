@@ -1,6 +1,7 @@
 #ifndef FenwickTree_HPP
 #define FenwickTree_HPP
 
+#include "detail/Periodic.hpp"
 #include <cassert>
 #include <cstddef>
 #include <limits>
@@ -184,6 +185,20 @@ public:
         if (r < n) change(r, U{} - U(x));
     }
     void add(int i, T x) { assert(0 <= i && i < n); add(i, i + 1, x); }
+    void add_periodic(long long l, long long r, T x) {
+        range1d_detail::periodic(n, l, r, [&](int a, int b, unsigned long long count) {
+            U delta = U(x) * U(count);
+            change(a, delta);
+            if (b < n) change(b, U{} - delta);
+        });
+    }
+    T sum_periodic(long long l, long long r) const {
+        U ans{};
+        range1d_detail::periodic(n, l, r, [&](int a, int b, unsigned long long count) {
+            ans += U(sum(a, b)) * U(count);
+        });
+        return T(ans);
+    }
     T get(int i) const {
         assert(0 <= i && i < n);
         return T(prefix(i + 1).diff);

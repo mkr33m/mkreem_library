@@ -20,6 +20,19 @@ documentation_of: //String/MP.hpp
 | 回文、巡回（回転）、重ね連結 | 自由関数（API の各節） |
 | Z 配列との変換 | `mp_to_z`、`z_to_mp` |
 
+### 他の文字列ライブラリとの使い分け
+
+上の表は MP と KMP の中での選び方です。問題の形に応じて、次のライブラリと使い分けます。
+
+| 問題の形 | 使うもの |
+| --- | --- |
+| 固定したパターン 1 個の検索、border、周期、完全反復、接頭辞の出現回数 | `KMP`（このページ）。本文は 1 回走査し、確率的な判定は使わない |
+| 複数のパターンを本文から探す、禁止パターンを避ける DP | [AhoCorasick](https://mkr33m.github.io/mkreem_library/String/AhoCorasick.hpp.html)。文字種が大きいときは [SparseAhoCorasick](https://mkr33m.github.io/mkreem_library/String/SparseAhoCorasick.hpp.html) |
+| 登録した文字列の集合に対する接頭辞の個数や最長共通接頭辞 | [Trie](https://mkr33m.github.io/mkreem_library/String/Trie.hpp.html) |
+| 任意の部分文字列どうしの比較、LCP、辞書順、異なる部分文字列の個数を正確に求める | [SuffixArray](https://mkr33m.github.io/mkreem_library/String/SuffixArray.hpp.html) |
+| 部分文字列の一致・回文・LCP の比較を何度も行い、確率的な判定でよい | [RollingHash](https://mkr33m.github.io/mkreem_library/String/RollingHash.hpp.html)（末尾の追加・削除も可）。途中の更新は [DynamicRollingHash](https://mkr33m.github.io/mkreem_library/String/DynamicRollingHash.hpp.html)、[EditableRollingHash](https://mkr33m.github.io/mkreem_library/String/EditableRollingHash.hpp.html) |
+| すべての中心の最長回文、任意の区間が回文かの $O(1)$ 判定 | [Manacher](https://mkr33m.github.io/mkreem_library/String/Manacher.hpp.html)。MP は接頭辞・接尾辞の回文だけを扱う（`palindromic_prefixes` など） |
+
 ## 使用例
 
 次の例はそれぞれ 1 ファイルで完結する形で書いています。出力の整形用に `print` を毎回定義しています。
