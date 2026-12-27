@@ -73,4 +73,4 @@ $N$ は配列の長さです。
 
 - ABC352 D「Permutation Subsequence」: 値 $1,\dots,N$ の位置を並べた列に `sliding_min` と `sliding_max` を使い、幅 $K$ の窓の最大と最小の差の最小を求めます（`tests/verify/array_tools/abc352_d.test.cpp`）。値版の検証であり、添字版の検証ではありません。
 - 回帰テスト: `tests/array_tools.cpp`（全窓の素朴な探索との比較、同値がある場合の `leftmost`、$k=1$、$k=N$、$k>N$、昇順列と長い列）。
-- 添字版の回帰テスト: `tests/perf_SlidingWindow.cpp`。値が $\{-1,0,1\}$ の長さ $8$ 以下の全列と全ての $k$ を全探索の結果と比べます。ほかに、`long long` の極値だけの長い列、全要素が同じ列（`leftmost` の両方）、`NaN` を含む `double`、比較順が変換前後で逆になるプロキシ型、`std::deque<unsigned>`、`std::array<double, 6>`（$\pm 0$）、`std::vector<bool>`、`std::string`、`std::vector<std::string>` を確認します。
+- 添字版の回帰テスト: `tests/perf_SlidingWindow.cpp`。値が $-1$、$0$、$1$ の 3 値だけの長さ $8$ 以下の全列と全ての $k$ を全探索の結果と比べます。ほかに、`long long` の極値だけの長い列、全要素が同じ列（`leftmost` の両方）、`NaN` を含む `double`、比較順が変換前後で逆になるプロキシ型、`std::deque<unsigned>`、`std::array<double, 6>`（$\pm 0$）、`std::vector<bool>`、`std::string`、`std::vector<std::string>` を確認します。
