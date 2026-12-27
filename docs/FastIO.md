@@ -237,7 +237,9 @@ bool ok3 = t.read_weighted_undirected(io);       // n - 1 本の辺 "u v w"
 
 - 頂点は既定（`padding = 1`）で 1 始まりとして読み、0 始まりで追加します。0 始まりの入力なら `0` を渡します。
 - 戻り値は `bool` で、全部読めたら `true` です。途中で EOF になると `false` で、`Graph` にはそこまでに読んだ辺が残ります。`Tree` は `false` のとき `build()` を呼びません。
-- 重みなしの版は重みの型 `T` に制限がありません（`Graph<double>` や `Tree<__int128>` でも読めます）。重み付きの版は、重みを `io.read` で読むので、`T` が 64 bit までの整数型である必要があります。
+- 名前付きの `read_undirected`、`read_directed` は重みを読まないので、`Graph<double>` や `Tree<__int128>` でも辺を読めます。一方、汎用の `read(io, ...)` は、実行時の `weighted` が `false` でも重みを読む側と読まない側の両方をコンパイルします。そのため、重み付きの版と同じく、`FastIO` で読むなら `T` は `bool` 以外の 64 bit 以下の整数型である必要があります。
+- 重み付きの版も重みを `io.read` で読むので、同じく `T` は `bool` 以外の 64 bit 以下の整数型です。
+- `Graph` に `FastIO` 以外の独自の `Reader` を渡す場合は、`io.read(int&)` などの呼び出しの結果が式として `bool` に変換できる必要があります。
 - `io` を渡さない従来の形（`g.read_undirected(m)` など）は `std::cin` で読みます。`FastIO` と混在できないので、どちらかにそろえてください。
 
 ## 注意点

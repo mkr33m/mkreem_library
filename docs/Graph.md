@@ -230,8 +230,8 @@ template <class Reader> bool read_weighted_directed(Reader& io, int m, int paddi
 
 - 読み取り器を渡さない版は `std::cin` から読み、戻り値がありません。入力が尽きたら、そこで黙って止まります。それまでに読んだ辺は追加済みです。
 - 読み取り器を渡す版は、`m` 本全て読めたら `true` を返します。途中で読めなくなったら `false` を返し、読み切れなかった行の辺は追加しません。それ以前の辺は残ります。
-- 読み取り器は、`int` の変数二つを受ける `io.read(u, v)`（重み付きならさらに `T` の変数を受ける `io.read(w)`）で読み、成功を `bool` に変換できる値で返す型です。[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) をそのまま渡せます。`std::cin` などの `std::istream` は渡せません。
-- 重みなしの入力は重みを読みません。そのため `Graph<double>` や `Graph<__int128>` でも `FastIO` で読めます。重み付きの入力を `FastIO` で読むには、`T` が 64 bit 以下の整数型である必要があります。
+- 読み取り器は、`int` の変数二つを受ける `io.read(u, v)`（重み付きならさらに `T` の変数を受ける `io.read(w)`）で読み、成功を `bool` に変換できる値で返す型です。独自の読み取り器では、`io.read(int&)` の呼び出しも式として `bool` に変換できる必要があります。[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) をそのまま渡せます。`std::cin` などの `std::istream` は渡せません。
+- 名前付きの `read_undirected` / `read_directed` は重みを読まないので、`Graph<double>` や `Graph<__int128>` でも `FastIO` で読めます。汎用の `read(io, m, ...)` は、実行時に `weighted = false` でも重みを読む分岐までコンパイルします。そのため重み付きと同様に、`FastIO` で読むなら `T` は `bool` 以外の 64 bit 以下の整数型である必要があります。
 - `FastIO` はバッファに先読みするので、同じ入力に `std::cin` や `scanf` を混在させません。
 
 ```cpp
@@ -393,9 +393,9 @@ ShortestPathDAG shortest_path_dag(const Sources& starts, int target = -1) const;
 どちらも、辺の重みを使った最短路を扱います。`T` は整数型（浮動小数点数は `static_assert` で拒否）で、走査する辺の重みが全て $1$ 以上である必要があります。重みが $0$ か負の辺を走査すると `std::invalid_argument` を送出します。重みが正なら、`Dijkstra` で距離が確定した順が、最短路になる辺だけを集めた DAG のトポロジカル順になります。`starts` は小文字の `dijkstra` と同じく、頂点一つ、`std::vector<int>`、`{0, 3}` のいずれかです。
 
 - `count_weighted_shortest_paths` は、`Dijkstra` と同じ距離配列と、その距離を達成する経路の本数を返します。始点の本数は $1$、到達不能な頂点は $0$ です。平行辺は別々に数えます。多始点では、各頂点への最短距離を達成する全ての始点からの本数を合算します。
-- `Count` は `count_shortest_paths` と同じ扱いで、有界な整数型で和が範囲を超えると `std::overflow_error` を送出します。本数が $2^{63}$ を超えそうなら `Count` を広げます。`atcoder::modint1000000007` のような剰余の型も指定でき、その場合は桁あふれの検査をしません。
+- `Count` は `count_shortest_paths` と同じ扱いで、有界な整数型で和が範囲を超えると `std::overflow_error` を送出します。既定の `long long` では本数が $2^{63}$ 以上になると溢れるので、超えそうなら `Count` を広げます。`atcoder::modint1000000007` のような剰余の型も指定でき、その場合は桁あふれの検査をしません。
 - `shortest_path_dag` は、始点から到達できる頂点と、最短路上の辺（`dist[to] == dist[from] + cost` を満たす辺）を返します。`vertices` は距離の小さい順の頂点列で、そのままトポロジカル順です。距離が等しい頂点の順は決まっていません。`out[v]` は `v` から出る最短路上の辺で、平行辺は別々に入り、`id` は元の辺 ID です。無向辺は、距離が増える向きだけが入ります。`contains(v)` は `v` が DAG に含まれるかです。
-- `target` を指定すると、始点から `target` への最短路のどれかに含まれる頂点と辺だけに絞ります。`target` へ届かない頂点は `vertices` と `out` から消え、`dist` も到達不能の値（`T` の最大値）になります。つまり `target` を指定したときの `dist` は、全頂点の最短距離ではありません。`target` に到達できなければ `vertices` は空です。`target` は $-1$（絞らない）または $[0,N)$ とし、`assert` で検査します。
+- `target` を指定すると、始点から `target` への最短路のどれかに含まれる頂点と辺だけに絞ります。`target` へ届かない頂点は `vertices` から除かれ、`out` は長さ $N$ のままで、その頂点の `out[v]` は空になります。また、`dist` も到達不能の値（`T` の最大値）になります。つまり `target` を指定したときの `dist` は、全頂点の最短距離ではありません。`target` に到達できなければ `vertices` は空です。`target` は $-1$（絞らない）または $[0,N)$ とし、`assert` で検査します。
 - 時間は `Dijkstra` と同じで、DAG の構築に $O(N+M)$、追加空間 $O(N+M)$ です。
 
 ```cpp

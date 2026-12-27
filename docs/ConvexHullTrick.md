@@ -9,7 +9,7 @@ documentation_of: //DataStructure/ConvexHullTrick.hpp
 
 傾きが任意の順で追加される場合や、$x$ の範囲を区切った線分を追加する場合は [LiChaoTree](https://mkr33m.github.io/mkreem_library/DataStructure/LiChaoTree.hpp.html) を使います。
 
-`#include "DataStructure/ConvexHullTrick.hpp"` で使えます（C++17 以上）。内部で `__int128` を使うので GCC か Clang が必要です。テンプレート引数は `ConvexHullTrick<T = long long, bool Minimize = true>` で、`T` は 64 bit までの符号付き整数、`Minimize = false` で最大値を求めます。答えは `std::optional<std::pair<__int128, int>>`（`Answer`）で、`{値, id}` です。直線が 1 本もないときは `std::nullopt` を返します。
+`#include "DataStructure/ConvexHullTrick.hpp"` で使えます（C++17 以上）。内部で `__int128` を使うので GCC か Clang が必要です。テンプレート引数は `ConvexHullTrick<T = long long, bool Minimize = true>` で、`T` は 64 bit までの符号付き整数、`Minimize = false` で最大値を求めます。答えの型 `Answer` は `std::pair<__int128_t, int>` で、`{値, id}` です。問い合わせの返り値は `std::optional<Answer>` で、直線が 1 本もないときは `std::nullopt` を返します。
 
 | 場面 | 使うもの | 計算量 |
 | --- | --- | --- |

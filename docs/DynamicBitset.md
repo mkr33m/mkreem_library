@@ -108,7 +108,7 @@ int main() {
 
 ## 操作一覧
 
-$n$ は長さ、$W=\lceil n/64\rceil$ は内部の 64 ビット語の数です。添字と区間は 0 始まりで、区間 $[l,r)$ は半開区間（$0\le l\le r\le n$）です。更新の関数は `DynamicBitset&` を返すので、`x.set(0).set(1)` のようにつなげられます。
+$n$ は長さ、$W=\lceil n/64\rceil$ は内部の 64 ビット語の数です。添字と区間は 0 始まりで、区間 $[l,r)$ は半開区間（$0\le l\le r\le n$）です。本体の `set`、`reset`、`flip` などの更新の関数は `DynamicBitset&` を返すので、`x.set(0).set(1)` のようにつなげられます。`resize`、`swap`、`Reference::flip` は `void` を返します。
 
 ### 構築と大きさ
 
@@ -195,7 +195,7 @@ $n$ は長さ、$W=\lceil n/64\rceil$ は内部の 64 ビット語の数です�
 - `find_next(i)`、`find_prev(i)` の `i` は範囲外でもかまいません。`find_next(i)` は $i\le-1$ なら `find_first()`、$i\ge n-1$ なら -1 です。`find_prev(i)` は $i\le0$ なら -1、$i\ge n$ なら `find_last()` です。
 - 全ビットを列挙するときは、`for (int i = x.find_first(); i != -1; i = x.find_next(i))` と書けます。`for_each_set_bit` でも同じ列挙ができ、時間は $O(W+\text{立っている個数})$ です。`for_each_set_bit` の途中で `x` を変更しないでください。
 - 長さの負の値は、コンストラクタと `resize` が `std::length_error` で拒否します。
-- 長さは `int` です。保持する領域は約 $n/8$ バイトです。
+- 長さは `int` です。使う語の領域は約 $n/8$ バイトです。`resize` で縮めたあとも、確保済みの容量が残ることがあります。
 
 ### シフトと `shift_or`
 

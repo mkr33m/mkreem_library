@@ -69,13 +69,13 @@ int main() {
 | `min_permutation_swaps(from, to)` | 順列 `from` を `to` にする最小交換回数 | $O(n)$ |
 | `stable_ranks(a, comp)` | `a[i]` の整列後の位置（$0,\dots,n-1$ で全て異なる）。同値は元の添字順 | $O(n\log n)$ |
 
-`comp` の既定値は `std::less<>` です。`std::greater<>` などの狭義弱順序を渡すと降順になります。
+`comp` の既定値は `std::less<>` です。`comp` は狭義弱順序で、降順にしたいときは `std::greater<>` を渡します。
 
 ## 使い分けと向き
 
 - 向きは $b_i=a_{p_i}$（`p[i]` が元の添字）です。「要素 $i$ が行く先」を表す順列は、`inverse_permutation` で変換してから渡します。$q_{p_i}=i$ となる $q$ を求める問題（AtCoder ABC217 C など）は、`inverse_permutation(p)` そのものです。
 - `permutation_power` は、$a$ に `apply_permutation(a, p)` を $k$ 回繰り返した結果と `apply_permutation(a, permutation_power(p, k))` が一致する向きです。$p^{-1}$ は `inverse_permutation(p)` と同じになります。
-- `stable_ranks` は `inverse_permutation(stable_sort_indices(a, comp))` と同じです。同じ値に同じ番号が欲しい（次元圧縮、BIT の添字など）ときは `compress` を使います。例えば `{30,10,30,20}` では、`stable_ranks` は `{2,0,3,1}`、`compress` は `{2,0,2,1}` です。
+- `stable_ranks` は `inverse_permutation(stable_sort_indices(a, comp))` と同じです。同じ値に同じ番号が欲しい（座標圧縮、BIT の添字など）ときは `compress` を使います。例えば `{30,10,30,20}` では、`stable_ranks` は `{2,0,3,1}`、`compress` は `{2,0,2,1}` です。
 - 交換回数は、2 つの位置を自由に選べる交換の回数です。隣接交換の回数（転倒数）は [Inversion](https://mkr33m.github.io/mkreem_library/Algorithm/Inversion.hpp.html) を使います。
 
 ## 制約・注意

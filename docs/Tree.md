@@ -106,7 +106,7 @@ $N\ge1$、$0\le root<N$。コンストラクタは根を設定し、辺のない
 
 - 読み取り器を渡さない版は `std::cin` から読み、入力が尽きても止まるだけで `build` します。それまでに読んだ辺だけの木になるので、入力が正しい前提で使います。
 - 読み取り器を渡す版は、`N-1` 本全て読めたときだけ `build` して `true` を返します。途中で読めなくなったら `false` を返し、`build` しません。それ以前に読んだ辺は残ります。
-- 読み取り器の条件は [Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) の「入力」の節と同じで、[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) をそのまま渡せます。重みなしの入力は重みを読まないので、`Tree<__int128>` なども `FastIO` で読めます。重み付きの入力を `FastIO` で読むには、`T` が 64 bit 以下の整数型である必要があります。
+- 読み取り器の条件は [Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) の「入力」の節と同じで、[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) をそのまま渡せます。名前付きの `read_undirected` と `read_directed` は重みを読まないので、`Tree<__int128>` なども `FastIO` で読めます。汎用の `read(io, ...)` は、実行時に `weighted = false` でも重み付きの分岐までコンパイルします。そのため `FastIO` で読むには、`weighted` の値によらず `T` が `bool` 以外の 64 bit 以下の整数型である必要があります。重み付きの `read_weighted_*` も同じ条件です。
 
 `build` は無向木と、設定した根から全頂点に到達できる外向き有向木に対応します。有向木を入力する場合は `read_directed` または `directed` を真にした `read` を使い、各行を親 子の順に与えます。隣接リスト順の DFS を反復で行い、行きがけ順の逆順に部分木サイズを集計します。構築には $O(N)$ 時間・空間がかかります。最初の構築だけが有効なので、辺は構築前に確定させます。
 

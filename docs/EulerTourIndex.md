@@ -131,7 +131,7 @@ int main() {
 - `Order::Adjacency`（既定）: 隣接リストの順に訪れる DFS 順です。`in`, `out` の順序と `chain_pos` の順序は別なので、部分木とパスを同じデータ構造で扱うことはできません。
 - `Order::HeavyFirst`: 各頂点で、重い子（部分木が最大の子。同じ大きさなら隣接リストで先の子）を最初に訪れ、残りの子は隣接リストの順に訪れる DFS 順です。この順序を `in`, `out`, `vertex_at`, `edge_pos` に使うので、`in(v) == chain_pos(v)`, `vertex_at(t) == chain_vertex_at(t)`, `edge_pos(i) == chain_edge_pos(i)` が成り立ち、heavy path は連続した位置になります。
 - 2 つの違いは並び順だけです。`in`, `out`, `vertex_at`, `enter`, `leave`, `edge_pos`, `subtree_range`, `for_subtree`, `for_outside` の値は変わりますが、部分木の頂点の集合、`depth`, `parent`, `lca`, `kth_ancestor`, `jump`、各頂点が属する heavy path、`for_each_path` が渡す頂点（辺）の並びは変わりません。構築は $O(N)$ のままです。
-- `EulerTour_Monoid` など、このクラスを継承する他のクラスは既定の順序です。
+- 既定の順序が従来のままなのは、`EulerTour_Monoid` など従来の `EulerTour_*` に限ります。`HeavyLightLazy` と `HeavyLightLazyMonoid` は `HeavyFirst` 固定です。
 
 ### パスの列挙（`for_each_path`, `find_first_on_path`）
 

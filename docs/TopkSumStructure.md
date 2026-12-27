@@ -417,7 +417,7 @@ $m$ は構築時に渡した候補の個数（重複を含む）、$n$ は現在
 - 個数が正の `insert` は、候補にない値だと `assert` で失敗します。`copies = 0` の `insert`、`erase`、`try_erase` は何もしないので、候補にない値でも構いません。`count`、`contains`、`copies > 0` の `try_erase` は、候補にない値を 0 個として扱います。クエリを先読みして、入りうる値をすべて集めてから渡します。
 - `copies` が大きくても、`insert`、`erase` の時間は変わりません。`erase` は足りないと `assert` で失敗するので、不明なら `try_erase` を使います。
 - `Sum` には、個数を掛けた和まで含めて、取得する答えが表せる型を指定します。
-- `sum_range` は順位、`range_sum`、`range_freq` は値で区間を指定します。どちらも半開区間 $[\cdot,\cdot)$ ですが、引数の意味が違うので取り違えないでください。値の閉区間 $[lo,hi]$（$lo\le hi$）の和がほしいときは、`range_sum(lo, hi + 1)` ではなく `sum_le(hi) - sum_lt(lo)` と書くと、`hi` が `T` の最大値でも溢れません。
+- `sum_range` は順位、`range_sum`、`range_freq` は値で区間を指定します。どちらも半開区間 $[\cdot,\cdot)$ ですが、引数の意味が違うので取り違えないでください。値の閉区間 $[lo,hi]$（$lo\le hi$）の和がほしいときは、`range_sum(lo, hi + 1)` ではなく `sum_le(hi) - sum_lt(lo)` と書くと、`hi + 1` の溢れだけは避けられ、`hi` が `T` の最大値でも使えます。ただし両方の部分和と、その差が `Sum` に収まることが前提です。
 - `count_lt`、`count_le`、`sum_lt`、`sum_le`、`count_sum_*`、`range_freq`、`range_sum`、`abs_sum` のしきい値には、候補にない `T` の値も渡せます。比較は `<` だけで行い、`x + 1` は作りません。
 - 要素がないとき、個数と和は 0、`abs_sum(x)` と `median_cost()` も 0 です。`median()`、`upper_median()` は空では使えません（`assert`）。
 - `abs_sum(x)` は引数つきで、`MedianSum` の引数なしの `abs_sum()` とは別物です。`MedianSum::abs_sum()` と同じ値は `CompressedTopkSum` では `median_cost()` です。

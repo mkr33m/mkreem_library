@@ -80,10 +80,10 @@ cf
 
 | 関数 | 戻り値と内容 |
 | --- | --- |
-| `occurrence_positions(a)` | `std::pair<std::vector<T>, std::vector<std::vector<int>>>`。`first` は `a` の異なる値の昇順の一覧、`second[k]` は `first[k]` に等しい要素の添字の昇順の一覧。`T` は `<` で比較できる型 |
-| `split_at(a, cuts)` | `std::vector<Sequence>`。`cuts` の各値を境に `a` を切り分けた $\lvert\mathrm{cuts}\rvert+1$ 個の列。$k$ 個目は $[\mathrm{cuts}[k-1], \mathrm{cuts}[k])$（最初は先頭から、最後は末尾まで） |
-| `concatenate(rows)` | `Sequence`。`rows` の列を先頭から順に 1 本につなげたもの。`rows` が空なら空の列 |
-| `transpose(rows)` | `std::vector<Sequence>`。`result[j][i] == rows[i][j]`。`rows` が空なら空 |
+| `occurrence_positions(a)` | `std::pair<std::vector<T>, std::vector<std::vector<int>>>`。`first` は `a` の異なる値の昇順の一覧、`second[k]` は `first[k]` に等しい要素の添字の昇順の一覧。引数は `const std::vector<T>&` のみで、`T` は `<` で比較できる型 |
+| `split_at(a, cuts)` | `cuts` は `std::vector<int>`。戻り値は `std::vector<Sequence>`。`cuts` の各値を境に `a` を切り分けた $\lvert\mathrm{cuts}\rvert+1$ 個の列。$k$ 個目は $[\mathrm{cuts}[k-1], \mathrm{cuts}[k])$（最初は先頭から、最後は末尾まで） |
+| `concatenate(rows)` | `rows` は `std::vector<Sequence>`。戻り値は `Sequence`。`rows` の列を先頭から順に 1 本につなげたもの。`rows` が空なら空の列 |
+| `transpose(rows)` | `rows` は `std::vector<Sequence>`。戻り値も `std::vector<Sequence>`。`result[j][i] == rows[i][j]`。`rows` が空なら空 |
 
 ### 制約と例外
 
@@ -102,8 +102,8 @@ cf
 | --- | --- |
 | `occurrence_positions` | `compress` と同じ。整数で値域が $n$ に比べて狭いときや、昇順にすでに並んでいるときは $O(n)$、それ以外は $O(n \log n)$ 程度。そのあと $O(n)$ で添字を振り分ける |
 | `split_at` | $O(n + \lvert\mathrm{cuts}\rvert)$（要素のコピーを含む） |
-| `concatenate` | 全体の長さに比例 |
-| `transpose` | $H$ 行 $W$ 列で $O(HW)$ |
+| `concatenate` | 空の行も数えて $O(1 + \text{行数} + \text{総要素数})$ |
+| `transpose` | $H$ 行 $W$ 列で $O(1 + H + HW)$ |
 
 ## 注意点
 
@@ -118,4 +118,4 @@ cf
 
 - [`tests/verify/contest_array/abc248_d.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/contest_array/abc248_d.test.cpp.html): [AtCoder ABC248 D](https://atcoder.jp/contests/abc248/tasks/abc248_d)。`occurrence_positions` で値ごとの添字の一覧を作り、各クエリを `std::lower_bound` の差で数えます。
 
-回帰テスト `tests/contest_array.cpp` は、`occurrence_positions` の昇順性と値の一致、`concatenate(split_at(a, {0, n / 2, n, n})) == a`、文字列の `transpose` を $n=0,\dots,42$ の乱択で確かめます。
+回帰テスト `tests/contest_array.cpp` は、`occurrence_positions` の昇順性と値の一致、`concatenate(split_at(a, {0, n / 2, n, n})) == a` を $n=0,\dots,42$ の乱択で確かめます。文字列の `transpose` は乱択ではなく、固定の例で確かめます。

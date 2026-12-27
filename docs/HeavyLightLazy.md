@@ -10,7 +10,7 @@ documentation_of: //Graph/HeavyLightLazy.hpp
 - `HeavyLightLazy<T, Sum>`: 区間加算・区間代入と、和・最小・最大。
 - `HeavyLightLazyMonoid<S, op, e, F, mapping, composition>`: 任意のモノイド `S` と作用 `F`。`op` が非可換でもよく、パスの積は `u` から `v` へ進む順に取ります。
 
-どちらも `Tree<W>` から構築します（`tree.build()` は不要）。値を頂点に置くか辺に置くかは `HeavyLightTarget::Vertex`（既定）と `HeavyLightTarget::Edge` で選びます。内部は [EulerTourIndex](https://mkr33m.github.io/mkreem_library/Graph/EulerTourIndex.hpp.html) を `Order::HeavyFirst` で作ったもので、`lca`, `jump`, `depth` などもそのまま使えます。
+どちらも `Tree<W>` から構築します（`tree.build()` は不要）。値を頂点に置くか辺に置くかは `HeavyLightTarget::Vertex`（既定）と `HeavyLightTarget::Edge` で選びます。内部は [EulerTourIndex](https://mkr33m.github.io/mkreem_library/Graph/EulerTourIndex.hpp.html) を `Order::HeavyFirst` で作ったもの（`HeavyLightLazy`, `HeavyLightLazyMonoid` は `HeavyFirst` 固定）で、`lca`, `jump`, `depth` などもそのまま使えます。
 
 | 目的 | 使うもの |
 | --- | --- |
@@ -105,6 +105,8 @@ int main() {
 
 `u`, `v` は頂点番号です。`i` は、頂点モードなら頂点番号、辺モードなら辺 ID（`add_edge`, `add_directed_edge` を呼んだ順の $0,1,\ldots$）です。辺モードの `*_subtree(v)` は、`v` の部分木の中にある辺が対象で、`v` と親を結ぶ辺は含みません。
 
+以下の時間は、`S`, `F`（`HeavyLightLazy` では `T`, `Sum`）が定数サイズで、コピー・演算・作用などが定数時間であるとした値です。文字列の例のように要素の大きさが長さに依存する型では、その分が掛かります。
+
 ### `HeavyLightLazy<T, Sum>`
 
 `T` は値の型（既定は `long long`）、`Sum` は区間和の型です。`Sum` の既定は、`T` が 4 バイト以下の整数なら `long long`、それ以外は `T` です。値は `T` に、各区間の和は `Sum` に収まる必要があります。`long long` の値の和が溢れうるなら `HeavyLightLazy<long long, __int128>` とします。
@@ -151,7 +153,7 @@ int main() {
 
 ## 注意
 
-- 木は連結で、辺が $N-1$ 本の根付き木です。有向木（`add_directed_edge(親, 子)`）も使えますが、パスは辺の向きによらず無向木としての最短パスです。条件を満たさない木や、値の個数が合わない場合は `std::invalid_argument` を投げます（詳細は [EulerTourIndex](https://mkr33m.github.io/mkreem_library/Graph/EulerTourIndex.hpp.html)）。構築後は `tree` を参照しません。
+- 木は連結で、辺が $N-1$ 本の根付き木です。有向木（`add_directed_edge(親, 子)`）も使えますが、パスは辺の向きによらず無向木としての最短パスです。条件を満たさない木や、値の個数が合わない場合は `std::invalid_argument` を投げることがありますが、すべての不正な入力を検出できるとは限りません。正しい木を渡してください（詳細は [EulerTourIndex](https://mkr33m.github.io/mkreem_library/Graph/EulerTourIndex.hpp.html)）。構築後は `tree` を参照しません。
 - 頂点番号と、`i` の範囲外は `assert` で検査します（`NDEBUG` を定義すると検査しません）。
 - 辺モードの初期値は、`add_edge`, `add_directed_edge` に渡した重みです。重みを省くと 1 なので、0 から始めたいときは重み 0 を渡すか、値の配列 `a` を渡します。`T` が木の重みの型 `W` から構築できないときは、値を省く辺モードの構築で `std::invalid_argument` を投げます。
 - 辺モードで `u == v` のパスには辺が 1 本もありません。`add_path`, `apply_path` は何もせず、積は空です。空の積は、`sum_path` が 0、`min_path` が `std::numeric_limits<T>::max()`、`max_path` が `std::numeric_limits<T>::lowest()`、`HeavyLightLazyMonoid::prod_path` が `e()` です。葉の `*_subtree` や、$N=1$ の辺モードも同じです。
@@ -163,7 +165,7 @@ int main() {
 ## 実装メモ
 
 - `EulerTourIndex(tree, Order::HeavyFirst)` では `in(v)` と `chain_pos(v)` が一致するので、パスの区間（`for_each_path`）と部分木の区間 `[in(v), out(v))` を同じ列に対して使えます。パスは $O(\log N)$ 個の区間に分かれ、それぞれ遅延セグメント木を 1 回操作します。
-- 辺は子側の頂点の位置に置きます。根の位置は使わないので 1 つ詰め、セグメント木の長さは $N-1$ です。パスでは LCA の位置を除き、部分木は `[in(v) + 1, out(v))` として `v` の親辺を含めません。
+- 辺は子側の頂点の位置に置きます。根の位置は使わないので 1 つ詰め、セグメント木の長さは $N-1$ です。パスでは LCA の位置を除きます。部分木は、詰める前の位置では `[in(v) + 1, out(v))` として `v` の親辺を含めず、詰めたセグメント木上では `[in(v), out(v) - 1)` です。
 - 非可換な積のため、節点ごとに順方向と逆方向の積を持ちます。`for_each_path` が `rev` を真にして渡す区間では、逆方向の積を使います。
 - 作用は `std::optional<F>` で未作用を表すので、`F` に単位作用は要りません。
 
