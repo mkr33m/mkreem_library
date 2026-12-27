@@ -5,9 +5,9 @@ documentation_of: //Others/FastIO.hpp
 
 ## 概要
 
-空白区切りの十進整数を大量に読み書きするための、バッファ付きの入出力クラスです。読み込みは `read`、出力は `write`（区切り文字を変えるなら第 2 引数、文字だけなら `put`）を使います。C++17 以降が必要です。
+空白区切りの十進整数と文字列を大量に読み書きするための、バッファ付きの入出力クラスです。読み込みは `read` を使い、整数、`std::string`、それらの `std::vector`・`std::array`・配列をまとめて渡せます。1 文字ずつ読むなら `read_char` です。出力は `write`（区切り文字を変えるなら第 2 引数、文字だけなら `put`）のほか、1 行に複数の値を出す `writeln`、配列を区切って出す `write_range` があります。C++17 以降が必要です。
 
-[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) と `default_includes` には変更がありません。`FastIO` は必要なときに自分で include してください。文字列や浮動小数点数は扱えません。
+[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) と `default_includes` には変更がありません。`FastIO` は必要なときに自分で include してください。浮動小数点数は扱えません。[Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) と [Tree](https://mkr33m.github.io/mkreem_library/Graph/Tree.hpp.html) の辺の読み込み（`read_*`）には、`FastIO` を渡せます。
 
 ## 使用例
 
@@ -65,7 +65,63 @@ while (io.read(x)) sum += x;
 io.write(sum);
 ```
 
-実際に使っているコードは [tests/verify/fast_io/many_aplusb.test.cpp](https://github.com/mkr33m/mkreem_library/blob/main/tests/verify/fast_io/many_aplusb.test.cpp) にあります。境界の確認は [tests/fast_io.cpp](https://github.com/mkr33m/mkreem_library/blob/main/tests/fast_io.cpp) を参照してください。
+文字列、配列、文字を読み、複数の値を 1 行に出す例です。
+
+```cpp
+#include "Others/FastIO.hpp"
+#include <string>
+#include <vector>
+
+int main() {
+    // 入力例
+    // 3
+    // 10 20 30
+    // abc
+    // x 65
+    FastIO io;
+    int n;
+    io.read(n);
+    std::vector<int> a(n);   // 要素数を決めてから渡す
+    std::string s;
+    char c, d;
+    io.read(a, s);           // a = {10, 20, 30}、s = "abc"
+    io.read_char(c);         // c = 'x'（空白を飛ばして 1 バイト読む）
+    io.read(d);              // d = 65（char でも read は整数として読む）
+    io.write_range(a);
+    io.writeln(s, c, d, "end");
+    io.write(d);
+    // 出力例
+    // 10 20 30
+    // abc x A end
+    // 65
+}
+```
+
+`Graph` の辺を `FastIO` で読む例です。第 1 引数に `io` を渡します。
+
+```cpp
+#include "Graph/Graph.hpp"
+#include "Others/FastIO.hpp"
+
+int main() {
+    // 入力例
+    // 3 3
+    // 1 2 5
+    // 2 3 7
+    // 1 3 20
+    FastIO io;
+    int n, m;
+    if (!io.read(n, m)) return 1;
+    Graph<long long> g(n);
+    if (!g.read_weighted_undirected(io, m)) return 1;   // 頂点は 1 始まりで読み、0 始まりで追加する
+    const auto res = g.dijkstra(0, false);              // 経路は不要なので trace を切る
+    io.write_range(res.dist);
+    // 出力例
+    // 0 5 12
+}
+```
+
+実際に使っているコードは [tests/verify/fast_io/many_aplusb.test.cpp](https://github.com/mkr33m/mkreem_library/blob/main/tests/verify/fast_io/many_aplusb.test.cpp) と [tests/verify/contest_graph_io/shortest_path.test.cpp](https://github.com/mkr33m/mkreem_library/blob/main/tests/verify/contest_graph_io/shortest_path.test.cpp) にあります。境界の確認は [tests/fast_io.cpp](https://github.com/mkr33m/mkreem_library/blob/main/tests/fast_io.cpp) と [tests/contest_graph_io.cpp](https://github.com/mkr33m/mkreem_library/blob/main/tests/contest_graph_io.cpp) を参照してください。
 
 ## API
 
@@ -74,9 +130,15 @@ explicit FastIO(std::FILE* in = stdin, std::FILE* out = stdout);
 
 template <class... Args>
 bool read(Args&... xs);
+bool read_char(char& c);
 
 template <class T>
-void write(T x, char sep = '\n');
+void write(T x, char sep = '\n');                      // T は bool を除く整数型
+void write(std::string_view s, char sep = '\n');
+template <class Range>
+void write_range(const Range& a, char sep = ' ', char last = '\n');
+template <class... Args>
+void writeln(const Args&... xs);
 void put(char c);
 void flush();
 ```
@@ -84,8 +146,11 @@ void flush();
 | 操作 | 内容 |
 | --- | --- |
 | `FastIO(in, out)` | 入力元と出力先を指定します。既定は `stdin`、`stdout` です。コピーはできません。 |
-| `read(xs...)` | 空白区切りの整数を左から順に読みます。全て読めたら `true` です。 |
-| `write(x, sep)` | `x` を十進で書き、続けて `sep` を 1 文字書きます。`sep` の既定は改行です。 |
+| `read(xs...)` | 空白区切りの整数と文字列を左から順に読みます。整数、`std::string`、それらの `std::vector`・`std::array`・配列を渡せます。全て読めたら `true` です。 |
+| `read_char(c)` | 空白を飛ばして 1 バイトを `c` に読みます。読めなければ `false` で、`c` は変わりません。 |
+| `write(x, sep)` | 整数は十進で、文字列はそのまま書き、続けて `sep` を 1 文字書きます。`sep` の既定は改行です。`char` も十進の数値で書きます。 |
+| `write_range(a, sep, last)` | `a` の要素を `sep` で区切って書き、最後に `last` を書きます。`a` が空なら `last` だけです。 |
+| `writeln(xs...)` | 値を空白区切りで書き、改行で終えます。引数がなければ改行だけです。 |
 | `put(c)` | 1 文字をそのまま書きます。 |
 | `flush()` | バッファを書き出し、出力先に `fflush` します。 |
 
@@ -100,25 +165,82 @@ bool ok = io.read(a, b, c);
 // ok == false、a == 0、b == 7、c == 10
 ```
 
-- 区切りは ASCII の空白類（スペース、タブ、改行など）で、任意の個数を許します。
+- 区切りは 0x20 以下のバイト（スペース、タブ、改行、`\r` など）で、任意の個数を許します。
 - 数値の前には `+` を付けられます。`-` は符号付きの型だけで使えます。先頭に `0` が何個続いてもかまいません。
-- 型は `bool` を除く標準の符号付き・符号なし整数型で、64 bit までです。`char` 系も文字ではなく整数として読みます。
+- 整数型は `bool` を除く標準の符号付き・符号なし整数型で、64 bit までです。浮動小数点数と 128 bit 整数は読めません。
 - 入力は型の範囲内の正しい十進整数であることを前提とします。桁あふれや、符号以外の数字でない文字を含む入力の結果は保証しません。符号付きの最小値（`INT64_MIN` など）は読めます。
+
+### 文字列と配列
+
+`std::string` は、区切りまでの 1 語をそのまま読みます。長さに制限はなく、バッファより長くてもかまいません。文字コードは見ず、UTF-8 などもバイト列として読みます。読めなかったときは `false` を返し、文字列は変更されません。
+
+`std::vector`、`std::array`、`T[N]` を渡すと、すでにある要素数ぶんだけ先頭から順に読みます。`resize` はしないので、要素数は読む前に決めておきます。要素は整数か `std::string` で、`char` は整数として読みます。`std::vector<bool>` は使えません。途中で EOF になったら `false` で、読めた要素までに値が入り、残りは変わりません。
+
+```cpp
+// 入力が "17 -3" のとき
+std::vector<int> xs(3, 5);
+bool ok = io.read(xs);
+// ok == false、xs == {17, -3, 5}
+```
+
+### 文字
+
+`read(char&)` は他の整数型と同じく、`65` のような数値を読んで `char` に入れます。文字そのものを読むときは `read_char(c)` を使います。区切りの空白は飛ばし、続けて 1 バイトを読むので、`AB` のように空白なしで並んだ文字も 1 つずつ読めます。`read_char` が読むのは 1 バイトだけで、UTF-8 の多バイト文字は途中で切れます。この場合は `std::string` で読んでください。
 
 ## 出力
 
-`write` は `bool` を除く標準の整数型（64 bit まで）を受け取ります。数と区切りは内部の 64 KiB のバッファに溜まります。`write` は書き込む前にバッファの残りが 22 バイト未満なら、それまでの分を `out` へ書き出します。`put` は、バッファが満杯のときに書き出してから 1 文字を追加します。
+`write` は `bool` を除く標準の整数型（64 bit まで）と、文字列（`std::string`、`std::string_view`、`const char*`、文字列リテラル）を受け取ります。数と区切りは内部の 64 KiB のバッファに溜まります。整数の `write` は書き込む前にバッファの残りが 22 バイト未満なら、それまでの分を `out` へ書き出します。文字列はバッファがいっぱいになるたびに書き出します。`put` は、バッファが満杯のときに書き出してから 1 文字を追加します。
 
 ```cpp
 io.write(x);        // "x\n"
 io.write(x, ' ');   // "x "
+io.write("abc");    // "abc\n"
 io.put('\n');       // "\n"
+```
+
+`writeln` は渡した値を空白で区切り、最後に改行を書きます。`write_range` は配列や `std::vector` の要素を `sep` で区切って並べ、最後に `last` を書きます。どちらも要素に整数と文字列を使えます。
+
+```cpp
+std::vector<int> a{1, 2, 3};
+io.writeln(x, "ok", a.size());       // "x ok 3\n"
+io.write_range(a);                   // "1 2 3\n"
+io.write_range(a, ',', ';');         // "1,2,3;"
+io.write_range(std::vector<int>{});  // "\n"
+io.writeln();                        // "\n"
+```
+
+`char` の扱いは関数で異なります。`write(c)` は従来どおり十進の数値で、`put(c)` は文字そのままです。`writeln` と `write_range` は、型がちょうど `char` の値を文字として書きます（`signed char` と `unsigned char` は数値です）。`bool` は書けません。
+
+```cpp
+char c = 'A';
+io.write(c);               // "65\n"
+io.put(c);                 // "A"
+io.writeln(c, 7, "x");     // "A 7 x\n"
 ```
 
 `flush()` はバッファを書き出したうえで `fflush(out)` まで行います。デストラクタは未出力の分があるときだけバッファを `fwrite` し、`fflush` はしません。通常の終了なら標準ライブラリが `stdout` を閉じるときに出ますが、次の点に注意してください。
 
 - `exit` や `std::quick_exit` などでスコープを抜けずに終了すると、デストラクタが呼ばれず、バッファの出力は失われます。`main` から `return` してください。
 - 出力を即座に相手に見せたいとき、あるいは `out` を `fclose` する前には、明示的に `flush()` を呼びます。
+
+## Graph・Tree の読み込み
+
+`Graph` の `read_undirected`、`read_directed`、`read_weighted_undirected`、`read_weighted_directed` は、第 1 引数に `FastIO` を渡すと `std::cin` の代わりに `io.read` で辺を読みます。`Tree` も同じ名前の関数で、`io` の後ろの引数は頂点の `padding` だけです。
+
+```cpp
+Graph<long long> g(n);
+bool ok1 = g.read_undirected(io, m);             // m 本の辺を "u v" の形で読む
+bool ok2 = g.read_weighted_directed(io, m, 0);   // "u v w"、頂点は 0 始まり
+Tree<long long> t(n);
+bool ok3 = t.read_weighted_undirected(io);       // n - 1 本の辺 "u v w"
+```
+
+- 頂点は既定（`padding = 1`）で 1 始まりとして読み、0 始まりで追加します。0 始まりの入力なら `0` を渡します。
+- 戻り値は `bool` で、全部読めたら `true` です。途中で EOF になると `false` で、`Graph` にはそこまでに読んだ辺が残ります。`Tree` は `false` のとき `build()` を呼びません。
+- 名前付きの `read_undirected`、`read_directed` は重みを読まないので、`Graph<double>` や `Tree<__int128>` でも辺を読めます。一方、汎用の `read(io, ...)` は、実行時の `weighted` が `false` でも重みを読む側と読まない側の両方をコンパイルします。そのため、重み付きの版と同じく、`FastIO` で読むなら `T` は `bool` 以外の 64 bit 以下の整数型である必要があります。
+- 重み付きの版も重みを `io.read` で読むので、同じく `T` は `bool` 以外の 64 bit 以下の整数型です。
+- `Graph` に `FastIO` 以外の独自の `Reader` を渡す場合は、`io.read(int&)` などの呼び出しの結果が式として `bool` に変換できる必要があります。
+- `io` を渡さない従来の形（`g.read_undirected(m)` など）は `std::cin` で読みます。`FastIO` と混在できないので、どちらかにそろえてください。
 
 ## 注意点
 
@@ -129,4 +251,4 @@ io.put('\n');       // "\n"
 
 ## 計算量
 
-`read` と `write` は 1 回あたり数値の桁数に比例し、全体では入出力の総バイト数 $B$ に対して $O(B)$ です。`fread`、`fwrite` の呼び出しは約 64 KiB ごとです。追加の領域は上のバッファ（約 128 KiB）だけです。
+`read` と `write` は 1 回あたり数値の桁数（文字列なら長さ）に比例し、全体では入出力の総バイト数 $B$ に対して $O(B)$ です。`write_range` と `writeln` は、各要素の `write` の合計です。`fread`、`fwrite` の呼び出しは約 64 KiB ごとです。追加の領域は上のバッファ（約 128 KiB）だけです。

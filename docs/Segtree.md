@@ -7,6 +7,31 @@ documentation_of: //DataStructure/Segtree.hpp
 
 一点ずつ値が変わる配列で、区間和や区間合成などのモノイドの積を求めます。`set` は値を置き換え、`add` は現在値に演算を適用し、`prod(l, r)` は半開区間 $[l,r)$ の積を返します。`max_right` / `min_left` は、述語が成り立つ限界の位置を二分探索します。演算は非可換でもかまいません。C++17 以降で使えます。
 
+## 使い分け
+
+`Segtree` は「一点の更新」と「区間の積」の組です。更新とクエリの種類で、次の表から選びます。
+
+| 更新 | クエリ | 使うもの |
+| --- | --- | --- |
+| なし | 区間和 | [PrefixSum](https://mkr33m.github.io/mkreem_library/DataStructure/PrefixSum.hpp.html)。$O(1)$ |
+| なし | 区間の最小・最大・gcd・AND・OR（冪等な演算） | [SparseTable](https://mkr33m.github.io/mkreem_library/DataStructure/SparseTable.hpp.html)。$O(1)$ |
+| なし | 区間の最小値と、その最左の添字 | [StaticRMQ](https://mkr33m.github.io/mkreem_library/DataStructure/StaticRMQ.hpp.html) |
+| なし | 区間の値の個数、順位、$k$ 番目 | [WaveletMatrix](https://mkr33m.github.io/mkreem_library/DataStructure/WaveletMatrix.hpp.html) |
+| 一点の加算・代入 | 区間和、累積和の二分探索（非負列） | [FenwickTree](https://mkr33m.github.io/mkreem_library/DataStructure/FenwickTree.hpp.html) |
+| 区間への加算 | 区間和 | [FenwickTree](https://mkr33m.github.io/mkreem_library/DataStructure/FenwickTree.hpp.html) の `RangeAddFenwick` |
+| 区間への作用 | 一点の値 | [DualSegtree](https://mkr33m.github.io/mkreem_library/DataStructure/DualSegtree.hpp.html) |
+| 区間加算・代入、アフィン変換、$0/1$ の反転と代入 | 区間の和・最小・最大、1 の個数・転倒数・最長連続など | [LazySegtree](https://mkr33m.github.io/mkreem_library/DataStructure/LazySegtree.hpp.html) |
+| 区間の chmin / chmax と加算 | 区間の和・最小・最大 | [SegmentTreeBeats](https://mkr33m.github.io/mkreem_library/DataStructure/SegmentTreeBeats.hpp.html) |
+| 一点の更新（過去の版を残す） | 版ごとの区間積。個数の和で、版 $b-a$ の各座標が非負なら第 $k$ 座標（接頭辞ごとの度数の版を作れば区間第 $k$ 小） | [PersistentSegtree](https://mkr33m.github.io/mkreem_library/DataStructure/PersistentSegtree.hpp.html) |
+| 一点の更新（座標が巨大で、先読みできない） | 区間積 | [DynamicSegtree](https://mkr33m.github.io/mkreem_library/DataStructure/DynamicSegtree.hpp.html) |
+| 一点の更新（座標が巨大で、更新する座標を先に列挙できる） | 区間積 | [CompressedSegtree](https://mkr33m.github.io/mkreem_library/DataStructure/CompressedSegtree.hpp.html) |
+| 途中への挿入・削除 | 区間積、区間作用 | [ImplicitTreap](https://mkr33m.github.io/mkreem_library/DataStructure/ImplicitTreap.hpp.html) |
+| 二次元の一点更新（演算は可換） | 長方形の積 | [Segtree2D](https://mkr33m.github.io/mkreem_library/DataStructure/Segtree2D.hpp.html) |
+
+`LazySegtree` は用途ごとの型を選びます。`RangeAddSetSum` は加算・代入と和・最小・最大、`RangeAffineSum` はアフィン変換と和、`RangeFlip` は反転・代入と 1 の個数・転倒数・最長連続です。
+
+更新が一点でクエリが和だけなら、定数が小さい FenwickTree で足ります。最大値や関数合成のように、逆元のない演算や非可換な演算には `Segtree` を使います。更新がなければ、冪等な演算は SparseTable、和は PrefixSum が速くて簡単です。
+
 ## 使用例
 
 ```cpp
