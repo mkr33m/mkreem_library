@@ -264,6 +264,8 @@ int main() {
     for (const char* bad : {"", "+", ".", "-.", "1.2.3", "0.123456789012345678x", "2/3/4", "1e2", "1.5/2"}) {
         throws<std::invalid_argument>([&] { return F::parse(bad); });
     }
+    throws<std::invalid_argument>([] { return F::parse("x/9223372036854775808"); });
+    throws<std::overflow_error>([] { return F::parse("9223372036854775808/x"); });
     throws<std::overflow_error>([] { return F::parse("9223372036854775808"); });
     throws<std::overflow_error>([] { return F::parse("0.0000000000000000001"); });
     std::stringstream io("-6/8 2 7/-5");

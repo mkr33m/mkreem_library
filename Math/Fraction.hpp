@@ -292,7 +292,12 @@ public:
             return T(neg ? -value : value);
         };
         auto slash = str.find('/');
-        if (slash != str.npos) return Fraction(integer(str.substr(0, slash)), integer(str.substr(slash + 1)));
+        if (slash != str.npos) {
+            // 不正な箇所が複数あっても、引数の評価順に依存せず左から検査する。
+            T a = integer(str.substr(0, slash));
+            T b = integer(str.substr(slash + 1));
+            return Fraction(a, b);
+        }
         auto dot = str.find('.');
         if (dot == str.npos) return Fraction(integer(str));
         auto whole = str.substr(0, dot), digits = str.substr(dot + 1);

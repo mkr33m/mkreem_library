@@ -121,6 +121,7 @@
 #include "Math/Fraction.hpp"
 #include "Math/FractionCompare.hpp"
 #include "Math/LinearAlgebra.hpp"
+#include "Math/LinearRecurrence.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/MatrixPower.hpp"
 #include "Math/MatrixProduct.hpp"
