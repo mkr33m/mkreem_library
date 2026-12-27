@@ -123,7 +123,7 @@ int main() {
 | --- | --- | --- |
 | `compare_fraction(a, b, c, d)` | `int` | $a/b$ と $c/d$ を比べる。前者が小さければ $-1$、等しければ $0$、大きければ $1$ |
 | `fraction_less(a, b, c, d)` | `bool` | $a/b < c/d$ なら真 |
-| `FractionLess{}(x, y)` | `bool` | `std::pair<A, B>` の `x`、`y` を `fraction_less(x.first, x.second, y.first, y.second)` で比べる |
+| `FractionLess{}(x, y)` | `bool` | `std::pair<A, B>` の `x` と `std::pair<C, D>` の `y` を `fraction_less(x.first, x.second, y.first, y.second)` で比べる。2 つの `pair` は異なる型でもよい |
 | `fraction_argsort(values, descending = false)` | `std::vector<int>` | 整列後の `k` 番目の元の添字（0-indexed）を `order[k]` に入れて返す。`values` は変更しない |
 | `sort_fractions(values, descending = false)` | `void` | `values` を並べ替える。分子・分母は変更しない |
 
@@ -185,18 +185,18 @@ $n$ を要素数とします。
 `fraction_argsort` の実装は、要素数で場合分けします。
 
 - **$n<256$**: 添字を `std::sort` で並べます。比較は交差積に、同値なら添字の小さい方を先にする規則を加えたものです。
-- **$n \ge 256$**: 各要素を 22 bit の整数キーにして、11 bit ずつ 2 回の安定な基数ソートで並べます。同じキーが連続する区間だけ、整列済みか確かめて、未整列なら `std::sort` で並べます。比較は上と同じです。異なるキーの要素どうしは交差積を計算しません。
+- **$n \ge 256$**: 各要素を 22 bit の整数キーにして、11 bit ずつ 2 回の安定な基数ソートで並べます。同じキーが連続する区間だけ、整列済みか確かめて、未整列なら `std::sort` で並べます。比較は上と同じです。キーが異なる要素どうしはキーの大小で決まるので、比較用の交差積は不要です。
 
 キーは次のように作ります。有限な $a/b$ に対し $k=\lfloor 2^{21}\lvert a\rvert/(\lvert a\rvert+\lvert b\rvert)\rfloor$ とします。$\lvert a\rvert/(\lvert a\rvert+\lvert b\rvert)$ は $\lvert a/b\rvert$ に対して単調に増えるので、値が負ならキーを $2^{21}-k$、そうでなければ $2^{21}+k$ とします。$-\infty$ は $0$、$+\infty$ は $2^{22}-1$ です。キーは値に対して単調（非減少）なので、キーが違えば大小は決まり、同じキーの要素だけ正確に比べれば順序は正しく決まります。降順ではキーのビットを反転します。
 
-先頭 16 要素が同じキーになり、先頭が有限なら、先頭の要素 $u/v$ との差 $a/b-u/v$ から、符号と、大きさの指数部・仮数の上位 13 bit で、キーを作り直します。値が狭い範囲に集中していても、キーが散らばるようにするためです。
+先頭 16 要素が同じキーになり、先頭の要素 $u/v$ が有限なら、全要素のキーを作り直します。各要素 $a/b$ と基準値 $u/v$ の差に $\lvert v\rvert$ を掛けた大きさ $\lvert av-bu\rvert/\lvert b\rvert$ の指数部と上位 13 bit の仮数をキーに使います。符号は元の差 $a/b-u/v$ の符号です。$\lvert v\rvert$ は全要素で共通なので、順序は変わりません。値が狭い範囲に集中していても、キーが散らばるようにするためです。分母 $0$ の要素は、元のキーのままです。
 
 同じキーに入る要素が少なければ、全体はほぼ $O(n)$ です。多数の異なる値が同じキーに入ると、その区間が $O(m \log m)$（$m$ は区間の要素数）になり、最悪では全体が $O(n \log n)$ です。実装上の追加領域は、$n \ge 256$ のとき、添字 $n$ 個と、キーと添字の組の配列 2 本（各 $8n$ バイト）、2048 要素のカウント 2 本です。`sort_fractions` は並べ直した複製も一時的に持ちます。
 
 ## 注意点
 
 - `fraction_argsort`、`sort_fractions` は、分子と分母が同じ型 `T` の `std::vector<std::pair<T, T>>` だけを受け取ります。`std::pair<int, long long>` や `std::tuple` の列は渡せません。そのような列には `FractionLess`（`pair` のみ）や、`fraction_less(a[i], b[i], a[j], b[j])` を使う比較関数で `std::sort` します。後者は同値の順序が不定です。
-- 符号なし整数（`size_t` など）の列は、`long long` に詰め替えてから使います。
+- 符号なし整数（`size_t` など）の列は、`long long` に詰め替えてから使います。詰め替えてよいのは、すべての値が `LLONG_MAX` 以下のときだけです。
 - 比較そのものはオーバーフローしませんが、分子・分母を `b += a` のように自分で計算して作る場合、和が型の範囲に収まることは呼び出し側で確かめます。
 - すでに `Fraction<T>` で既約分数を持っているなら、`<` で `std::sort` できます。`Fraction` を作らずに並べたいときにこのページの関数を使います。
 - 添字は `int` で 0-indexed です。

@@ -90,11 +90,11 @@ auto [lo, hi] = SternBrocot<long long>::search(p, q, [&](long long n, long long 
 | `lca(a, b, c, d)` | `F` | $a/b$ と $c/d$ の最近共通祖先。一方が他方の祖先なら、その祖先 |
 | `range(a, b)` | `std::pair<F, F>` | 部分木の境界 $(l, r)$。部分木の分数は、開区間 $(l, r)$ の正の有理数すべて。根は $(0/1, 1/0)$ |
 | `approximate(a, b, p, q)` | `std::pair<F, F>` | 分子 $\le p$、分母 $\le q$ の分数で $a/b$ を挟む最も狭い閉区間 $[l, r]$ |
-| `approximate(a, b, limit)` | `std::pair<F, F>` | $p = q = $ `limit` |
+| `approximate(a, b, limit)` | `std::pair<F, F>` | 上限 $p$ と $q$ がどちらも `limit` の `approximate(a, b, limit, limit)` |
 | `search(p, q, pred)` | `std::pair<F, F>` | 分子 $\le p$、分母 $\le q$ の分数のうち、`pred(分子, 分母)` が真の最大の分数と、偽の最小の分数 |
 
 - 返る分数は常に既約で、分母は正です（無限大は $1/0$）。
-- `a`、`b`、`c`、`d`、`p`、`q`、`limit` は 1 以上です。違反は `assert` で検査され、`NDEBUG` を定義すると検査されません。`ancestor` の `d` だけは負でも構いません。
+- `a`、`b`、`c`、`d`、`p`、`q`、`limit` は 1 以上です。違反は `assert` で検査され、`NDEBUG` を定義すると検査されません。`ancestor` の `d` だけは例外で、根を表す 0 も指定でき、負のときは `std::nullopt` を返します。
 - `a`、`b` などの引数は `T` の最大値まで渡せます（`long long` の最大値は `tests/stern_brocot.cpp` で調べています）。ただし `decode` は、結果が `T` に収まらないと例外を送出します。
 - `approximate` と `search` では、境界の 0/1 と 1/0 も結果として返ることがあります。`pred` はこの 2 つに対しては呼ばれません。
 
@@ -103,7 +103,7 @@ auto [lo, hi] = SternBrocot<long long>::search(p, q, [&](long long n, long long 
 ### 木と経路
 
 - 根は 1/1 で深さ 0 です。ノードは中間分数 $\dfrac{l_n + r_n}{l_d + r_d}$ で、左の子は $(l, \text{ノード})$、右の子は $(\text{ノード}, r)$ を境界に持ちます。根の境界は $0/1$ と $1/0$ です。
-- 0/1 と 1/0 は木のノードではなく、`range`、`approximate`、`search` の境界の値としてだけ現れます。それぞれ `Fraction(0)` と `Fraction::inf()` に等しく、無限大かどうかは `is_inf()` で判別できます。
+- 0/1 と 1/0 は木のノードではなく、`range`、`approximate`、`search` の境界の値としてだけ現れます。それぞれ `Fraction<T>(0)` と `Fraction<T>::inf()` に等しく、無限大かどうかは `is_inf()` で判別できます。
 - 入力が未約分なら、約分した分数と同じノードを指します。`encode(2, 4)` は `encode(1, 2)` と同じ `{'L', 1}` です。
 - 経路は連分数と対応します。$a/b$ の連分数展開を $[a_0; a_1, \ldots, a_m]$（$m \ge 1$ なら $a_m \ge 2$）とすると、経路は $R^{a_0} L^{a_1} R^{a_2} \cdots$ の最後の項だけを 1 小さくしたものです（$355/113 = [3; 7, 16]$ は R3 L7 R15）。$a_0 = 0$ なら先頭の R は省かれます。
 - `decode` は、`'L'` と `'R'` 以外の向きや $k \le 0$ で `std::invalid_argument` を送出します。指す分数の分子または分母が `T` の最大値を超えるときは、`std::overflow_error` です。`encode` が返す経路は常に復元できます。
@@ -150,7 +150,7 @@ $a/b$ への道は、引き算で行うユークリッドの互除法と同じ�
 
 ### approximate
 
-$a/b$ への経路を、境界を更新しながら進みます。次の連続を最後まで進めると上限（分子が $p$、分母が $q$）を超える場合は、そこで進める最大回数 $\min\left(\left\lfloor \dfrac{p - u_n}{v_n} \right\rfloor, \left\lfloor \dfrac{q - u_d}{v_d} \right\rfloor\right)$ だけ進めて止めます。$u$ は更新する側の境界、$v$ は反対側の境界で、$v_n$ または $v_d$ が 0 のときはその項を無視します。ノードの分子・分母は降りるほど増えるので、超えたノードの子孫はすべて範囲外であり、そのときの境界が答えです。最後まで進めても、$a/b$ が範囲内ならそれ自身を返します。
+$a/b$ への経路を、境界を更新しながら進みます。次の連続を最後まで進めると上限（分子が $p$、分母が $q$）を超える場合は、そこで進める最大回数 $\min\left(\left\lfloor \dfrac{p - u_n}{v_n} \right\rfloor, \left\lfloor \dfrac{q - u_d}{v_d} \right\rfloor\right)$ だけ進めて止めます。$u$ は更新する側の境界、$v$ は反対側の境界で、$v_n$ または $v_d$ が 0 のときはその項を無視します。木を下に進むと、ノードの分子と分母はそれぞれ非減少で、少なくとも一方は増えます。そのため、超えたノードの子孫はすべて範囲外であり、そのときの境界が答えです。最後まで進めても、$a/b$ が範囲内ならそれ自身を返します。
 
 ### search
 

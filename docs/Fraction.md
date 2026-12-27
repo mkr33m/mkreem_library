@@ -95,7 +95,7 @@ int main() {
 | `F()` | $0$ |
 | `F(a)` | 整数 `a`（64 bit 以下の整数型）。`T` に収まらなければ `overflow_error`。暗黙変換できる |
 | `F(a, b)` | $a/b$ を約分し、符号を分子に移す。`b = 0` かつ `a ≠ 0` は $\pm\infty$（符号は `a`）、$0/0$ は `domain_error`。`a`、`b` は別々の整数型でもよい |
-| `F::raw(n, d)` | 検査も約分もせずに作る。既約・$d>0$（または $\pm 1/0$）は呼び出し側が保証する |
+| `F::raw(n, d)` | 既約性の検査も約分もせずに作る。既約は呼び出し側が保証する。分母の符号と無限大の形（$d>0$、または $\pm 1/0$）だけは `assert` で確認する |
 | `F::inf()` | $+\infty$。$-\infty$ は `-F::inf()` |
 | `F::parse(s)` | 文字列（`std::string_view`）から読む。書式は後述 |
 | `num()`、`den()` | 分子、分母（`T`）。$\pm\infty$ は $\pm 1$ と $0$ |
@@ -142,7 +142,9 @@ int main() {
 | --- | --- |
 | `std::domain_error` | 不定形（下記）。$\pm\infty$ に対して丸め、`to_mod`、`continued_fraction`、`limit_denominator` を呼んだ。`parse` で `0/0` を読んだ |
 | `std::overflow_error` | 約分後の分子か分母が `T` に収まらない。`F(a)`、`F(a, b)` の引数が `T` の範囲外。`parse`、`from_continued_fraction` の結果が範囲外 |
-| `std::invalid_argument` | `limit_denominator` の `max_den < 1`。`from_continued_fraction` の空列と先頭以外の非正の項。`parse` の書式不正 |
+| `std::invalid_argument` | `limit_denominator` の `max_den < 1`。`from_continued_fraction` の空列と第 2 項以降の非正の項。`parse` の書式不正 |
+
+`parse` や `from_continued_fraction` に書式不正と範囲外が混在するときは、先に検出した方の例外になります。たとえば整数部分が範囲外なら、後ろの書式検査より先に `overflow_error` です。
 
 不定形は次の 4 種類で、すべて `domain_error` です。
 
@@ -153,9 +155,10 @@ int main() {
 
 それ以外の無限大は次のとおりです。$x$ は有限の値です。
 
-- $x\pm\infty=\pm\infty$。同符号の無限大どうしの和差は無限大のままです（`-inf - inf == -inf`）。
+- $x\pm\infty=\pm\infty$（右辺の無限大の符号に従う。$x-\infty=-\infty$）。
+- 無限大どうしの和は、同符号のときだけ左辺と同じ無限大です（`inf + inf == inf`）。差は、異符号のときだけ左辺と同じ無限大です（`-inf - inf == -inf`）。同符号の差と異符号の和は不定形で `domain_error` です。
 - $\infty\times x$ と $\infty/x$ は、$x$ の符号に従って $\pm\infty$ です（$x\ne0$）。
-- $x/0=\pm\infty$（$x\ne0$。符号は $x$ のもの）、$x/\infty=0$。
+- $x/0=\pm\infty$（$x\ne0$。符号は $x$ のもの）、$x/\infty=0$。$\pm\infty/0$ は左辺と同じ無限大です。
 
 範囲外の代表例は、最小値の符号反転（`-F(LLONG_MIN)`、`abs()`、`inv()`、`/ -1`）、`F(1, LLONG_MIN)`、`F(LLONG_MIN, -1)`、`F(LLONG_MAX) + 1` です。`F(LLONG_MIN, LLONG_MIN)` は $1$ になるので範囲内です。
 
@@ -196,7 +199,7 @@ int main() {
 - $a_0=\lfloor x\rfloor$ で負でもかまいません。$a_1,\dots,a_k$ は正です。$k\ge1$ のとき $a_k\ge2$ です。整数は 1 項です。例: $415/93=[4;2,6,7]$、$-7/3=[-3;1,2]$。
 - $\pm\infty$ は `domain_error` です。
 
-`from_continued_fraction(terms)` は逆変換で、結果は既約です。`terms[0]` は任意の整数、`terms[1]` 以降は正でなければなりません。空列と非正の項は `invalid_argument` です。途中の値が `T` に収まらないと `overflow_error` です。末尾が $1$ でもかまいません（$[0;1]=1$）。
+`from_continued_fraction(terms)` は逆変換で、結果は既約です。`terms[0]` は任意の整数、`terms[1]` 以降は正でなければなりません。空列と第 2 項以降の非正の項は `invalid_argument` です。途中の値が `T` に収まらないと `overflow_error` です。項を先頭から順に調べるので、両方ある場合は先に検出した方になります。末尾が $1$ でもかまいません（$[0;1]=1$）。
 
 ### limit_denominator
 
@@ -223,6 +226,7 @@ int main() {
 - 分母（約分後）が `T` に収まらなければ `overflow_error` です。`Fraction<int>` では $10^{-10}$ のような小数が該当します。
 - 範囲外の整数（`9223372036854775808` など）は `overflow_error`、`-9223372036854775808/-1` も同様です。
 - 書式不正は `invalid_argument` です。`""`、`+`、`1.2.3`、`2/3/4`、`1e2`、`1.5/2` が該当します。
+- 書式不正と範囲外が混在するときは、先に検出した方の例外です。`a/b` は `a`、`b` の順、小数は整数部分、小数部の順に調べます。たとえば整数部分が範囲外の小数は、小数部が不正でも `overflow_error` です。
 
 `is >> x` は空白区切りの 1 トークンを `parse` に渡します。書式不正・範囲外・`0/0` は例外にせず `failbit` を立て、`x` は変わりません。失敗したトークンは読み捨てられます。
 
@@ -230,12 +234,12 @@ int main() {
 
 ### raw の前提
 
-`raw(n, d)` は約分も検査もしません。呼び出し側が次を保証します。
+`raw(n, d)` は既約性を検査せず、約分もしません。呼び出し側が次を保証します。
 
 - $d>0$ かつ $\gcd(\lvert n\rvert, d)=1$。または $n=\pm1$、$d=0$。
 - 零は `raw(0, 1)`。`raw(0, 5)` のような零の別表現は作らない。
 
-`assert` で確認するのは $d>0$（または $\pm 1/0$）だけで、`NDEBUG` では確認も消えます。既約でない値を作ると、`==` が `raw(2, 4) != raw(1, 2)` のように値で一致せず、演算結果も壊れます。
+`assert` で確認するのは分母の符号と無限大の形（$d>0$、または $n=\pm1$ かつ $d=0$）だけで、既約性と零の表現は確認しません。`NDEBUG` ではこの確認も消えます。既約でない値を作ると、`==` が `raw(2, 4) != raw(1, 2)` のように値で一致せず、演算結果も壊れます。
 
 ## 計算量
 
@@ -262,7 +266,7 @@ $V$ を `T` が表せる絶対値の上限（$2^{31}$ または $2^{63}$）、$d
 
 - [`tests/verify/fraction/abc333_g.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/fraction/abc333_g.test.cpp.html): [AtCoder ABC333 G](https://atcoder.jp/contests/abc333/tasks/abc333_g)。`>>` で分数を読み、`limit_denominator(n, true)` の分子と分母を出力します。
 
-回帰テスト [`tests/fraction.cpp`](https://mkr33m.github.io/mkreem_library/tests/fraction.cpp.html) は、次を確かめます。
+回帰テスト `tests/fraction.cpp` は、次を確かめます。
 
 - `int` と `long long` で、最小値・最大値の境界例と、乱択した最大 10000 組（零除算などは除く）について、四則演算を 128 bit の整数で求めた値と照合します。範囲外のとき、かつそのときだけ `overflow_error` になることも確かめます。比較、`sign`、丸め、連分数の往復も同じ入力で調べます。
 - `limit_denominator` を、$-45\le n\le45$、$1\le d\le35$、分母の上限 $1$ 〜 $35$ の全組合せで、候補の全列挙（同距離は分母が小さい方、同じ分母なら値が小さい方）と照合します。`tie_lower` と極値も固定の例で調べます。
