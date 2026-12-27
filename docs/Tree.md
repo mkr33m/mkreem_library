@@ -12,14 +12,15 @@ LCA、パスの更新、全方位木 DP などは、`Tree` から作る別のラ
 | やりたいこと | 使うもの |
 | --- | --- |
 | 親、深さ、部分木サイズ、DFS 順の部分木区間、重心、直径、中心 | `Tree` |
-| 根を変えずに `lca(u, v)` だけを多数求める | [StaticLCA](https://mkr33m.github.io/mkreem_library/Graph/LCA.hpp.html)（`lca` が $O(1)$） |
+| 根を変えずに LCA だけを多数求める（距離なども要るなら下の `LCA`） | [StaticLCA](https://mkr33m.github.io/mkreem_library/Graph/LCA.hpp.html)（`lca` が $O(1)$） |
 | LCA に加えて、距離、$k$ 個上の祖先、パス上の頂点、根を指定した問い合わせ | [LCA](https://mkr33m.github.io/mkreem_library/Graph/LCA.hpp.html) |
 | 祖先方向やパス全体のモノイド積、重みの予算で上る祖先 | [TreeDoubling](https://mkr33m.github.io/mkreem_library/Graph/TreeDoubling.hpp.html) |
 | 部分木やパスを DFS 順の区間に直し、自分のデータ構造に載せる | [EulerTourIndex](https://mkr33m.github.io/mkreem_library/Graph/EulerTourIndex.hpp.html)（`Order::HeavyFirst` で heavy path 順の添字） |
 | 頂点または辺の値に、パスや部分木への一括更新と集計（非可換な積も） | [HeavyLightLazy](https://mkr33m.github.io/mkreem_library/Graph/HeavyLightLazy.hpp.html) |
+| 多数のパスへの加算を先に全て集め、最後に各頂点・各辺の合計を一括で求める | [TreeImos](https://mkr33m.github.io/mkreem_library/Graph/TreeImos.hpp.html)（構築済みの `Tree` を渡す。途中でも各 $O(N)$ で全件取得でき、その後に追加も可能） |
 | 全頂点を根としたときの木 DP | [RerootingDP](https://mkr33m.github.io/mkreem_library/DataStructure/RerootingDP.hpp.html) |
 
-`LCA`、`StaticLCA`、`TreeDoubling` には、`build()` または `read` で構築した `Tree` を渡します。`EulerTourIndex` は `build()` なしの `Tree` からも作れます。
+`LCA`、`StaticLCA`、`TreeDoubling`、`TreeImos` には、`build()` または `read` で構築した `Tree` を渡します。`TreeImos` は更新を集めて一括で集計する用途向けで、途中で全件を取得してから追加を続けることもできます。更新と照会を交互に頻繁に行う場合は `HeavyLightLazy` が適します。`EulerTourIndex` は `build()` なしの `Tree` からも作れます。
 
 ## 使用例
 
