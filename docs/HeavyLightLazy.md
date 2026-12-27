@@ -36,7 +36,7 @@ struct AddSum {
     using F = long long;  // 作用（各要素に足す値）
     static S op(S x, S y) { return x + y; }
     static S e() { return 0; }
-    static S mapping(F f, S x, int len) { return x + f * len; }  // len 個の和 x に f を足す
+    static S mapping(F f, S x, int len) { return x + f * len; }  // len 個の各要素に f を足す（積 x は len * f だけ増える）
     static F composition(F f, F g) { return f + g; }             // g の後に f
     static F id() { return 0; }                                  // 省略可
 };
@@ -160,7 +160,7 @@ int main() {
 | `F` | 作用の型 |
 | `op(x, y)` | 結合的な積。**左から右**の順で、可換でなくてよい。木では、`prod_path(u, v)` は `u` 側が左、`prod_subtree(v)` は後述の DFS 順 |
 | `e()` | `op` の単位元。空の積の値 |
-| `mapping(f, x, len)` または `mapping(f, x)` | `len` 個の要素の積 `x` に対し、各要素へ `f` を作用させた後の積を返す。3 引数で呼べれば 3 引数版が使われる。`len` を使わない作用（区間加算と最小値など）は 2 引数で書ける |
+| `mapping(f, x, len)` または `mapping(f, x)` | `len` 個の要素の積 `x` に対し、各要素へ `f` を作用させた後の積を返す。`mapping` は通常の関数として、2 引数版か 3 引数版のどちらか 1 つだけを定義する（オーバーロードや関数テンプレートにはできない。配列側の `LazySegtreeFor` も同じ）。`len` を使わない作用（区間加算と最小値など）は 2 引数で書ける |
 | `composition(f, g)` | `g` の後に `f` を適用する合成作用。`apply_*` を続けて呼ぶと、後の作用が `f` になる |
 | `id()`（任意） | 単位作用 |
 

@@ -234,7 +234,7 @@ $N$ は `size()` です。以下の時間は、`op`、`mapping`、`composition` 
 | | `RangeAddSetSum<T, Sum>` | `RangeAffineSum<T>` | `RangeFlip` |
 | --- | --- | --- | --- |
 | 要素 | `T`（整数型を想定） | `T`（整数、modint など） | $0$ または $1$ |
-| 区間更新 | `add`、`assign` | `apply(a, b)`、`add`、`assign`、`multiply` | `flip`、`assign` |
+| 区間更新 | `add`、`assign` | `apply(l, r, a, b)`、`add`、`assign`、`multiply` | `flip`、`assign` |
 | 点操作 | `set`、`get` | `set`、`get` | `set`、`get` |
 | 区間集計 | `sum`、`min`、`max` | `sum` | `ones`、`inversions`、`longest` |
 | 乗算 | なし | あり | なし |
@@ -244,7 +244,7 @@ $N$ は `size()` です。以下の時間は、`op`、`mapping`、`composition` 
 
 ## 共通の操作
 
-3 種類とも、次の操作を持ちます。$N$ は `size()` です。`prod` と `all_prod` は `const` で、遅延を書き戻しません。`max_right` と `min_left` は探索する経路の遅延を伝播するので `const` ではありません。`get`、`sum`、`min`、`max`、`ones`、`inversions`、`longest` など個別の関数も `const` ではありません。
+3 種類とも、次の操作を持ちます。$N$ は `size()` です。`prod` と `all_prod` は `const` で、遅延を書き戻しません。`max_right` と `min_left` は探索する経路の遅延を伝播するので `const` ではありません。`get`、`sum`、`min`、`max`、`ones`、`inversions`、`longest` など個別の関数は、内部の値を書き換えませんが、宣言は `const` ではありません。
 
 | 操作 | 内容 | 時間 |
 | --- | --- | --- |
@@ -254,7 +254,7 @@ $N$ は `size()` です。以下の時間は、`op`、`mapping`、`composition` 
 | `max_right(l, f)` | `f(prod(l, r))` が真となる最大の `r`（$l\le r\le N$）。 | $O(\log N)$ |
 | `min_left(r, f)` | `f(prod(l, r))` が真となる最小の `l`（$0\le l\le r$）。 | $O(\log N)$ |
 
-`Node` は集計値をまとめた構造体です。`f` は `Node` を受け取る述語で、`f(Node{})` が真で、区間を広げると真から偽へ高々一度だけ変わる（単調な）ものにします。`f(Node{})` は `assert` で検査します。`[k](const auto& x) { return x.len <= k; }`（実行時の変数 `k` を取り込み、$k\ge0$）のような `len` だけを使う述語は、3 種類のどれにも使えます。`x.sum <= K` のように `sum` を使う述語は、`sum` を持つ `RangeAddSetSum` と `RangeAffineSum` で、要素が非負の整数列で `K` も非負のときだけ単調になります（`RangeFlip` の `Node` に `sum` はありません）。
+`Node` は集計値をまとめた構造体です。`f` は `Node` を受け取る述語で、`f(Node{})` が真で、区間を広げると真から偽へ高々一度だけ変わる（単調な）ものにします。`f(Node{})` は `assert` で検査します。`[k](const auto& x) { return x.len <= k; }`（実行時の変数 `k` を取り込み、$k\ge0$）のような `len` だけを使う述語は、3 種類のどれにも使えます。`x.sum <= K` のように `sum` を使う述語は、`sum` を持つ `RangeAddSetSum` と `RangeAffineSum` で、要素が非負の整数列で `K` も非負なら単調になります（十分条件です）。負数を含むと、単調性は一般には保証されません（`RangeFlip` の `Node` に `sum` はありません）。
 
 構築は $O(N)$ 時間です。長さは $0\le N\le2^{30}$ で、範囲外（負の数を含む）は `std::length_error` を送出します。区間は $0\le l\le r\le N$、点の添字は $0\le i<N$ で、違反は `assert` で検出されます（`NDEBUG` 下では検査されません）。空区間を渡すと、更新は何もせず、集計は単位元（空の `Node`）を返します。
 
@@ -313,7 +313,7 @@ class RangeAffineSum;
 | `inversions(l, r)` | $i<j$ かつ $s_i=1$、$s_j=0$ を満たす組 $(i,j)$ の個数（`long long`）。 |
 | `longest(l, r, b)` | $[l,r)$ で `b` が連続する最長の長さ。`b` の既定は $1$。 |
 
-`Node` のメンバは `len`、`ones`、`inversions` と、長さ 2 の配列 `prefix`、`suffix`、`longest` です。配列の添字は値（$0$ か $1$）で、先頭・末尾・内部で、その値が連続する最長の長さを表します。区間を反転すると、転倒数は「$1$ の個数 × $0$ の個数 − 元の転倒数」になります。たとえば `101` の転倒数は $1$ です。`b` や初期値に $0$ と $1$ 以外を渡すと、`assert` で検出されます（`NDEBUG` 下では検査されません）。
+`Node` のメンバは `len`、`ones`、`inversions` と、長さ 2 の配列 `prefix`、`suffix`、`longest` です。配列の添字は値（$0$ か $1$）で、先頭・末尾・内部で、その値が連続する最長の長さを表します。区間を反転すると、転倒数は「$1$ の個数 × $0$ の個数 − 元の転倒数」になります。たとえば `101` の転倒数は $1$ です。`b` に $0$ と $1$ 以外を渡すと、`assert` で検出されます。初期値の検査は、実際に葉を作るときだけです（`n = 0` では葉を作らないので検査しません）。いずれも `NDEBUG` 下では検査されません。
 
 ## 計算量とメモリ
 
@@ -321,9 +321,10 @@ class RangeAffineSum;
 
 遅延の扱いは操作ごとに違います。
 
-- 区間更新は、区間の両端を通る経路の節点だけを子へ伝播してから作用させ、同じ経路を再計算します。
+- 区間更新は、区間の両端を通る経路の節点だけを子へ伝播してから作用させ、同じ経路を再計算します。更新後に再計算する子には、作用を合成するだけで積の更新を省きます。
 - 点への `set`・`apply` と、`max_right`・`min_left` は、通る経路の節点だけを伝播します。`to_vector` は全体を一度だけ伝播します。
-- `prod`、`get`、`all_prod` は何も書き換えません（`const`）。未伝播の作用は、下から順に部分積へ重ねて読みます。
+- `prod` と `all_prod` は、汎用版と専用 3 種のどちらでも `const` で、何も書き換えません。未伝播の作用は、下から順に部分積へ重ねて読みます。
+- `get` が `const` なのは汎用版（`LazySegtreeFor`）だけです。専用 3 種の `get` は内部の値を書き換えませんが、宣言は `const` ではありません。
 
 区間が全体のときは根だけを使うので、更新も集計も $O(1)$ です。作用が恒等のとき（`add(l, r, 0)` や `apply(l, r, 1, 0)`、`LazySegtreeFor` で `id` を渡して `f == id()` など）は、何もしません。
 
@@ -333,6 +334,6 @@ class RangeAffineSum;
 - `RangeAffineSum<atcoder::modint998244353>`: Library Checker Range Affine Range Sum（`tests/verify/segment_variants/range_affine_range_sum.test.cpp`）
 - `LazySegtree<Mint, op, e, Affine, mapping, composition, id>`: Library Checker Range Affine Range Sum。作用 `Affine` は `==` で比較でき、`mapping(f, x, len)` が `f.a * x + f.b * len` を返す（`tests/verify/generic_lazy_segtree/range_affine_range_sum.test.cpp`）
 - `LazySegtreeFor<ReplaceDigits>`: AtCoder ACL Beginner Contest E Replace Digits。`S` は値と桁の冪の組で `op` は非可換、`F` は `int`、`id` は省略、`mapping` が `len` を使い、`(n, x)` で葉を作る（`tests/verify/generic_lazy_segtree/abl_e.test.cpp`）
-- 回帰テスト: `tests/segment_variants.cpp`。3 種類を独立した素朴な計算と比較する（`RangeAddSetSum` の Verify はこのテストのみ）。`long long` の極端な値や `short`、`unsigned long long` の確認も含む。
+- 回帰テスト: `tests/segment_variants.cpp`。3 種類を独立した素朴な計算と比較する。`RangeAddSetSum` はこの回帰テストのみで、対応するオンラインジャッジ用の Verify はない。`long long` の極端な値や `short`、`unsigned long long` の確認も含む。
 - 回帰テスト: `tests/generic_lazy_segtree.cpp`。`LazySegtree` / `LazyAction` / `LazySegtreeFor` を素朴な計算と比較する。空の木と不正な長さ（`std::length_error`）、長さ $2^k-1,2^k,2^k+1$ での全体作用と `max_right` / `min_left`、`const` 参照からの `get` / `prod` / `all_prod`、`set`・点作用・`to_vector`・`clear` を混ぜたランダム列、`S` と `F` が既定構築も比較もできない非可換な文字列、`false` も有効な作用になる `id` なしの `bool` を確認する。
 - 回帰テスト: `tests/generic_lazy_tree.cpp`。同じ作用を `LazySegtreeFor` と `HeavyLightLazyFor` に渡し、頂点・辺の両モードで、パスと部分木の積を愚直な計算と照合する。部分木の積は、配列の `LazySegtreeFor` の区間積とも比較する。
