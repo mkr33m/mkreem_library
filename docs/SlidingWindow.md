@@ -61,10 +61,16 @@ $N$ は配列の長さです。
 - 長さは `int` の範囲に収まる必要があります（`assert`）。
 - **同値の扱い**: `sliding_min` / `sliding_max` は値だけを返すので、同値の選び方は結果に影響しません。`sliding_argmin` / `sliding_argmax` は、同じ最小値（最大値）が窓に複数あるとき、`leftmost = true` で最も左、`false` で最も右の添字を返します。窓が右へ進むと、`false` のほうは同値の新しい要素に添字が移ります。
 - 戻り値の添字は窓内の相対位置ではなく、`a` 全体での添字です。窓 $i$ の結果は `result[i]` です。
-- **実装**: 添字版は単調な双方向キュー（候補の添字を値の順に保持）で、各添字は高々 $1$ 回入り、$1$ 回出るので $O(N)$ です。キューの領域は $\min(N,2k)$ 個の `int` です。値だけを返す `sliding_min` / `sliding_max` で要素が算術型（`bool` を除く）のときは、長さ $k$ のブロックごとの接頭辞と接尾辞の最小・最大を使い、キューなしで $O(N)$ にします（追加領域は $O(k)$）。結果は同じです。
+- **実装（添字版）**: `k > N` なら空、`k = 1` なら要素の型にかかわらず `0, 1, …, N-1` を返します。`k >= 2` では次の 2 通りに分かれます。
+  - 要素の型 `A::value_type` が `bool` 以外の整数型で、`a[k]` の型（`const` や参照を除いたもの）が `value_type` と同じとき: 配列を長さ $k$ のブロックに区切り、各ブロックについて接尾辞の最小（最大）位置を結果の配列に仮置きし、次のブロックの接頭辞の位置と比べて窓の答えを決めます。時間 $O(N)$、出力を除く補助領域は $O(1)$ です。`std::vector<int>`、`std::vector<long long>`、`std::string`、`std::deque<unsigned>` などが該当します。
+  - それ以外（浮動小数点数、`bool`、`std::vector<bool>`、`std::string` を要素とする列、`a[k]` が `value_type` 以外のプロキシ型を返す列など）: 単調な双方向キュー（候補の添字を値の順に保持）を使います。各添字は高々 $1$ 回入り、$1$ 回出るので $O(N)$ で、キューの領域は $\min(N,2k)$ 個の `int` です。
+
+  どちらも同値のときの左右の選び方（`leftmost`）と、`NaN` を含む場合の比較順は変わりません。
+- **実装（値版）**: 値だけを返す `sliding_min` / `sliding_max` で要素が算術型（`bool` を除く）のときは、長さ $k$ のブロックごとの接頭辞と接尾辞の最小・最大を使い、キューなしで $O(N)$ にします（追加領域は $O(k)$）。それ以外はキューを使います。結果は同じです。
 - 浮動小数点数に `NaN` があると、全順序にならないため結果は不定です。
 
 ## Verify
 
-- ABC352 D「Permutation Subsequence」: 値 $1,\dots,N$ の位置を並べた列に `sliding_min` と `sliding_max` を使い、幅 $K$ の窓の最大と最小の差の最小を求めます（`tests/verify/array_tools/abc352_d.test.cpp`）。
+- ABC352 D「Permutation Subsequence」: 値 $1,\dots,N$ の位置を並べた列に `sliding_min` と `sliding_max` を使い、幅 $K$ の窓の最大と最小の差の最小を求めます（`tests/verify/array_tools/abc352_d.test.cpp`）。値版の検証であり、添字版の検証ではありません。
 - 回帰テスト: `tests/array_tools.cpp`（全窓の素朴な探索との比較、同値がある場合の `leftmost`、$k=1$、$k=N$、$k>N$、昇順列と長い列）。
+- 添字版の回帰テスト: `tests/perf_SlidingWindow.cpp`。値が $\{-1,0,1\}$ の長さ $8$ 以下の全列と全ての $k$ を全探索の結果と比べます。ほかに、`long long` の極値だけの長い列、全要素が同じ列（`leftmost` の両方）、`NaN` を含む `double`、比較順が変換前後で逆になるプロキシ型、`std::deque<unsigned>`、`std::array<double, 6>`（$\pm 0$）、`std::vector<bool>`、`std::string`、`std::vector<std::string>` を確認します。
