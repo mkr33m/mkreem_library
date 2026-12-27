@@ -133,10 +133,28 @@ private:
         if (remaining > half) apply(2 * p + 1, lazy_[p], std::min(half, remaining - half));
         lazy_[p] = Tag{};
     }
+    // 更新で必ず pull し直す経路上の子には、作用の合成だけでよい。
+    // 兄弟と、最後の 1 段の両方の子はそのまま使うため、積にも反映する。
+    void descend_update(Id end, int from, int stop) {
+        if (from <= stop) return;
+        for (int h = from; h > stop + 1; --h) {
+            const Id p = end >> h;
+            if (Ops::idle(lazy_[p])) continue;
+            const Id child = end >> (h - 1), other = child ^ 1;
+            const Id begin = other << (h - 1), limit = base_ + n_;
+            if (begin < limit) {
+                Ops::apply(tree_[other], lazy_[p], std::min(Id(1) << (h - 1), limit - begin));
+                Ops::compose(lazy_[other], lazy_[p]);
+            }
+            Ops::compose(lazy_[child], lazy_[p]);
+            lazy_[p] = Tag{};
+        }
+        push(end >> (stop + 1), stop + 1);
+    }
     Id expose(int i) {
         assert(0 <= i && i < n_);
         const Id p = base_ + i;
-        for (int h = pending_height_; h > 0; --h) push(p >> h, h);
+        descend_update(p, pending_height_, 0);
         return p;
     }
     void rebuild(Id p) {
@@ -163,8 +181,8 @@ private:
         // 共通祖先は左の経路に含め、右は分岐後だけをたどる。
         // h > zeros(r) なら r >> h と (r - 1) >> h は等しい。
         const int a = std::min(zeros(l), split), b = zeros(r);
-        for (int h = pending_height_; h > a; --h) push(l >> h, h);
-        for (int h = std::min(pending_height_, split); h > b; --h) push(r >> h, h);
+        descend_update(l, pending_height_, a);
+        descend_update(r, std::min(pending_height_, split), b);
         return {a, b, split};
     }
     // 読み取りでは子へ書き戻さず、未伝播の作用を下から部分積にかける。
@@ -248,7 +266,7 @@ protected:
         // 末尾までなら、右端で分割せず最後の実要素を含む節点ごと使える。
         if (r == n_) {
             const int lo = zeros(left), hi = high_bit((l - 1) ^ (n_ - 1));
-            for (int h = pending_height_; h > lo; --h) push(left >> h, h);
+            descend_update(left, pending_height_, lo);
             pending_height_ = std::max(pending_height_, hi);
             for (Id mask = -left & ((Id(1) << hi) - 1); mask; mask &= mask - 1) {
                 const int h = zeros(mask);
