@@ -163,12 +163,26 @@ public:
     }
     void set(int i, S s) {
         assert(0 <= i && i < siz);
+        // LCM は上位の節点で初めて桁あふれすることがある。
+        // 例外時だけ元の葉から経路を再計算し、部分的な書き換えを残さない。
+        if constexpr (std::is_integral_v<S> && !std::is_same_v<S, bool>) {
+            using L = monoid::Lcm<S>;
+            if constexpr (std::is_same_v<Segtree, Segtree<S, L::op, L::e>>) {
+                const S old = seg[N + i];
+                try {
+                    assign_leaf(N + i, s);
+                } catch (const std::overflow_error&) {
+                    assign_leaf(N + i, old);
+                    throw;
+                }
+                return;
+            }
+        }
         assign_leaf(N + i, std::move(s));
     }
     void add(int i, S s) {
         assert(0 <= i && i < siz);
-        const Index k = N + i;
-        assign_leaf(k, op(seg[k], std::move(s)));
+        set(i, op(seg[N + i], std::move(s)));
     }
 
     S prod(int l, int r) const { // [l,r)

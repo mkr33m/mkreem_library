@@ -48,6 +48,28 @@ void boundaries() {
     CHECK(ArgminSegtree<int>(monoid::make_leaves<monoid::Argmin<int>>(a)).all_prod().index == 1);
 }
 
+void lcm_overflow() {
+    // 葉、途中の節点、根で失敗した更新のいずれも旧値を維持する。
+    const std::vector<int> a{1, 1, 1, 1, 1, 1, 1, 2};
+    LcmSegtree<int> t(a);
+    for (int i = 0; i < 8; ++i) {
+        for (bool replace : {true, false}) {
+            try {
+                if (replace) t.set(i, i == 7 ? 2 : INT_MAX);
+                else t.add(i, INT_MAX);
+                CHECK(replace && i == 7);
+            } catch (const std::overflow_error&) {
+                CHECK(!replace || i != 7);
+            }
+            for (int l = 0; l <= 8; ++l) for (int r = l; r <= 8; ++r)
+                CHECK(t.prod(l, r) == (r == 8 && l != r ? 2 : 1));
+        }
+    }
+    t.set(3, 3);
+    t.add(1, 5);
+    CHECK(t.all_prod() == 30);
+}
+
 void ranges(std::mt19937& rng) {
     for (int n : {0, 1, 2, 3, 7, 8, 9, 31, 32, 33, 127, 128, 129}) {
         std::vector<int> a(n);
@@ -149,6 +171,7 @@ void window_with_swag() {
 int main() {
     std::mt19937 rng(109867);
     boundaries();
+    lcm_overflow();
     ranges(rng);
     composition(rng);
     window_with_swag();
