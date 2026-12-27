@@ -104,13 +104,13 @@ int check_tree(int root, const std::vector<std::pair<int, int>>& edges,
     return queries;
 }
 
-void check_static_lca() {
+void check_static_lca_labels(bool permute) {
     std::mt19937 rng(801546);
-    // The RMQ has n - 1 entries. Permute labels independently of the parent order.
+    // Test both RMQ encodings around block boundaries (n - 1 entries).
     for (int n : {2, 3, 9, 10, 64, 65, 66, 128, 129, 130, 194, 257}) {
         std::vector<int> label(n), parent(n, -1), depth(n);
         std::iota(label.begin(), label.end(), 0);
-        std::shuffle(label.begin(), label.end(), rng);
+        if (permute) std::shuffle(label.begin(), label.end(), rng);
         Tree<> tree(n, label[0]);
         for (int i = 1; i < n; ++i) {
             int p = label[rng() % i], v = label[i];
@@ -133,6 +133,23 @@ void check_static_lca() {
             }
         }
     }
+}
+
+void check_static_lca() {
+    check_static_lca_labels(false);
+    check_static_lca_labels(true);
+
+    // A single decreasing edge invalidates vertex minima even with root 0.
+    Tree<> tree(6);
+    tree.add_directed_edge(0, 1);
+    tree.add_directed_edge(0, 4);
+    tree.add_directed_edge(4, 2);
+    tree.add_directed_edge(2, 3);
+    tree.add_directed_edge(2, 5);
+    tree.build();
+    const StaticLCA fallback(tree);
+    assert(fallback.lca(4, 3) == 4);
+    assert(fallback.lca(5, 4) == 4);
 
     constexpr int n = 200000;
     for (int root : {n - 1, n / 2}) {
