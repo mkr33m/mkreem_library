@@ -5,6 +5,8 @@ from check_contest_tools import check
 
 PAGES = [
     ("Algorithm/Array", "occurrence_positions", "contest_array/abc248_d"),
+    ("Algorithm/OccurrenceIndex", "OccurrenceIndex", "occurrence_index/abc235_c",
+     "occurrence_index/abc381_e", "occurrence_index/static_range_frequency"),
     ("Algorithm/Permutation", "inverse_permutation", "contest_array/abc217_c"),
     ("DataStructure/PrefixSum", "sum_periodic", "contest_array/static_range_sum"),
     ("DataStructure/Imos", "add_arithmetic", "contest_array/abc014_c"),
