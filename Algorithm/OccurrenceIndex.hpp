@@ -254,14 +254,21 @@ private:
                       "OccurrenceIndex<T> requires a sequence of T");
         const int n = compression_detail::size_of(a.size());
         if (!n) return;
-        group(a, n);
+        if constexpr (integral && sizeof(T) == 1) {
+            // 文字列などでは値域の走査・ハッシュ・座標圧縮をすべて省く。
+            base = std::uint64_t(std::numeric_limits<T>::lowest());
+            const auto span = std::uint64_t(std::numeric_limits<T>::max()) - base;
+            scatter(n, span + 1, [&](int i) { return std::uint64_t(a[i]) - base; });
+        } else {
+            group(a, n);
+        }
         // 頻出値だけ 64 位置ごとの累積個数とビット列を併設する。対象は高々 64 種。
         const int words = (n - 1) / 64 + 1;
         if (n <= 64 || offset.size() == 2) return;
         std::size_t heavy = 0, medium = 0;
         for (std::size_t i = 1; i < offset.size(); ++i) {
             int m = offset[i] - offset[i - 1];
-            if (m < 64) continue;
+            if (m < 64 || m == n) continue;
             if (m >= words) ++heavy;
             else medium += m;
         }

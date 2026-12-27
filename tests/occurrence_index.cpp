@@ -99,6 +99,11 @@ int main() {
     verify(std::array<int, 5>{0, -1, 3, 0, 1}, 2);
     verify(std::vector<bool>{true, false, false, true}, false);
     verify(std::string("a\0b\0c", 5), '\0');
+    std::string bytes;
+    for (int i = 0; i < 256; ++i) bytes.push_back(char(i));
+    for (char c : bytes) verify(bytes, c);
+    verify(std::vector<unsigned char>{255, 1, 0, 255}, 255);
+    verify(std::string(4096, 'x'), 'x');
     verify(std::vector<std::string>{"b", "a", "b", ""}, "b");
     verify(std::vector<Key>{{1, 1}, {0, 0}, {1, 2}}, Key{1, 3});
     verify(std::vector<long long>{LLONG_MIN + 2, LLONG_MIN, LLONG_MIN + 2}, LLONG_MAX);
