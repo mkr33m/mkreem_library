@@ -52,7 +52,7 @@ $N$ は配列の長さです。
 | `sliding_argmin(a, k, leftmost = true)` | `std::vector<int>` | 各窓の最小値の添字（`a` の先頭からの位置） |
 | `sliding_argmax(a, k, leftmost = true)` | `std::vector<int>` | 各窓の最大値の添字 |
 
-どれも時間 $O(N)$ です。添字版は、整数型の列で $k \ge 2$ なら出力を除く補助領域が $O(1)$、それ以外では $\min(N,2k)$ 個の `int` を使います（詳細は下の「仕様と注意」）。
+どれも時間 $O(N)$ です。
 
 ## 仕様と注意
 
