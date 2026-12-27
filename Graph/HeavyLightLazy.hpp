@@ -1,7 +1,6 @@
 #ifndef HeavyLightLazy_HPP
 #define HeavyLightLazy_HPP
 
-#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -20,6 +19,9 @@ public:
     template <class Init>
     Table(int n, Init init) : Base(n, init) {}
     using Base::update;
+    using Base::get_node;
+    using Base::set_leaf;
+    using Base::update_point;
 };
 
 template <class T, class Ops>
@@ -44,7 +46,7 @@ protected:
     template <class W>
     Base(const Tree<W>& tree, const std::vector<T>& a, HeavyLightTarget target)
         : EulerTourIndex(tree, Order::HeavyFirst), edges_(target == HeavyLightTarget::Edge),
-          seg(checked_size(a), [&](int i) { return a[id_at(i)]; }) {}
+          seg(checked_size(a), [&](int i) -> decltype(auto) { return a[id_at(i)]; }) {}
 
     // 頂点は 0、辺は木の重みから構築。未 build の木でも辺を一度だけ走査する。
     template <class W>
@@ -76,45 +78,16 @@ protected:
         seg.update(in(v), out(v) - int(edges_), f);
     }
     template <class S, class Merge>
-    S fold_path(int u, int v, S result, Merge merge) {
+    S fold_path(int u, int v, S result, Merge merge) const {
         for_each_path(u, v, edges_, [&](int l, int r, bool rev) {
             result = merge(result, seg.prod(l - int(edges_), r - int(edges_)), rev);
         });
         return result;
     }
-    Node fold_subtree(int v) { return seg.prod(in(v), out(v) - int(edges_)); }
+    Node fold_subtree(int v) const { return seg.prod(in(v), out(v) - int(edges_)); }
 
 public:
     bool on_edges() const { return edges_; }
-};
-
-template <class S, auto op, auto e, class F, auto mapping, auto composition>
-struct Directed {
-    struct Node {
-        S forward = e(), backward = e();
-        int len = 0;
-    };
-    // 未作用を別に表すため、F に既定構築や比較、単位作用は不要。
-    using Tag = std::optional<F>;
-    static bool idle(const Tag& f) { return !f; }
-    static Node leaf(const S& x) { return {x, x, 1}; }
-    static Node merge(const Node& a, const Node& b) {
-        return {op(a.forward, b.forward), op(b.backward, a.backward), a.len + b.len};
-    }
-    static S act(const F& f, const S& x, int len) {
-        if constexpr (std::is_invocable_v<decltype(mapping), const F&, const S&, int>)
-            return mapping(f, x, len);
-        else
-            return mapping(f, x);
-    }
-    static void apply(Node& x, const Tag& f) {
-        x.forward = act(*f, x.forward, x.len);
-        x.backward = x.len == 1 ? x.forward : act(*f, x.backward, x.len);
-    }
-    static void compose(Tag& old, const Tag& f) {
-        if (old) old = composition(*f, *old);
-        else old = f;
-    }
 };
 
 } // namespace heavy_light_lazy_detail
@@ -163,31 +136,43 @@ public:
     T max_subtree(int v) { return prod_subtree(v).max; }
 };
 
-// 非可換モノイドにも対応。作用は各要素に一様、composition(f,g) は g の後に f。
-// 経路積は u から v の順、部分木積は重い子を先に訪れる DFS 順。
-template <class S, auto op, auto e, class F, auto mapping, auto composition>
-class HeavyLightLazyMonoid : public heavy_light_lazy_detail::Base<S,
-        heavy_light_lazy_detail::Directed<S, op, e, F, mapping, composition>> {
-    using Ops = heavy_light_lazy_detail::Directed<S, op, e, F, mapping, composition>;
-    using Base = heavy_light_lazy_detail::Base<S, Ops>;
+// パス積は u から v の順、部分木積は重い子を先に訪れる DFS 順。
+// op が可換なら Commutative=true で逆順の保持と計算を省ける。作用の合成順は不変。
+template <class Action, bool Commutative = false>
+class HeavyLightLazyFor : public heavy_light_lazy_detail::Base<typename Action::S,
+        lazy_segtree_detail::Monoid<Action, !Commutative>> {
+    using Ops = lazy_segtree_detail::Monoid<Action, !Commutative>;
+    using Base = heavy_light_lazy_detail::Base<typename Action::S, Ops>;
+
 public:
+    using S = typename Action::S;
+    using F = typename Action::F;
+    using action_type = Action;
+
     template <class W>
-    HeavyLightLazyMonoid(const Tree<W>& tree, const std::vector<S>& a,
-                         HeavyLightTarget target = HeavyLightTarget::Vertex)
+    HeavyLightLazyFor(const Tree<W>& tree, const std::vector<S>& a,
+                      HeavyLightTarget target = HeavyLightTarget::Vertex)
         : Base(tree, a, target) {}
 
-    S get(int i) {
-        int p = this->pos(i);
-        return this->seg.prod(p, p + 1).forward;
-    }
-    void apply_path(int u, int v, const F& f) { this->update_path(u, v, f); }
-    void apply_subtree(int v, const F& f) { this->update_subtree(v, f); }
-    S prod_path(int u, int v) {
-        return this->fold_path(u, v, S(e()), [](const S& a, const typename Ops::Node& b, bool rev) {
-            return op(a, rev ? b.backward : b.forward);
+    S get(int i) const { return this->seg.get_node(this->pos(i)).forward; }
+    void set(int i, const S& x) { this->seg.set_leaf(this->pos(i), x); }
+    void apply(int i, const F& f) { this->seg.update_point(this->pos(i), Ops::wrap(f)); }
+    void apply_path(int u, int v, const F& f) { this->update_path(u, v, Ops::wrap(f)); }
+    void apply_subtree(int v, const F& f) { this->update_subtree(v, Ops::wrap(f)); }
+    S prod_path(int u, int v) const {
+        return this->fold_path(u, v, S(Action::e()), [](const S& a, const typename Ops::Node& b, bool rev) {
+            if constexpr (Commutative) return Action::op(a, b.forward);
+            else return Action::op(a, rev ? b.backward : b.forward);
         });
     }
-    S prod_subtree(int v) { return this->fold_subtree(v).forward; }
+    S prod_subtree(int v) const { return this->fold_subtree(v).forward; }
+};
+
+template <class S, auto op, auto e, class F, auto mapping, auto composition>
+class HeavyLightLazyMonoid : public HeavyLightLazyFor<LazyAction<S, op, e, F, mapping, composition>> {
+    using Base = HeavyLightLazyFor<LazyAction<S, op, e, F, mapping, composition>>;
+public:
+    using Base::Base;
 };
 
 #endif // HeavyLightLazy_HPP
