@@ -1,13 +1,18 @@
 #ifndef FastIO_HPP
 #define FastIO_HPP
 
+#include <array>
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
+#include <string>
+#include <string_view>
 #include <type_traits>
+#include <vector>
 
-// 空白区切りの十進整数用。別の入出力処理とは混在させない。
+// 空白区切りの十進整数・文字列用。別の入出力処理とは混在させない。
 class FastIO {
     static constexpr int capacity = 1 << 16;
     char input[capacity + 8], output[capacity];
@@ -24,7 +29,7 @@ class FastIO {
                 std::memset(input + end, 0, 8);
             }
             if (pos == end) return false;
-            if (input[pos] > ' ') return true;
+            if (static_cast<unsigned char>(input[pos]) > ' ') return true;
             ++pos;
         }
     }
@@ -73,10 +78,53 @@ class FastIO {
         return true;
     }
 
+    bool read_one(std::string& s) {
+        if (!prepare()) return false;
+        s.clear();
+        for (;;) {
+            int first = pos;
+            while (pos < end && static_cast<unsigned char>(input[pos]) > ' ') ++pos;
+            s.append(input + first, pos - first);
+            if (pos < end) {
+                ++pos;
+                return true;
+            }
+            // トークンが境界をまたぐ場合。prepare() は次の空白を飛ばすので使わない。
+            pos = 0;
+            end = int(std::fread(input, 1, capacity, in));
+            std::memset(input + end, 0, 8);
+            if (!end) return true;
+        }
+    }
+
+    template<class T>
+    bool read_one(std::vector<T>& a) { return read_range(a); }
+    template<class T, std::size_t N>
+    bool read_one(std::array<T, N>& a) { return read_range(a); }
+    template<class T, std::size_t N>
+    bool read_one(T (&a)[N]) { return read_range(a); }
+
+    template<class Range>
+    bool read_range(Range& a) {
+        for (auto& x : a) if (!read_one(x)) return false;
+        return true;
+    }
+
     void drain() {
         if (used) {
             std::fwrite(output, 1, used, out);
             used = 0;
+        }
+    }
+
+    // write(char) は従来通り十進表記。新しい行出力でのみ char を文字扱いする。
+    template<class T>
+    void item(const T& x, char sep) {
+        if constexpr (std::is_same_v<T, char>) {
+            put(x);
+            put(sep);
+        } else {
+            write(x, sep);
         }
     }
 
@@ -89,6 +137,13 @@ public:
     template<class... Args>
     bool read(Args&... xs) { return (read_one(xs) && ...); }
 
+    // read(char&) は従来通り整数。こちらは空白を飛ばして 1 バイト読む。
+    bool read_char(char& c) {
+        if (!prepare()) return false;
+        c = input[pos++];
+        return true;
+    }
+
     void flush() {
         drain();
         std::fflush(out);
@@ -97,13 +152,51 @@ public:
         if (used == capacity) drain();
         output[used++] = c;
     }
-    template<class T>
+    template<class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
     void write(T x, char sep = '\n') {
         static_assert(std::is_integral_v<T> && sizeof(T) <= 8 && !std::is_same_v<T, bool>);
         if (capacity - used < 22) drain();
         auto p = std::to_chars(output + used, output + capacity, x).ptr;
         *p++ = sep;
         used = int(p - output);
+    }
+
+    void write(std::string_view s, char sep = '\n') {
+        while (!s.empty()) {
+            if (used == capacity) drain();
+            const std::size_t room = capacity - used;
+            const std::size_t len = room < s.size() ? room : s.size();
+            std::memcpy(output + used, s.data(), len);
+            used += int(len);
+            s.remove_prefix(len);
+        }
+        put(sep);
+    }
+
+    template<class Range>
+    void write_range(const Range& a, char sep = ' ', char last = '\n') {
+        using std::begin;
+        using std::end;
+        auto i = begin(a), stop = end(a);
+        if (i == stop) {
+            put(last);
+            return;
+        }
+        for (;;) {
+            auto current = i++;
+            item(*current, i == stop ? last : sep);
+            if (i == stop) break;
+        }
+    }
+
+    template<class... Args>
+    void writeln(const Args&... xs) {
+        if constexpr (sizeof...(xs) == 0) {
+            put('\n');
+        } else {
+            std::size_t n = sizeof...(xs);
+            (item(xs, --n ? ' ' : '\n'), ...);
+        }
     }
 };
 

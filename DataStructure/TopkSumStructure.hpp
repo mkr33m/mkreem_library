@@ -780,6 +780,21 @@ private:
         return acc;
     }
 
+    // 値で指定した境界は候補に含まれなくてよい。x + 1 は使わない。
+    template <bool Inclusive>
+    Node below(const T& x) const {
+        if (!n) return {};
+        const auto end = Inclusive ? std::upper_bound(keys.begin(), keys.end(), x)
+                                   : std::lower_bound(keys.begin(), keys.end(), x);
+        if (end == keys.end()) return {n, total};
+        Node ans;
+        for (std::size_t i = end - keys.begin(); i; i &= i - 1) {
+            ans.count += bit[i].count;
+            ans.sum += bit[i].sum;
+        }
+        return ans;
+    }
+
 public:
     explicit CompressedTopkSum(std::vector<T> candidates) {
         std::sort(candidates.begin(), candidates.end());
@@ -852,6 +867,46 @@ public:
         assert(0 <= l && l <= r && r <= n);
         if (l == r) return Sum(0);
         return Sum(prefix(r) - prefix(l));
+    }
+
+    std::pair<int, Sum> count_sum_lt(const T& x) const {
+        const auto a = below<false>(x);
+        return {a.count, Sum(a.sum)};
+    }
+    std::pair<int, Sum> count_sum_le(const T& x) const {
+        const auto a = below<true>(x);
+        return {a.count, Sum(a.sum)};
+    }
+    int count_lt(const T& x) const { return below<false>(x).count; }
+    int count_le(const T& x) const { return below<true>(x).count; }
+    Sum sum_lt(const T& x) const { return Sum(below<false>(x).sum); }
+    Sum sum_le(const T& x) const { return Sum(below<true>(x).sum); }
+
+    // sum_range は順位、range_sum は値の半開区間 [lo, hi)。
+    int range_freq(const T& lo, const T& hi) const {
+        return lo < hi ? count_lt(hi) - count_lt(lo) : 0;
+    }
+    Sum range_sum(const T& lo, const T& hi) const {
+        if (!(lo < hi)) return Sum(0);
+        return Sum(below<false>(hi).sum - below<false>(lo).sum);
+    }
+    Sum abs_sum(const T& x) const {
+        if (!n) return Sum(0);
+        const auto a = below<false>(x);
+        return Sum((weight(x, a.count) - a.sum) + (total - a.sum - weight(x, n - a.count)));
+    }
+    T median() const { assert(n); return kth_smallest((n - 1) / 2); }
+    T upper_median() const { assert(n); return kth_smallest(n / 2); }
+    Sum median_cost() const {
+        if (n <= 1) return Sum(0);
+        // 1 回の探索で小さい側の和と、奇数個のときに除く中央値を得る。
+        int rest = n / 2;
+        Acc half(0);
+        const std::size_t i = descend<true>(rest, half);
+        if (rest) half += weight(keys[i], rest);
+        Acc cost = total - half - half;
+        if (n & 1) cost -= Acc(keys[i]);
+        return Sum(cost);
     }
 };
 

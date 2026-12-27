@@ -2,6 +2,7 @@
 #define all_includes_HPP
 
 // Algorithm/
+#include "Algorithm/Array.hpp"
 #include "Algorithm/BidirectionalDoubling.hpp"
 #include "Algorithm/Compression.hpp"
 #include "Algorithm/Doubling.hpp"
@@ -15,6 +16,7 @@
 #include "Algorithm/MoWithUpdates.hpp"
 #include "Algorithm/MonotonicStack.hpp"
 #include "Algorithm/OnlineLIS.hpp"
+#include "Algorithm/Permutation.hpp"
 #include "Algorithm/RollbackLIS.hpp"
 #include "Algorithm/RollbackMo.hpp"
 #include "Algorithm/RunLengthEncoding.hpp"
@@ -35,19 +37,23 @@
 #include "DataStructure/BipartiteUnionFind.hpp"
 #include "DataStructure/CompressedSegtree.hpp"
 #include "DataStructure/CompressedSegtree2D.hpp"
+#include "DataStructure/ConvexHullTrick.hpp"
 #include "DataStructure/DualSegtree.hpp"
 #include "DataStructure/DualSegtree2D.hpp"
+#include "DataStructure/DynamicBitset.hpp"
 #include "DataStructure/DynamicSegtree.hpp"
 #include "DataStructure/DynamicSegtree2D.hpp"
 #include "DataStructure/DynamicWaveletMatrix.hpp"
 #include "DataStructure/FastSet.hpp"
 #include "DataStructure/FenwickTree.hpp"
 #include "DataStructure/GraphUnionFind.hpp"
+#include "DataStructure/Imos.hpp"
 #include "DataStructure/Imos2D.hpp"
 #include "DataStructure/ImplicitTreap.hpp"
 #include "DataStructure/LazySegtree.hpp"
 #include "DataStructure/LazySegtree_arith.hpp"
 #include "DataStructure/LazySegtree_arith_add.hpp"
+#include "DataStructure/LiChaoTree.hpp"
 #include "DataStructure/PartiallyPersistentPotentializedUnionFind.hpp"
 #include "DataStructure/PartiallyPersistentUnionFind.hpp"
 #include "DataStructure/PersistentBinaryTrie.hpp"
@@ -55,7 +61,9 @@
 #include "DataStructure/PersistentUnionFind.hpp"
 #include "DataStructure/PotentializedUnionFindWithData.hpp"
 #include "DataStructure/Potentialized_UnionFind.hpp"
+#include "DataStructure/PrefixSum.hpp"
 #include "DataStructure/PrefixSum2D.hpp"
+#include "DataStructure/RangeMap.hpp"
 #include "DataStructure/RangeSet.hpp"
 #include "DataStructure/RectangleAddSum2D.hpp"
 #include "DataStructure/RerootingDP.hpp"
@@ -93,6 +101,7 @@
 #include "Graph/FunctionalGraphGroup.hpp"
 #include "Graph/FunctionalGraphMonoid.hpp"
 #include "Graph/Graph.hpp"
+#include "Graph/HeavyLightLazy.hpp"
 #include "Graph/LCA.hpp"
 #include "Graph/Lowlink.hpp"
 #include "Graph/OfflineDynamicConnectivity.hpp"
@@ -162,5 +171,8 @@
 #include "String/SuffixArray.hpp"
 #include "String/Trie.hpp"
 #include "String/WeightedAhoCorasick.hpp"
+
+// build/
+#include "build/graph_io_windows.hpp"
 
 #endif // all_includes_HPP

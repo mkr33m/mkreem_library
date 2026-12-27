@@ -21,6 +21,9 @@ private:
     std::vector<int> order, subtree_begin, parent_edge_index;
     bool done_build;
 
+    template<class Reader>
+    using ReadResult = typename Graph<T>::template ReadResult<Reader>;
+
     template <bool Weighted, typename Distance>
     int find_farthest(int start, std::vector<Distance>& dist, std::vector<int>& prev) const {
         assert(0 <= start && start < N);
@@ -61,6 +64,25 @@ public:
         Graph<T>::read(N - 1, weighted, directed, padding);
         build();
     }
+    template<class Reader>
+    ReadResult<Reader> read(Reader& io, bool weighted = false, bool directed = false, int padding = 1) {
+        if (!Graph<T>::read(io, N - 1, weighted, directed, padding)) return false;
+        build();
+        return true;
+    }
+    void read_undirected(int padding = 1) { read(false, false, padding); }
+    void read_directed(int padding = 1) { read(false, true, padding); }
+    void read_weighted_undirected(int padding = 1) { read(true, false, padding); }
+    void read_weighted_directed(int padding = 1) { read(true, true, padding); }
+
+    template<class Reader>
+    ReadResult<Reader> read_undirected(Reader& io, int padding = 1) { return read(io, false, false, padding); }
+    template<class Reader>
+    ReadResult<Reader> read_directed(Reader& io, int padding = 1) { return read(io, false, true, padding); }
+    template<class Reader>
+    ReadResult<Reader> read_weighted_undirected(Reader& io, int padding = 1) { return read(io, true, false, padding); }
+    template<class Reader>
+    ReadResult<Reader> read_weighted_directed(Reader& io, int padding = 1) { return read(io, true, true, padding); }
     int get_root() const { return root; }
     int get_parent(int v) const { return parent[v]; }
     int get_depth(int v) const { return depth[v]; }

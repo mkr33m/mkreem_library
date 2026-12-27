@@ -18,8 +18,12 @@ void check_size(const std::vector<S>& values, int n) {
 }
 } // namespace euler_tour_detail
 
-// 隣接リスト順の部分木区間と、経路をたどるための heavy path の順序は分離する。
+// 既定では隣接リスト順を保つ。HeavyFirst では部分木と経路で同じ添字を使う。
 class EulerTourIndex {
+public:
+    enum class Order { Adjacency, HeavyFirst };
+
+private:
     int n_, root_;
     std::vector<int> tin_, tout_, order_, depth_, parent_, edge_, child_, edge_pos_;
     struct ChainInfo { int head, pos; };
@@ -80,12 +84,32 @@ class EulerTourIndex {
         }
     }
 
-    void decompose() {
+    void decompose(Order order) {
         std::vector<int> heavy(n_, -1);
         for (int t = 1; t < n_; ++t) {
             int v = order_[t];
             int& h = heavy[parent_[v]];
             if (h == -1 || subtree_size(h) < subtree_size(v)) h = v;
+        }
+        if (order == Order::HeavyFirst) {
+            // 親から先に新しい先頭を決める。重い子の分を予約し、軽い子は
+            // 元の順に詰める。tout_ は割当中の次の空き位置で、最後は部分木の右端。
+            for (int v : order_) {
+                int p = parent_[v];
+                if (v == root_) {
+                    info_[v] = {v, 0};
+                } else if (heavy[p] == v) {
+                    info_[v] = {info_[p].head, tin_[p] + 1};
+                } else {
+                    info_[v] = {v, tout_[p]};
+                    tout_[p] += subtree_size(v);
+                }
+                tin_[v] = info_[v].pos;
+                tout_[v] = tin_[v] + 1 + (heavy[v] == -1 ? 0 : subtree_size(heavy[v]));
+                chain_[tin_[v]] = v;
+            }
+            order_ = chain_;
+            return;
         }
         // 先頭の DFS 順に各 heavy path を連続して置く。
         // 異なるパスでは、pos が後の側の先頭は他方の頂点の祖先にならない。
@@ -138,7 +162,7 @@ class EulerTourIndex {
 
 public:
     template <class W>
-    explicit EulerTourIndex(const Tree<W>& tree)
+    explicit EulerTourIndex(const Tree<W>& tree, Order order = Order::Adjacency)
         : n_(tree.size()), root_(tree.get_root()) {
         if (n_ < 1 || root_ < 0 || root_ >= n_)
             throw std::invalid_argument("EulerTour: invalid root");
@@ -151,11 +175,11 @@ public:
         edge_.assign(n_, -1);
         child_.assign(n_ - 1, -1);
         traverse(tree);
-        edge_pos_.resize(n_ - 1);
-        for (int i = 0; i < n_ - 1; ++i) edge_pos_[i] = tin_[child_[i]];
         info_.resize(n_);
         chain_.resize(n_);
-        decompose();
+        decompose(order);
+        edge_pos_.resize(n_ - 1);
+        for (int i = 0; i < n_ - 1; ++i) edge_pos_[i] = tin_[child_[i]];
     }
 
     int size() const { return n_; }
@@ -180,7 +204,7 @@ public:
     int chain_edge_pos(int i) const { return info_[edge_to_vertex(i)].pos; }
 
     // chain_pos 順の [l,r) を u から v へ列挙。rev なら r-1 から l へたどる。
-    // 辺は子の位置に置き、LCA 自身の位置を除く。部分木用の in 順とは異なる。
+    // 辺は子の位置に置き、LCA 自身の位置を除く。HeavyFirst のとき in 順と一致。
     template <class F>
     void for_each_path(int u, int v, bool edges, F&& visit) const {
         scan_path<false>(u, v, edges, [&](int l, int r, bool rev) {

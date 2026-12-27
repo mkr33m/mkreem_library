@@ -43,6 +43,16 @@ private:
     bool has_directed_ = false;
     std::vector<std::vector<Edge>> G;
 
+    struct CinReader {
+        template<class... Args>
+        bool read(Args&... xs) { return bool((std::cin >> ... >> xs)); }
+    };
+
+protected:
+    // 旧 read の引数に渡される int や bool を読み取り器と誤認しない。
+    template<class Reader>
+    using ReadResult = decltype(bool(std::declval<Reader&>().read(std::declval<int&>())));
+
 public:
     bool is_weighted = false;
     void add_edge(const int& u, const int& v, T w = 1) {
@@ -61,22 +71,42 @@ public:
             is_weighted = true;
         }
     }
-    void read(const int& M, bool weighted = false, bool directed = false, int padding = 1) {
-        for (int i = 0; i < M; i++) {
-            int u, v; std::cin >> u >> v;
-            u -= padding;
-            v -= padding;
+    template<class Reader>
+    ReadResult<Reader> read(Reader& io, int m, bool weighted = false, bool directed = false, int padding = 1) {
+        for (int i = 0; i < m; ++i) {
+            int u, v;
             T w(1);
-            if (weighted) {
-                is_weighted = true;
-                std::cin >> w;
-            }
-            if (directed) {
-                add_directed_edge(u, v, w);
-            } else {
-                add_edge(u, v, w);
-            }
+            if (!io.read(u, v) || (weighted && !io.read(w))) return false;
+            if (weighted) is_weighted = true;
+            if (directed) add_directed_edge(u - padding, v - padding, w);
+            else add_edge(u - padding, v - padding, w);
         }
+        return true;
+    }
+    void read(const int& M, bool weighted = false, bool directed = false, int padding = 1) {
+        CinReader io;
+        read(io, M, weighted, directed, padding);
+    }
+    void read_undirected(int m, int padding = 1) { read(m, false, false, padding); }
+    void read_directed(int m, int padding = 1) { read(m, false, true, padding); }
+    void read_weighted_undirected(int m, int padding = 1) { read(m, true, false, padding); }
+    void read_weighted_directed(int m, int padding = 1) { read(m, true, true, padding); }
+
+    template<class Reader>
+    ReadResult<Reader> read_undirected(Reader& io, int m, int padding = 1) {
+        return read(io, m, false, false, padding);
+    }
+    template<class Reader>
+    ReadResult<Reader> read_directed(Reader& io, int m, int padding = 1) {
+        return read(io, m, false, true, padding);
+    }
+    template<class Reader>
+    ReadResult<Reader> read_weighted_undirected(Reader& io, int m, int padding = 1) {
+        return read(io, m, true, false, padding);
+    }
+    template<class Reader>
+    ReadResult<Reader> read_weighted_directed(Reader& io, int m, int padding = 1) {
+        return read(io, m, true, true, padding);
     }
     int size() const { return N; }
     const std::vector<Edge>& operator[](int v) const { return G[v]; }
@@ -121,10 +151,10 @@ private:
     }
 
     // 経路を復元する探索と本数を数える更新でキューを共通化する。
-    template <bool CountPaths, class Sources, class Data>
-    std::pair<std::vector<T>, std::vector<Data>> bfs_impl(const Sources& sources) const {
+    template <bool CountPaths, class Sources, class Data, bool Trace = true>
+    std::pair<std::vector<T>, std::vector<Data>> bfs_impl(const Sources& sources, int target = -1) const {
         std::vector<T> dist(N, inf());
-        std::vector<Data> data(N);
+        std::vector<Data> data(CountPaths || Trace ? N : 0);
         std::vector<int> queue;
         queue.reserve(N);
         for (int s : sources) {
@@ -136,6 +166,7 @@ private:
         }
         for (std::size_t i = 0; i < queue.size(); ++i) {
             int v = queue[i];
+            if (v == target) break;
             T nd = dist[v] + T(1);
             for (const auto& e : G[v]) {
                 if (dist[e.to] == inf()) {
@@ -144,7 +175,7 @@ private:
                     dist[e.to] = nd;
                     queue.push_back(e.to);
                     if constexpr (CountPaths) data[e.to] = data[v];
-                    else data[e.to] = e;
+                    else if constexpr (Trace) data[e.to] = e;
                 } else if constexpr (CountPaths) {
                     if (dist[e.to] == nd) checked_add(data[e.to], data[v]);
                 }
@@ -158,10 +189,10 @@ public:
 
 private:
 
-    template <class Sources>
-    Paths bfs01_impl(const Sources& sources) const {
+    template <class Sources, bool Trace = true>
+    Paths bfs01_impl(const Sources& sources, int target = -1) const {
         std::vector<T> dist(N, inf());
-        std::vector<Edge> prev(N);
+        std::vector<Edge> prev(Trace ? N : 0);
         std::vector<unsigned char> done(N);
         std::deque<int> q;
         for (int s : sources) {
@@ -174,13 +205,14 @@ private:
             int v = q.front();
             q.pop_front();
             if (done[v]) continue;
+            if (v == target) break;
             done[v] = 1;
             for (const auto& e : G[v]) {
                 assert(e.cost == 0 || e.cost == 1);
                 T nd = dist[v] + e.cost;
                 if (nd >= dist[e.to]) continue;
                 dist[e.to] = nd;
-                prev[e.to] = e;
+                if constexpr (Trace) prev[e.to] = e;
                 if (e.cost == 0) q.push_front(e.to);
                 else q.push_back(e.to);
             }
@@ -228,11 +260,13 @@ private:
         }
     };
 
-    template <class Sources>
-    Paths dijkstra_impl(const Sources& sources) const {
+    template <class Sources, bool Trace = true, bool Order = false>
+    auto dijkstra_impl(const Sources& sources, int target = -1) const {
         using Entry = std::pair<T, int>;
+        using Data = std::conditional_t<Order, int, Edge>;
         std::vector<T> dist(N, inf());
-        std::vector<Edge> prev(N);
+        std::vector<Data> data(Trace ? N : 0);
+        if constexpr (Order) data.reserve(N);
         using Heap = std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>>;
         std::conditional_t<std::is_integral_v<T> && sizeof(T) <= 8, RadixHeap, Heap> q;
         for (int s : sources) {
@@ -245,18 +279,24 @@ private:
             auto [d, v] = q.top();
             q.pop();
             if (d > dist[v]) continue;
+            if (v == target) break;
+            if constexpr (Order) data.push_back(v);
             for (const auto& e : G[v]) {
-                if (e.cost < T(0)) throw std::invalid_argument("Graph: Dijkstra requires nonnegative weights");
+                if constexpr (Order) {
+                    if (e.cost <= T(0)) throw std::invalid_argument("Graph: positive weights required");
+                } else {
+                    if (e.cost < T(0)) throw std::invalid_argument("Graph: Dijkstra requires nonnegative weights");
+                }
                 if constexpr (std::numeric_limits<T>::is_integer)
                     if (e.cost > inf() - d) continue;
                 T nd = d + e.cost;
                 if (nd >= dist[e.to]) continue;
                 dist[e.to] = nd;
-                prev[e.to] = e;
+                if constexpr (Trace) data[e.to] = e;
                 q.emplace(nd, e.to);
             }
         }
-        return {std::move(dist), std::move(prev)};
+        return std::make_pair(std::move(dist), std::move(data));
     }
 
 public:
@@ -273,6 +313,148 @@ public:
     Paths Dijkstra(int start) const { return dijkstra_impl<int[1]>({start}); }
     Paths Dijkstra(const std::vector<int>& starts) const { return dijkstra_impl(starts); }
     Paths Dijkstra(std::initializer_list<int> starts) const { return dijkstra_impl(starts); }
+
+    // 小文字版はグラフから独立した結果を返す。trace=false なら直前辺を確保しない。
+    struct SearchResult {
+        std::vector<T> dist;
+        std::vector<Edge> prev;
+
+        bool reachable(int v) const {
+            assert(0 <= v && v < int(dist.size()));
+            return dist[v] != inf();
+        }
+
+        std::vector<Edge> path_to(int v) const {
+            if (prev.empty()) throw std::logic_error("Graph: path tracing disabled");
+            assert(0 <= v && v < int(prev.size()));
+            std::vector<Edge> route;
+            for (; prev[v].id != -1; v = prev[v].from) route.push_back(prev[v]);
+            std::reverse(route.begin(), route.end());
+            return route;
+        }
+    };
+
+    // 終点の確定時に止める版では、他の未確定な距離を公開しない。
+    struct Route {
+        T distance;
+        std::vector<Edge> path;
+        bool reachable() const { return distance != inf(); }
+    };
+
+private:
+    enum class Search { unit, binary, weighted };
+
+    template<class Sources>
+    static decltype(auto) source_list(const Sources& starts) {
+        if constexpr (std::is_convertible_v<Sources, int>) return std::array<int, 1>{int(starts)};
+        else return (starts);
+    }
+
+    template<Search Kind, bool Trace, class Sources>
+    SearchResult search_impl(const Sources& sources, int target) const {
+        Paths p;
+        if constexpr (Kind == Search::unit) p = bfs_impl<false, Sources, Edge, Trace>(sources, target);
+        else if constexpr (Kind == Search::binary) p = bfs01_impl<Sources, Trace>(sources, target);
+        else p = dijkstra_impl<Sources, Trace>(sources, target);
+        return {std::move(p.first), std::move(p.second)};
+    }
+
+    template<Search Kind, class Sources>
+    SearchResult search(const Sources& starts, bool trace, int target = -1) const {
+        if (trace) return search_impl<Kind, true>(source_list(starts), target);
+        return search_impl<Kind, false>(source_list(starts), target);
+    }
+
+    template<Search Kind, class Sources>
+    Route search_to(const Sources& starts, int target, bool trace) const {
+        assert(0 <= target && target < N);
+        auto r = search<Kind>(starts, trace, target);
+        return {r.dist[target], trace ? r.path_to(target) : std::vector<Edge>{}};
+    }
+
+public:
+    template<class Sources = std::initializer_list<int>>
+    SearchResult bfs(const Sources& starts, bool trace = true) const {
+        return search<Search::unit>(starts, trace);
+    }
+    template<class Sources = std::initializer_list<int>>
+    SearchResult bfs01(const Sources& starts, bool trace = true) const {
+        return search<Search::binary>(starts, trace);
+    }
+    template<class Sources = std::initializer_list<int>>
+    SearchResult dijkstra(const Sources& starts, bool trace = true) const {
+        return search<Search::weighted>(starts, trace);
+    }
+    template<class Sources = std::initializer_list<int>>
+    Route bfs_to(const Sources& starts, int target, bool trace = true) const {
+        return search_to<Search::unit>(starts, target, trace);
+    }
+    template<class Sources = std::initializer_list<int>>
+    Route bfs01_to(const Sources& starts, int target, bool trace = true) const {
+        return search_to<Search::binary>(starts, target, trace);
+    }
+    template<class Sources = std::initializer_list<int>>
+    Route dijkstra_to(const Sources& starts, int target, bool trace = true) const {
+        return search_to<Search::weighted>(starts, target, trace);
+    }
+
+private:
+    // 正の整数重みなら距離の確定順がそのまま最短路 DAG のトポロジカル順。
+    template<class Sources>
+    auto positive_order(const Sources& sources) const {
+        static_assert(std::numeric_limits<T>::is_integer, "Graph: exact integer weights required");
+        return dijkstra_impl<Sources, false, true>(sources);
+    }
+
+    static bool tight(const std::vector<T>& d, const Edge& e) {
+        return d[e.to] != inf() && d[e.to] > d[e.from] && d[e.to] - d[e.from] == e.cost;
+    }
+
+public:
+    // 並行辺は別々の経路として数える。未確定な距離での本数の桁あふれを避ける。
+    template<class Count = long long, class Sources = std::initializer_list<int>>
+    std::pair<std::vector<T>, std::vector<Count>> count_weighted_shortest_paths(const Sources& starts) const {
+        auto result = positive_order(source_list(starts));
+        auto& dist = result.first;
+        std::vector<Count> ways(N);
+        for (int v : result.second) {
+            if (dist[v] == 0) ways[v] = Count(1);
+            for (const auto& e : G[v]) if (tight(dist, e)) checked_add(ways[e.to], ways[v]);
+        }
+        return {std::move(dist), std::move(ways)};
+    }
+
+    struct ShortestPathDAG {
+        std::vector<T> dist;
+        std::vector<int> vertices;
+        std::vector<std::vector<Edge>> out;
+
+        bool contains(int v) const {
+            assert(0 <= v && v < int(dist.size()));
+            return dist[v] != inf();
+        }
+    };
+
+    // target 指定時は、逆順に走査して終点に届かない頂点を消す。逆グラフは不要。
+    template<class Sources = std::initializer_list<int>>
+    ShortestPathDAG shortest_path_dag(const Sources& starts, int target = -1) const {
+        assert(-1 <= target && target < N);
+        auto result = positive_order(source_list(starts));
+        auto& d = result.first;
+        auto& order = result.second;
+        std::vector<std::vector<Edge>> out(N);
+        for (auto it = order.rbegin(); it != order.rend(); ++it) {
+            int v = *it;
+            for (const auto& e : G[v]) if (tight(d, e)) out[v].push_back(e);
+            if (target != -1 && v != target && out[v].empty()) d[v] = inf();
+        }
+        if (target != -1) {
+            order.erase(std::remove_if(order.begin(), order.end(), [&](int v) {
+                return d[v] == inf();
+            }), order.end());
+        }
+        return {std::move(d), std::move(order), std::move(out)};
+    }
 
     // 辺の重みを無視し、平行辺を別々に数える。始点の重複は無視する。
     template <class Count = long long>
