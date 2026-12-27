@@ -238,6 +238,12 @@ void test_li_chao() {
 } // namespace
 
 int main() {
+    DynamicBitset a(8, true), b(8);
+    std::vector<bool> flags{false, true};
+    a.set(4, b[2]).set(5, flags[0]).set(6, a[4]);
+    REQUIRE(a.count() == 5 && a.count(4, 7) == 0);
+    a.set(5, flags[1]).set(4, a[5]).set(6, 7);
+    REQUIRE(a.all_set());
     test_bits();
     test_hull<true>();
     test_hull<false>();

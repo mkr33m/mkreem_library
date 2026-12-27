@@ -71,34 +71,45 @@ public:
             is_weighted = true;
         }
     }
-    template<class Reader>
-    ReadResult<Reader> read(Reader& io, int m, bool weighted = false, bool directed = false, int padding = 1) {
+private:
+    // 重みなし版は端点だけ読めればよい。Reader に T の入力を要求しない。
+    template<bool Weighted, class Reader>
+    bool read_edges(Reader& io, int m, bool directed, int padding) {
         for (int i = 0; i < m; ++i) {
             int u, v;
+            if (!io.read(u, v)) return false;
             T w(1);
-            if (!io.read(u, v) || (weighted && !io.read(w))) return false;
-            if (weighted) is_weighted = true;
+            if constexpr (Weighted) {
+                if (!io.read(w)) return false;
+                is_weighted = true;
+            }
             if (directed) add_directed_edge(u - padding, v - padding, w);
             else add_edge(u - padding, v - padding, w);
         }
         return true;
     }
+public:
+    template<class Reader>
+    ReadResult<Reader> read(Reader& io, int m, bool weighted = false, bool directed = false, int padding = 1) {
+        return weighted ? read_edges<true>(io, m, directed, padding)
+                        : read_edges<false>(io, m, directed, padding);
+    }
     void read(const int& M, bool weighted = false, bool directed = false, int padding = 1) {
         CinReader io;
         read(io, M, weighted, directed, padding);
     }
-    void read_undirected(int m, int padding = 1) { read(m, false, false, padding); }
-    void read_directed(int m, int padding = 1) { read(m, false, true, padding); }
+    void read_undirected(int m, int padding = 1) { CinReader io; read_undirected(io, m, padding); }
+    void read_directed(int m, int padding = 1) { CinReader io; read_directed(io, m, padding); }
     void read_weighted_undirected(int m, int padding = 1) { read(m, true, false, padding); }
     void read_weighted_directed(int m, int padding = 1) { read(m, true, true, padding); }
 
     template<class Reader>
     ReadResult<Reader> read_undirected(Reader& io, int m, int padding = 1) {
-        return read(io, m, false, false, padding);
+        return read_edges<false>(io, m, false, padding);
     }
     template<class Reader>
     ReadResult<Reader> read_directed(Reader& io, int m, int padding = 1) {
-        return read(io, m, false, true, padding);
+        return read_edges<false>(io, m, true, padding);
     }
     template<class Reader>
     ReadResult<Reader> read_weighted_undirected(Reader& io, int m, int padding = 1) {

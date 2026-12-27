@@ -38,6 +38,12 @@ void stream(const std::string& input, const std::string& expected, F run) {
 }
 
 void test_io() {
+    stream("1 2 0 1", "", [](FastIO& io) {
+        Graph<double> g(2);
+        Tree<__int128> tree(2);
+        assert(g.read_undirected(io, 1) && g[1].front().cost == 1);
+        assert(tree.read_directed(io, 0) && tree.get_weighted_depth(1) == 1);
+    });
     for (int n : {1, 65535, 65536, 65537, 131072, 270000}) {
         const std::string x(n, 'x');
         const std::string y = "\xe7\xab\xb6\xe3\x83\x97\xe3\x83\xad";

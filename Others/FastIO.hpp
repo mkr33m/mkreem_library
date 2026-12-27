@@ -149,7 +149,7 @@ public:
         std::fflush(out);
     }
     void put(char c) {
-        if (used == capacity) drain();
+        if (used >= capacity) drain();
         output[used++] = c;
     }
     template<class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
@@ -163,7 +163,7 @@ public:
 
     void write(std::string_view s, char sep = '\n') {
         while (!s.empty()) {
-            if (used == capacity) drain();
+            if (used >= capacity) drain();
             const std::size_t room = capacity - used;
             const std::size_t len = room < s.size() ? room : s.size();
             std::memcpy(output + used, s.data(), len);

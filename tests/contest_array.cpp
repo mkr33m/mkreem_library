@@ -161,6 +161,14 @@ static void permutations(int n) {
 }
 
 int main() {
+    PrefixSum bits(std::vector<bool>{true, false, true});
+    check(bits.total() == 2);
+    WeightedPrefixSum<> empty;
+    check(empty.weighted_sum(0, 0) == 0);
+    empty.build(std::vector<int>{3, 2, 1});
+    check(empty.weighted_sum(0, 3) == 10);
+    empty.build(std::vector<int>{});
+    check(empty.weighted_sum(0, 0) == 0);
     for (int n = 0; n <= 42; ++n) {
         sums(n);
         colors(n);

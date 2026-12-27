@@ -12,7 +12,7 @@ class PrefixSum {
     std::vector<U> s, moment;
 
 public:
-    PrefixSum() : s(1) {}
+    PrefixSum() : s(1), moment(Weighted ? 1 : 0) {}
     template<class V>
     explicit PrefixSum(const std::vector<V>& a) { build(a); }
 
@@ -72,6 +72,7 @@ public:
     }
 };
 template<class T> PrefixSum(const std::vector<T>&) -> PrefixSum<T>;
+PrefixSum(const std::vector<bool>&) -> PrefixSum<int>;
 template<class T = long long> using WeightedPrefixSum = PrefixSum<T, true>;
 
 template<class T = long long>

@@ -70,15 +70,23 @@ public:
         build();
         return true;
     }
-    void read_undirected(int padding = 1) { read(false, false, padding); }
-    void read_directed(int padding = 1) { read(false, true, padding); }
+    void read_undirected(int padding = 1) { Graph<T>::read_undirected(N - 1, padding); build(); }
+    void read_directed(int padding = 1) { Graph<T>::read_directed(N - 1, padding); build(); }
     void read_weighted_undirected(int padding = 1) { read(true, false, padding); }
     void read_weighted_directed(int padding = 1) { read(true, true, padding); }
 
     template<class Reader>
-    ReadResult<Reader> read_undirected(Reader& io, int padding = 1) { return read(io, false, false, padding); }
+    ReadResult<Reader> read_undirected(Reader& io, int padding = 1) {
+        if (!Graph<T>::read_undirected(io, N - 1, padding)) return false;
+        build();
+        return true;
+    }
     template<class Reader>
-    ReadResult<Reader> read_directed(Reader& io, int padding = 1) { return read(io, false, true, padding); }
+    ReadResult<Reader> read_directed(Reader& io, int padding = 1) {
+        if (!Graph<T>::read_directed(io, N - 1, padding)) return false;
+        build();
+        return true;
+    }
     template<class Reader>
     ReadResult<Reader> read_weighted_undirected(Reader& io, int padding = 1) { return read(io, true, false, padding); }
     template<class Reader>

@@ -141,8 +141,10 @@ public:
         return Reference(words[i >> 6], mask(i));
     }
     DynamicBitset& set(int i) { (*this)[i] = true; return *this; }
-    template<class B, std::enable_if_t<std::is_same_v<B, bool>, int> = 0>
-    DynamicBitset& set(int i, B value) { (*this)[i] = value; return *this; }
+    // ビット列の参照を区間の右端と取り違えない。
+    template<class B, std::enable_if_t<std::is_same_v<B, bool> || std::is_same_v<B, Reference>
+        || std::is_same_v<B, std::vector<bool>::reference>, int> = 0>
+    DynamicBitset& set(int i, const B& value) { (*this)[i] = bool(value); return *this; }
     DynamicBitset& reset(int i) { (*this)[i] = false; return *this; }
     DynamicBitset& flip(int i) { (*this)[i].flip(); return *this; }
     DynamicBitset& set(int l, int r) { return update<Op::Set>(l, r); }
