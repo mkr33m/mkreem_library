@@ -24,6 +24,22 @@ int main() {
 }
 ```
 
+## 使い分け
+
+目的に応じて、要素の型・演算（`Ops`）と、累乗・消去法の入口を選びます。詳しい条件は後続の節にあります。
+
+| 目的 | 使うもの | 注意 |
+| --- | --- | --- |
+| 整数・実数・ACL の `static_modint` の通常の積と累乗 | `Mat<T>` | 整数は積・途中の和が型の範囲に収まること。`static_modint` は専用の高速な積を使う |
+| 最短路（最小の和）、最長路 | `Matrix<MinPlusOps>`, `Matrix<MaxPlusOps<S>>` | 加法が `min` / `max`、乗法が和。`-` と消去法は使えない |
+| 到達可能性、ビット集合の遷移、ボトルネック | `BoolOps`, `OrAndOps<S>`, `MinMaxOps<S>`, `MaxMinOps<S>` | `sub` がないので `-` と消去法は使えない |
+| $\mathbb{F}_2$ 上の行列 | `Matrix<XorAndOps<bool>>`（大きいときは `BinaryMatrix`） | 消去法も使える |
+| $A^k$ または $A^kv$ を 1 回だけ求める | `A.pow(k)`, `A.pow_vec(k,v)` | $A^k$ 全体が不要なら `pow_vec`。選んだ二乗のべきをベクトルに作用させるだけで、結果の行列を作らない |
+| 同じ $A$ で指数 $k$ が何度も変わる | [MatrixPower](https://mkr33m.github.io/mkreem_library/Math/MatrixPower.hpp.html) | 構築で $A^{2^i}$ を保存し、各問い合わせは $A^kv$ なら $O(N^2\log k)$ |
+| $I+A+\dots+A^{k-1}$ | `pow_sum(k)`, `pow_and_sum(k)` | 減算も除算も使わない |
+| `rank`, `det`, `inv`, `solve`, `kernel` | [LinearAlgebra](https://mkr33m.github.io/mkreem_library/Math/LinearAlgebra.hpp.html) の関数（`Matrix` のメンバとしても呼べる） | 体の要素が必要。`double`、素数 `static_modint`、`XorAndOps<bool>` を使う。整数型は不可 |
+| 次元が小さく固定、または非零項が少ない | [StaticMatrix](https://mkr33m.github.io/mkreem_library/Math/StaticMatrix.hpp.html)、[SparseMatrix](https://mkr33m.github.io/mkreem_library/Math/SparseMatrix.hpp.html) | 積の高速化の条件は [MatrixProduct](https://mkr33m.github.io/mkreem_library/Math/MatrixProduct.hpp.html) |
+
 ## 基本操作
 
 `Mat<T>` は `Matrix<AddMulOps<T>>` の別名です。以下では `T = Ops::T`、`Vector = std::vector<T>`、$A$ の大きさを $N\times M$ とします。
