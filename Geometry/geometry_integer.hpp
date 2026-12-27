@@ -246,19 +246,59 @@ struct CirclePower {
     }
 };
 
-template <class Int>
-inline const Point* farthest_outside(const Polygon& points, const CircleSupport& circle) {
-    CirclePower<Int> power(circle);
-    Int best = 0;
+template <class Power>
+inline const Point* farthest_outside_by(const Polygon& points, Power power) {
+    decltype(power(Point{})) best = 0;
     const Point* result = nullptr;
     for (const auto& p : points) {
-        Int value = power(p);
+        const auto value = power(p);
         if (value > best) {
             best = value;
             result = &p;
         }
     }
     return result;
+}
+
+template <class Int>
+inline const Point* farthest_outside(const Polygon& points, const CircleSupport& circle) {
+    return farthest_outside_by(points, CirclePower<Int>(circle));
+}
+
+// The support belongs to points, whose bounding box has these spans.
+inline const Point* farthest_outside_wide(const Polygon& points, const CircleSupport& circle,
+                                          std::int64_t width, std::int64_t height) {
+    using I = std::int64_t;
+    const CirclePower<Wide> power(circle);
+    constexpr I max_span = I{1} << 30;
+    if (width > max_span || height > max_span) return farthest_outside_by(points, power);
+
+    // d is positive and at most 2 * (2^30)^2. Divide before narrowing:
+    // a general circumcenter, unlike a minimum circle's center, can be far away.
+    const I d = static_cast<I>(power.d);
+    const Wide qx = power.nx / d, qy = power.ny / d;
+    constexpr I bound = 2 * max_span;
+    if (qx < -bound || qx > bound || qy < -bound || qy > bound) {
+        return farthest_outside_by(points, power);
+    }
+    const I rx = static_cast<I>(power.nx % d), ry = static_cast<I>(power.ny % d);
+    const Point a = power.origin, q{static_cast<I>(qx), static_cast<I>(qy)};
+    // |x|, |y| <= 2^30, so the sum of absolute products is at most 6 * 2^60.
+    auto estimate = [q](I x, I y) { return x * (x - q.x) + y * (y - q.y); };
+    if (rx == 0 && ry == 0) {
+        return farthest_outside_by(points, [=](Point p) {
+            return estimate(p.x - a.x, p.y - a.y);
+        });
+    }
+    const I span_sum = width + height;
+    return farthest_outside_by(points, [=](Point p) {
+        const I x = p.x - a.x, y = p.y - a.y;
+        const I v = estimate(x, y);
+        // Signed remainders satisfy |rx*x + ry*y| <= d * (width + height).
+        // Discard only nonpositive powers. Compare all other powers exactly.
+        if (v <= -span_sum) return Wide{0};
+        return Wide(d) * v - Wide(rx) * x - Wide(ry) * y;
+    });
 }
 
 inline std::optional<CircleSupport> enclosing_integer(const Polygon& points, unsigned seed) {
@@ -277,14 +317,15 @@ inline std::optional<CircleSupport> enclosing_integer(const Polygon& points, uns
     }
     if (left.x == right.x && bottom.y == top.y) return CircleSupport{{left, {}, {}}, 1};
     // With coordinate spans <= M the absolute sum of terms is <= 12 M^4.
-    const bool narrow = right.x - left.x <= 28000 && top.y - bottom.y <= 28000;
+    const auto width = right.x - left.x, height = top.y - bottom.y;
+    const bool narrow = width <= 28000 && height <= 28000;
     Polygon candidates{left, right, bottom, top, sw, ne, nw, se};
     // A subset's minimum circle is optimal as soon as it covers all points.
     // Bound the number of scans to preserve the expected linear time.
     for (int step = 0; step < 8; ++step) {
         auto circle = incremental_circle(candidates, seed);
         const Point* p = narrow ? farthest_outside<std::int64_t>(points, *circle)
-                                : farthest_outside<Wide>(points, *circle);
+                                : farthest_outside_wide(points, *circle, width, height);
         if (!p) return circle;
         candidates.push_back(*p);
     }
