@@ -5,7 +5,7 @@ documentation_of: //Algorithm/Array.hpp
 
 ## 概要
 
-配列を「値ごとの出現位置」に分けたり、指定した位置で切り分けたり、つなげたり、行と列を入れ替えたりする小さな関数の集まりです。`#include "Algorithm/Array.hpp"` で使え、C++17 以降が必要です。値を順位に置き換える [Compression](https://mkr33m.github.io/mkreem_library/Algorithm/Compression.hpp.html) を内部で使うので、include すれば `compress` なども使えます。
+配列を「値ごとの出現位置」に分けたり、指定した位置で切り分けたり、つなげたり、行と列を入れ替えたりする小さな関数の集まりです。`#include "Algorithm/Array.hpp"` で使え、C++17 以降が必要です。値を順位に置き換える [Compression](https://mkr33m.github.io/mkreem_library/Algorithm/Compression.hpp.html) を内部で使うので、include すれば `compress` なども使えます。また [OccurrenceIndex](https://mkr33m.github.io/mkreem_library/Algorithm/OccurrenceIndex.hpp.html) も include するので、`OccurrenceIndex` もそのまま使えます。`occurrence_positions` の仕様は変わっていません。
 
 | やりたいこと | 使うもの |
 | --- | --- |
@@ -20,6 +20,7 @@ documentation_of: //Algorithm/Array.hpp
 | --- | --- |
 | 値を $0$ 始まりの順位に置き換えるだけ、元の値を二分探索で引く | [Compression](https://mkr33m.github.io/mkreem_library/Algorithm/Compression.hpp.html) |
 | 並べ替えの添字、逆順列、順列の合成・べき乗・交換回数 | [Permutation](https://mkr33m.github.io/mkreem_library/Algorithm/Permutation.hpp.html) |
+| 静的な列に対し「区間 $[l, r)$ に値 $x$ が何回あるか」「$i$ 以降の次の $x$」「$k$ 番目の $x$」を何度も尋ねる | [OccurrenceIndex](https://mkr33m.github.io/mkreem_library/Algorithm/OccurrenceIndex.hpp.html)（`count`、`next`、`kth` など）。`occurrence_positions` の添字の一覧に自分で二分探索を書く必要はありません |
 | 同じ値の連続を（値, 長さ）にまとめる | [RunLengthEncoding](https://mkr33m.github.io/mkreem_library/Algorithm/RunLengthEncoding.hpp.html) |
 | 区間の和を何度も求める | [PrefixSum](https://mkr33m.github.io/mkreem_library/DataStructure/PrefixSum.hpp.html) |
 
@@ -112,10 +113,11 @@ cf
 - `split_at(a, cuts)` の `Sequence` は第 1 引数から決まります。文字列リテラルは渡せないので、`std::string` に入れてから渡します。
 - `transpose` は、行が $0$ 個または幅が $0$ のとき、空の `std::vector` を返します。幅 $0$ の $H$ 行を転置すると $0$ 行になるので、転置を 2 回かけても行数は元に戻りません。
 - `occurrence_positions` の添字は `int` です。値の数ぶんの `std::vector<int>` を持つので、空間は $O(n)$ です。値の異なる個数が多いときは、小さい `std::vector` が多数できます。
+- 値ごとの添字の一覧そのものが欲しいときは `occurrence_positions` を使います。同じ列に対する個数・次/前の位置・$k$ 番目の問い合わせを繰り返すだけなら、一覧を作らず `OccurrenceIndex` を使うほうが簡単です。
 - 等しい値に同じ順位を付けたいなら `compress` です。等しい値を元の順に並べて $0,\dots,n-1$ を振る安定な順位が欲しいときは、Permutation の `stable_ranks` を使います。
 
 ## Verify
 
-- [`tests/verify/contest_array/abc248_d.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/contest_array/abc248_d.test.cpp.html): [AtCoder ABC248 D](https://atcoder.jp/contests/abc248/tasks/abc248_d)。`occurrence_positions` で値ごとの添字の一覧を作り、各クエリを `std::lower_bound` の差で数えます。
+- [`tests/verify/contest_array/abc248_d.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/contest_array/abc248_d.test.cpp.html): [AtCoder ABC248 D](https://atcoder.jp/contests/abc248/tasks/abc248_d)。`Algorithm/Array.hpp` を include し、同時に使える `OccurrenceIndex idx(a)` を作って、各クエリを `idx.count(l - 1, r, x)`（半開区間 $[l-1, r)$ での個数）で答えます。以前の手書きの二分探索は使っていません。詳しくは [OccurrenceIndex](https://mkr33m.github.io/mkreem_library/Algorithm/OccurrenceIndex.hpp.html) を見てください。
 
 回帰テスト `tests/contest_array.cpp` は、`occurrence_positions` の昇順性と値の一致、`concatenate(split_at(a, {0, n / 2, n, n})) == a` を $n=0,\dots,42$ の乱択で確かめます。文字列の `transpose` は乱択ではなく、固定の例で確かめます。

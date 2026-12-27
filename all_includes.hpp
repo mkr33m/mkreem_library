@@ -15,6 +15,7 @@
 #include "Algorithm/Mo.hpp"
 #include "Algorithm/MoWithUpdates.hpp"
 #include "Algorithm/MonotonicStack.hpp"
+#include "Algorithm/OccurrenceIndex.hpp"
 #include "Algorithm/OnlineLIS.hpp"
 #include "Algorithm/Permutation.hpp"
 #include "Algorithm/RollbackLIS.hpp"
