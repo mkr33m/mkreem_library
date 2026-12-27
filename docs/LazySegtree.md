@@ -183,7 +183,7 @@ template <class Action> class LazySegtreeFor;
 - `mapping(composition(f, g), x, len) == mapping(f, mapping(g, x, len), len)`。
 - `id` を渡すときは `mapping(id(), x, len) == x`、`composition(id(), g) == g`、`composition(f, id()) == f`。
 - `len` は、渡す `x` が表す要素数です。木の末尾の余白は含めず、`0` では呼ばれません。区間長は `mapping` に渡されるので、`S` に長さを持たせる必要はありません。区間加算と和なら `x + f * len` です。
-- 溢れの前提: 節点に溜まる作用は、伝播されるまで更新のたびに `composition` で重なります。重ねた作用と、`mapping` が返す区間積が、`F` と `S` に収まる必要があります。`LazySegtreeFor` は型を広げません（`RangeAddSetSum` と `RangeAffineSum` は内部で 128 ビット整数を使います）。`long long` のアフィン変換で $|a|\ge2$ の作用を重ねると溢れうるので、modint を使います。`len` は `int` なので、`F` や `S` が `int` のときは `f * len` を `long long` に直してから掛けます。
+- 溢れの前提: 節点に溜まる作用は、伝播されるまで更新のたびに `composition` で重なります。重ねた作用と、`mapping` が返す区間積が、`F` と `S` に収まる必要があります。`LazySegtreeFor` は型を広げません（`RangeAddSetSum` と `RangeAffineSum` は内部で 128 ビット整数を使います）。`long long` のアフィン変換で 係数 `a` の絶対値が 2 以上の作用を重ねると溢れうるので、modint を使います。`len` は `int` なので、`F` や `S` が `int` のときは `f * len` を `long long` に直してから掛けます。
 
 `id` を省略した場合と、`id` があっても `F` が `==` で比較できない場合は、未作用かどうかを `std::optional<F>` で別に持ちます。恒等作用がなくても、`F` が既定構築できなくても使えます。代入 `f = false` のように、`F` のどの値も有効な作用なら、こちらを使います。`id` を渡し、`F` が `==` で比較できる場合は、フラグと合成時の分岐を省き、`f == id()` の作用は何もしません。
 
