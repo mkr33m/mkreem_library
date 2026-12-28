@@ -15,7 +15,7 @@ documentation_of: //Math/convolution.hpp
 
 ## 使用例
 
-整数の例です。どの呼び出しも結果は `[0, 法)` で、入力は負でもかまいません。
+整数の例です。法を取る呼び出しの結果は `[0, 法)` で、入力は負でもかまいません。
 
 ```cpp
 #include <cassert>
@@ -94,13 +94,13 @@ $n$、$m$ を `a`、`b` の長さとします。`a` と `b` は同じ型の `std
 
 ## 仕様と制約
 
-- `a`、`b` は `const&` で受け取り、変更しません。同じオブジェクトを 2 つ渡す `::convolution(a, a)` は、変換が 1 回減ります。
+- `a`、`b` は `const&` で受け取り、変更しません。同じオブジェクトを 2 つ渡す `::convolution(a, a)` は、NTT を使う場合に、使う素数ごとに変換が 1 回減ります。
 - 整数の入力は、負でも法以上でもかまいません。法で割った非負の余りとして扱います。modint の入力は `val()` を使います。
 - 法 1 の結果は、長さ $n+m-1$ の全て 0 です。`::convolution<Mod>` の `Mod` が範囲外ならコンパイルエラー（`static_assert`）、`convolution_mod` の `mod < 1` は例外です。
 - 整数型は `int`、`unsigned`、`long long`、`unsigned long long` を対象とします。他の整数型（`short` など）は対象外です。
 - modint 型 `Mint` には、静的関数 `Mint::mod()`（`int`）、`val()`、静的関数 `Mint::raw(int)` が必要です。ACL の `static_modint` と `dynamic_modint` はそのまま使えます。
 - 出力長 $n+m-1$ の上限は、基本は $2^{24}$ です。法がコンパイル時に分かる素数 $\mathrm{Mod}$ で、$\mathrm{Mod}-1$ を割り切る最大の 2 冪 $2^e$ が $2^{24}$ より大きいときだけ、$2^e$ まで使えます（`::convolution<Mod>` と法が固定の modint。$469762049$ は $e=26$）。`convolution_mod` と動的な modint は常に $2^{24}$ までです。`convolution_ll` も $2^{24}$ までです。
-- `convolution_ll` は、出力の全ての係数が `long long` に収まることが条件です。途中の和は $2^{64}$ を法として計算するので、途中の値が範囲外でもかまいません。条件を満たさないときは例外にならず、値は保証されません。引数は `std::vector<long long>` に限り、`std::vector<int>` は暗黙に変換されません。
+- `convolution_ll` は、出力の全ての係数が `long long` に収まることが条件です。小さい場合（短い側が 128 以下）の途中の積和は $2^{64}$ を法として計算するので、途中の値が範囲外でもかまいません。長い場合は 1〜3 素数の NTT と、必要なら CRT で復元します。条件を満たさないときは例外にならず、値は保証されません。引数は `std::vector<long long>` に限り、`std::vector<int>` は暗黙に変換されません。
 
 | 場面 | 結果 |
 | --- | --- |
@@ -117,16 +117,18 @@ $n\ge m$ とします。空間は $O(n+m)$ です。次の順に条件を判定�
 | $m=1$ | 定数倍 | $O(n)$ |
 | $m\le32$（直接 NTT が使えるとき）、$m\le96$（使えないとき） | 愚直な積和。64 bit に収まる個数ごとに剰余 | $O(nm)$ |
 | 直接 NTT が使える | 法そのものでの NTT | $O((n+m)\log(n+m))$ |
-| それ以外 | 3 素数の NTT と CRT | $O((n+m)\log(n+m))$（直接 NTT の最大 3 倍の定数） |
+| それ以外 | 3 素数の NTT と CRT | $O((n+m)\log(n+m))$（補助素数での畳み込みを最大 3 回） |
 
 - 直接 NTT が使えるのは、法がコンパイル時に分かる素数 $\mathrm{Mod}$ で、$64\mid\mathrm{Mod}-1$ かつ出力長が $2^e$ 以下のときです。$998244353$ なら $e=23$ です。法が実行時に $998244353$ になる `convolution_mod` や動的な modint も、この経路を使います。$10^9+7$ や素数でない法では直接 NTT が使えず、上の愚直な経路に当たらなければ 3 素数の経路です。
 - 3 素数の経路は、$469762049$、$754974721$、$167772161$ で畳み込み、法に戻します。各係数の真の値は $m(\mathrm{mod}-1)^2$ 以下です。これが素数の積に収まる最小個数（1〜3 個）だけ使います。法が $2^{31}-1$ 以下で $m\le2^{23}$ なら、3 個で必ず足ります（$469762049\cdot754974721\cdot167772161>2^{23}(2^{31}-1)^2$）。
 - 長さが大きく違うときは、短い側の変換を使い回して長い側を分割し、$O(n\log m)$ 程度になります。$m$ の境界（32 と 96）は速度調整用の値で、変わることがあります。
-- `convolution_ll` は、$m\le128$ なら愚直な $O(nm)$ です。それより大きいときは、$\lVert a\rVert_1\lVert b\rVert_\infty$ と $\lVert a\rVert_\infty\lVert b\rVert_1$ の小さい方から、3 素数のうち使う個数（1〜3 個）を決めます。係数が小さいほど速くなります。
+- `convolution_ll` は、$m\le128$ なら愚直な $O(nm)$ です。それより大きいときは、$\lVert a\rVert_1\lVert b\rVert_\infty$ と $\lVert a\rVert_\infty\lVert b\rVert_1$ の小さい方から、3 素数のうち使う個数（1〜3 個）を決め、NTT と必要なら CRT で復元します。時間は $O((n+m)\log(n+m))$ です。係数が小さいほど速くなります。
 
 ## AVX2
 
 x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれば、長さ 16 以上の変換に AVX2 を自動で使います。対象は、変換に使う素数が $2^{30}$ 未満のときです。3 素数の経路は全て該当し、直接 NTT は $\mathrm{Mod}<2^{30}$ のときです。コンパイルオプションは要りません。
+
+長い側を分割しない場合に、使う素数が $2^{30}$ 未満で実際の変換長が 2048 以上なら、変換を 4 分割し、下位 3 段を 8 項の直接積に置き換える最適化も入ります。答えは変わりません。
 
 無効にするには、`#include` より前に `#define CONVOLUTION_PORTABLE` を書くか、`-DCONVOLUTION_PORTABLE` を付けます。この指定は、同じ NTT を使う [LinearRecurrence](LinearRecurrence.hpp.html) の変換にも効きます。答えは同じで、変わるのは速度だけです。翻訳単位が複数あるときは、全てで同じ指定にします。それ以外の環境では最初から使いません。
 
@@ -141,8 +143,8 @@ x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれ�
 
 NTT 本体は内部ヘッダ `Math/detail/ntt.hpp` にあります。`tests/verify/convolution/` には、次の問題を解く検証コードがあります。
 
-- [Library Checker: convolution_mod](https://judge.yosupo.jp/problem/convolution_mod): `int` の `::convolution(a, b)` です（`convolution_mod.test.cpp`）。
-- [Library Checker: convolution_mod_1000000007](https://judge.yosupo.jp/problem/convolution_mod_1000000007): `::convolution<1000000007>(a, b)` です（`convolution_mod_1000000007.test.cpp`）。
+- [Library Checker: convolution_mod](https://judge.yosupo.jp/problem/convolution_mod): `std::vector<unsigned>` の `::convolution(a, b)` です。入出力は `FastIO` です（`convolution_mod.test.cpp`）。
+- [Library Checker: convolution_mod_1000000007](https://judge.yosupo.jp/problem/convolution_mod_1000000007): `std::vector<unsigned>` の `::convolution<1000000007>(a, b)` です。入出力は `FastIO` です（`convolution_mod_1000000007.test.cpp`）。
 - [Library Checker: multiplication_of_big_integers](https://judge.yosupo.jp/problem/multiplication_of_big_integers): $10^6$ 進の符号付きの桁に分けて `::convolution_ll` で掛け、繰り上げます（`multiplication_of_big_integers.test.cpp`）。
 
 `tests/convolution.cpp` は、128 bit 整数による愚直な計算と比べます。長さは 0 から数百までの境界付近に加え、8192、16384、$2^{15}+1$ も含みます。法は $1$、$2$、$257$、$10^4$、$998244353$、$10^9+7$、$2^{31}-1$、$1073741825$、$1811939329$ などです。整数 4 型、ACL の固定・動的 modint（固定の $998244353$ は ACL の結果とも比較）、`convolution_mod` の不正な法、`convolution_ll` の `LLONG_MIN` と `LLONG_MAX` を含む入力も確かめます。回帰テストの CI 用スクリプトは、通常の設定（GCC、UBSan 付き）と `-DCONVOLUTION_PORTABLE`（Clang）の両方でビルドして実行する構成です。
