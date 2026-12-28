@@ -112,7 +112,7 @@ Vec multiply(const std::vector<T>& a, const std::vector<T>& b, std::unique_ptr<U
     const U *src_a = nullptr, *src_b = nullptr;
     if constexpr (std::is_same_v<T, U>) {
         // 入力を初段で直接読めるときは正規化とコピーを 1 回省く。
-        if (n == z / 2 && F::eight(z, n) && F::can_fuse(z)) {
+        if (n == z / 2 && F::can_fuse(z)) {
             src_a = a.data();
             if (n == m) src_b = b.data();
         }
@@ -408,7 +408,7 @@ std::vector<std::uint32_t> convolution(std::vector<std::uint32_t>&& a,
             // 偏りが大きい積と末尾の分離が有利な積は通常の判定に任せる。
             if (unsigned(z) <= cap && a.capacity() >= unsigned(z) && b.capacity() >= unsigned(z) &&
                 std::min(n, m) > z / 16 && extra * extra > z &&
-                F::eight(z, std::max(n, m)) && F::can_fuse(z)) {
+                std::max(n, m) <= z / 2 && F::can_fuse(z)) {
                 a.resize(z);
                 if (&a != &b) b.resize(z);
                 F::fused(a.data(), b.data(), z, n, m, a.data(), b.data());
