@@ -1,6 +1,7 @@
 #ifndef MinCostFlow_HPP
 #define MinCostFlow_HPP
 
+#include "Assignment.hpp"
 #include <algorithm>
 #include <cassert>
 #include <limits>
@@ -63,10 +64,64 @@ private:
     int n_ = 0;
     std::vector<Edge> edges_;
 
+    // 未送流の完全二部グラフで、小さい側をすべて割り当てる場合に限る。
+    // 端点や挿入順は任意。多重辺は最安の 1 本だけで十分。
+    bool assignment(int s, int t, Cap limit, Point& answer) {
+        std::vector<int> side(n_), left, right;
+        for (int i = 0; i < edge_count(); ++i) {
+            const auto& e = edges_[i];
+            if (e.flow || e.to == s || e.from == t) return false;
+            if (e.from == s || e.to == t) {
+                if (e.cap != 1 || e.cost || (e.from == s && e.to == t)) return false;
+                int v = e.from == s ? e.to : e.from;
+                if (side[v]) return false;
+                if (e.from == s) {
+                    left.push_back(i);
+                    side[v] = int(left.size());
+                } else {
+                    right.push_back(i);
+                    side[v] = -int(right.size());
+                }
+            }
+        }
+        const bool transpose = left.size() > right.size();
+        if (transpose) left.swap(right);
+        const int n = int(left.size()), m = int(right.size());
+        if (n < 4 || n > limit || 1LL * n * m > edge_count() - n - m) return false;
+        std::vector<int> id(n * m, -1);
+        int missing = n * m;
+        for (int i = 0; i < edge_count(); ++i) {
+            const auto& e = edges_[i];
+            if (e.from == s || e.to == t || !e.cap) continue;
+            int a = side[e.from], b = side[e.to];
+            if (a <= 0 || b >= 0) return false;
+            int u = a - 1, v = -b - 1;
+            if (transpose) std::swap(u, v);
+            int& k = id[u * m + v];
+            if (k == -1) --missing;
+            if (k == -1 || e.cost < edges_[k].cost) k = i;
+        }
+        if (missing) return false;
+        std::vector<std::vector<Cost>> cost(n, std::vector<Cost>(m));
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < m; ++j) cost[i][j] = edges_[id[i * m + j]].cost;
+        auto [total, p] = min_cost_assignment(cost);
+        answer = {Cap(n), narrow(total)};
+        for (int i = 0; i < n; ++i) {
+            edges_[left[i]].flow = edges_[right[p[i]]].flow = 1;
+            edges_[id[i * m + p[i]]].flow = 1;
+        }
+        return true;
+    }
+
     Point solve(int s, int t, Cap limit, std::vector<Point>* curve) {
         assert(0 <= s && s < n_ && 0 <= t && t < n_ && s != t && limit >= 0);
         if (!limit || edges_.empty()) return {0, 0};
         assert(edges_.size() <= std::numeric_limits<int>::max() / 2);
+        if (!curve && limit >= 4 && edge_count() >= 2LL * n_) {
+            Point answer;
+            if (assignment(s, t, limit, answer)) return answer;
+        }
         std::vector<int> start(n_ + 1);
         bool negative = false;
         const long long bound = std::numeric_limits<long long>::max() / (8LL * n_);

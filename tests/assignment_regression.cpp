@@ -84,9 +84,88 @@ void check_flow(int n, int m, int range) {
         }
     }
     for (int j = 0; j < m; ++j) g.add_edge(n + j, t, 1, 0);
-    auto [f, cost] = g.flow(s, t);
+    auto [f, cost] = g.slope(s, t).back();
     assert(f == n);
     check(a, cost);
+}
+
+enum class Pattern { Complete, Parallel, Missing, Cross, DuplicateSource, NonUnit, Toll, Extreme };
+
+// flow だけにある割当問題の判定・復元を、一般の slope と照合する。
+void check_network(int n, int m, Pattern type) {
+    struct Arc { int u, v, cap; ll cost; };
+    std::vector<Arc> arcs;
+    int s = n + m, t = s + 1;
+    for (int i = 0; i < n; ++i) {
+        int u = type == Pattern::DuplicateSource && i == 1 ? 0 : i;
+        arcs.push_back({s, u, 1 + (type == Pattern::NonUnit && i == 0), 0});
+    }
+    for (int j = 0; j < m; ++j)
+        arcs.push_back({n + j, t, 1, type == Pattern::Toll && j == 0 ? -1000000000 : 0});
+    if (type == Pattern::Cross) arcs.push_back({0, 1, 1, -1000000000});
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < m; ++j) {
+            ll cost = rnd(201) - 100;
+            if (type == Pattern::Extreme) cost = i == 0 ? lo : i == 1 ? hi : 0;
+            if (type == Pattern::Parallel) {
+                cost += rnd(2) ? 1LL << 57 : -(1LL << 57);
+                arcs.push_back({i, n + j, 1, cost + rnd(11) - 5});
+            }
+            // 欠けた組を別の組の重複で補い、辺数だけでは判定できないようにする。
+            int v = type == Pattern::Missing && i == 0 && j == 0 ? 1 : j;
+            arcs.push_back({i, n + v, 1 + rnd(5), cost});
+        }
+    }
+    std::vector<int> p(t + 1);
+    std::iota(p.begin(), p.end(), 0);
+    std::shuffle(p.begin(), p.end(), rng);
+    std::shuffle(arcs.begin(), arcs.end(), rng);
+    MinCostFlow<int, ll> g(t + 1);
+    for (auto e : arcs) g.add_edge(p[e.u], p[e.v], e.cap, e.cost);
+    s = p[s];
+    t = p[t];
+    auto ref = g;
+    auto [f, cost] = ref.slope(s, t).back();
+    auto verify = [&](int sent, ll value) {
+        std::vector<int> b(g.size());
+        Wide total = 0;
+        for (auto e : g.edges()) {
+            assert(0 <= e.flow && e.flow <= e.cap);
+            b[e.from] += e.flow;
+            b[e.to] -= e.flow;
+            total += Wide(e.flow) * e.cost;
+        }
+        b[s] -= sent;
+        b[t] += sent;
+        assert(total == value && b == std::vector<int>(g.size()));
+    };
+    assert(g.flow(s, t) == std::make_pair(f, cost));
+    verify(f, cost);
+    assert(g.flow(s, t) == std::make_pair(0, 0LL));
+    g.reset();
+    ref = g;
+    int limit = 1 + rnd(std::min(n, m) - 1);
+    auto part = ref.slope(s, t, limit).back();
+    assert(g.flow(s, t, limit) == part);
+    verify(part.first, part.second);
+    assert(g.flow(s, t) == std::make_pair(f - part.first, cost - part.second));
+    verify(f, cost);
+}
+
+template<class Cost>
+void check_rollback(Cost c) {
+    MinCostFlow<int, Cost> g(10);
+    for (int i = 0; i < 4; ++i) {
+        g.add_edge(8, i, 1, 0);
+        g.add_edge(4 + i, 9, 1, 0);
+        for (int j = 0; j < 4; ++j) g.add_edge(i, 4 + j, 1, c);
+    }
+    try {
+        (void)g.flow(8, 9);
+        assert(false);
+    } catch (const std::overflow_error&) {}
+    for (auto e : g.edges()) assert(e.flow == 0);
+    assert(g.flow(8, 9, 1) == std::make_pair(1, c));
 }
 
 void check_structured() {
@@ -138,4 +217,14 @@ int main() {
     }
     check_flow(100, 100, 1000000);
     check_structured();
+    for (auto type : {Pattern::Complete, Pattern::Parallel, Pattern::Missing, Pattern::Cross,
+                      Pattern::DuplicateSource, Pattern::NonUnit, Pattern::Toll, Pattern::Extreme}) {
+        check_network(4, 4, type);
+        check_network(5, 13, type);
+        check_network(17, 6, type);
+        for (int i = 0; i < 32; ++i) check_network(4 + rnd(15), 4 + rnd(15), type);
+    }
+    check_rollback(hi);
+    check_rollback(lo);
+    check_rollback(1000000000);
 }
