@@ -18,6 +18,7 @@ class TwoSAT {
     int n_ = 0;
     std::vector<Edge> head_;
     std::vector<Edge> edges_;
+    std::vector<int> units_;
     std::vector<unsigned char> mark_;
     enum State { pending, sat, unsat } state_ = pending;
 
@@ -43,8 +44,12 @@ class TwoSAT {
     void finish() {
         for (int i = 0; i < count_; ++i) {
             const auto [a, b] = buf_[i];
+            if (a == b) {
+                units_.push_back(a);
+                continue;
+            }
             link(a ^ 1, b);
-            if (a != b) link(b ^ 1, a);
+            link(b ^ 1, a);
         }
         count_ = 0;
     }
@@ -144,14 +149,36 @@ class TwoSAT {
         }
     }
 
+    // 単位節からの一本道は、試行用のキューを経由せず直接たどる。
+    bool force_units(Trial& a) {
+        auto* m = mark_.data() + 2;
+        // 分岐に達したら両ビットを立てて伝播する。終端では m[-1] で止まる。
+        for (int v : units_) {
+            while (!m[v]) {
+                if (m[v ^ 1]) return false;
+                if (head_[v].next != -1) {
+                    start(a, v, 3);
+                    if (advance(a, std::numeric_limits<std::size_t>::max()) == unsat) return false;
+                    break;
+                }
+                m[v] = 3;
+                v = head_[v].to;
+            }
+        }
+        return true;
+    }
+
     bool solve() {
         const int n = int(head_.size()) / 2;
         auto* m = mark_.data() + 2;
         m[-1] = 3;
+        Trial a, b;
+        if (!force_units(a)) return false;
         std::unique_ptr<int[]> todo(new int[n]);
         int count = 0;
         // 出辺のない側を真にし、未確定の変数だけを詰めて残す。
         for (int x = 0; x < 2 * n; x += 2) {
+            if (m[x] | m[x + 1]) continue;
             const bool f = head_[x].to == -1, t = head_[x + 1].to == -1;
             m[x] = f * 3;
             m[x + 1] = (!f & t) * 3;
@@ -159,12 +186,11 @@ class TwoSAT {
             count += !(f | t);
         }
         // 矛盾が早く見つかる場合に備え、先頭の一部だけ先に伝播する。
-        Trial a, b;
         const int first = std::min(count, 256);
         for (int i = 0; i < first; ++i)
             if (!fix(todo[i], a, b)) return false;
 
-        // 残りが前回の 3/4 未満に減る間だけ、軽い判定を繰り返す。
+        // 先頭の処理済み部分を含むリスト長が前回の 3/4 未満の間だけ、軽い判定を繰り返す。
         // 先行した伝播で既に確定した変数は、その値を維持して取り除く。
         int prev = n;
         while (count > first && 4LL * count < 3LL * prev) {
