@@ -6,6 +6,7 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 using std::vector;
@@ -60,6 +61,19 @@ void check_mint(int n, int m) {
     assert(::convolution<Mod>(x, y) == expected);
     assert(::convolution<mint>(vector<mint>(x), vector<mint>(y)) == expected);
     if constexpr (Mod == 998244353) assert(atcoder::convolution(x, y) == expected);
+}
+
+template<int Mod>
+void check_move(int n, int m) {
+    auto a = values<unsigned>(n), b = values<unsigned>(m);
+    const auto expected = naive(a, b, Mod);
+    const auto square = naive(a, a, Mod);
+    a.reserve(2048);
+    b.reserve(2048);
+    auto x = a;
+    x.reserve(2048);
+    assert(::convolution<Mod>(std::move(a), std::move(b)) == expected);
+    assert(::convolution<Mod>(std::move(x), std::move(x)) == square);
 }
 
 void check_runtime() {
@@ -151,6 +165,14 @@ int main() {
     check_mod<998244353>(157, 368);
     check_mod<998244353>(129, 8192);
     // 8 項の直接積を使う変換長。自己積・末尾の分離・両入力の上半分も確認する。
+    // 8 分割の初段で 32 bit 全域を直接読む。表を拡張した後に小さい変換でも使う。
+    for (int n : {128, 512, 128}) {
+        check_mod<998244353, unsigned>(n, n);
+        check_mod<998244353, unsigned>(n, n - 1);
+        check_mod<998244353, unsigned>(n - 1, n - 2);
+        check_mod<1000000007, unsigned>(n, n);
+        check_mod<167772161, unsigned>(n, n);
+    }
     check_mod<998244353>(1025, 1025);
     check_mod<998244353>(1357, 667);
     check_mod<998244353>(1800, 1800);
@@ -175,6 +197,13 @@ int main() {
     check_mint<998244353>(0, 9);
     check_mint<998244353>(149, 364);
     check_mint<1000000007>(211, 311);
+    check_move<998244353>(512, 512);
+    check_move<998244353>(477, 499);
+    check_move<998244353>(0, 75);
+    check_move<998244353>(513, 493);
+    check_move<998244353>(262, 259);
+    check_move<167772161>(128, 121);
+    check_move<1000000007>(512, 512);
     check_runtime();
     check_large<998244353>();
     check_large<INT_MAX>();

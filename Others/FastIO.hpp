@@ -102,6 +102,109 @@ class FastIO {
     }
 
 #if defined(__x86_64__) && defined(__BYTE_ORDER__) && (defined(__GNUC__) || defined(__clang__))
+    // 16 バイトごとに右寄せした整数を、上位 2 桁と下位 8 桁に分ける。
+    __attribute__((target("avx2")))
+    static __m256i decimal_groups(__m256i a, __m256i b) {
+        // 定数は (10, 1)、(100, 1)、(10000, 1) をリトルエンディアンで詰めた値。
+        auto a2 = _mm256_maddubs_epi16(a, _mm256_set1_epi16(0x010a));
+        auto b2 = _mm256_maddubs_epi16(b, _mm256_set1_epi16(0x010a));
+        auto a4 = _mm256_madd_epi16(a2, _mm256_set1_epi32(0x10064));
+        auto b4 = _mm256_madd_epi16(b2, _mm256_set1_epi32(0x10064));
+        return _mm256_madd_epi16(_mm256_packs_epi32(a4, b4), _mm256_set1_epi32(0x12710));
+    }
+
+    __attribute__((target("avx2")))
+    static __m256i select_groups(__m256i a, __m256i b, const signed char* indices) {
+        auto s = _mm256_load_si256((const __m256i*)indices);
+        auto t = _mm256_load_si256((const __m256i*)(indices + 32));
+        return decimal_groups(_mm256_shuffle_epi8(a, s), _mm256_shuffle_epi8(b, t));
+    }
+
+    __attribute__((target("avx2")))
+    static void store_four(unsigned* p, __m256i w) {
+        auto z = _mm256_add_epi32(_mm256_mullo_epi32(w, _mm256_set1_epi32(100000000)),
+                                  _mm256_srli_epi64(w, 32));
+        auto order = _mm256_setr_epi32(0, 2, 4, 6, 0, 0, 0, 0);
+        _mm_storeu_si128((__m128i*)p, _mm256_castsi256_si128(_mm256_permutevar8x32_epi32(z, order)));
+    }
+
+    __attribute__((target("avx2")))
+    static void store_eight(unsigned* p, __m256i w, __m256i v) {
+        auto a = _mm256_castsi256_ps(w), b = _mm256_castsi256_ps(v);
+        auto hi = _mm256_castps_si256(_mm256_shuffle_ps(a, b, _MM_SHUFFLE(2, 0, 2, 0)));
+        auto lo = _mm256_castps_si256(_mm256_shuffle_ps(a, b, _MM_SHUFFLE(3, 1, 3, 1)));
+        auto z = _mm256_add_epi32(_mm256_mullo_epi32(hi, _mm256_set1_epi32(100000000)), lo);
+        _mm256_storeu_si256((__m256i*)p, _mm256_permute4x64_epi64(z, _MM_SHUFFLE(3, 1, 2, 0)));
+    }
+
+    __attribute__((target("avx2"), always_inline))
+    static unsigned read_dense(const char* q, __m256i x, unsigned* p, bool eight, int& pos) {
+        // 7～9 桁が続く場合、区切り位置から 4 個分の並べ替えを一度に求める。
+        // 先頭組は [0, 32), [8, 40)、後続組は [37, 69), [48, 80) を並行して読む。
+        // 先頭 4 個が区切りを含めて 38～40 バイトなら、最後の区切りが [37, 40) に入る。
+        // 各組の偶数番目と奇数番目を別レジスタに置き、16 バイトごとに 1 個を取り出す。
+        struct Tables {
+            std::uint64_t head[256]{}, tail[1024]{};
+            alignas(32) signed char select[243][64]{};
+        };
+        // 有効な位置パターン間で衝突しないように選んだ乗算ハッシュの係数。
+        constexpr auto head_mul = 0x2602d41051c3b881ULL, tail_mul = 0x5b6d8a522e1cffb6ULL;
+        static constexpr auto table = [] {
+            Tables tab{};
+            for (auto& h : tab.head) h = ~0ULL;
+            for (auto& h : tab.tail) h = ~0ULL;
+            int index = 0;
+            for (int start = 0; start <= 3; ++start) {
+                // pattern の 3 進数の各桁が、4 個の整数の桁数から 7 を引いた値。
+                for (int pattern = 0; pattern < 81; ++pattern) {
+                    // 後続組は直前の区切りも検査し、2 個目の開始位置が 48 以上の場合に限る。
+                    if (start && start + 8 + pattern % 3 < 11) continue;
+                    std::uint64_t mask = start ? 1ULL << (start - 1) : 0;
+                    int offset = start;
+                    for (int i = 0, x = pattern; i < 4; ++i, x /= 3) {
+                        const int n = 7 + x % 3;
+                        const int base = (i / 2) * 16 + (i % 2) * (start ? 11 : 8);
+                        auto* row = tab.select[index] + (i % 2) * 32 + (i / 2) * 16;
+                        for (int j = 0; j < 16; ++j)
+                            row[j] = j < 16 - n ? -1 : offset - base + j - 16 + n;
+                        offset += n;
+                        mask |= 1ULL << offset++;
+                    }
+                    // 81 通りと 162 通りを別々にハッシュし、検索時は全ビットを照合する。
+                    // 上位は区切り位置、下位 8 ビットは 243 行のうちの行番号。
+                    const auto entry = (mask << 8) | index++;
+                    if (!start) tab.head[(mask * head_mul) >> 56] = entry;
+                    else tab.tail[(mask * tail_mul) >> 54] = entry;
+                }
+            }
+            return tab;
+        }();
+        const auto zero = _mm256_set1_epi8('0');
+        const auto a0 = _mm256_sub_epi8(x, zero);
+        const auto a1 = _mm256_sub_epi8(_mm256_loadu_si256((const __m256i*)(q + 8)), zero);
+        const unsigned lo = _mm256_movemask_epi8(a0), hi = _mm256_movemask_epi8(a1);
+        const auto head = lo | (std::uint64_t(hi) << 8);
+        const auto entry = table.head[(head * head_mul) >> 56];
+        if ((entry >> 8) != head) return 0;
+        auto w = select_groups(a0, a1, table.select[entry & 255]);
+        if (eight) {
+            const auto b0 = _mm256_sub_epi8(_mm256_loadu_si256((const __m256i*)(q + 37)), zero);
+            const auto b1 = _mm256_sub_epi8(_mm256_loadu_si256((const __m256i*)(q + 48)), zero);
+            const unsigned low = _mm256_movemask_epi8(b0), high = _mm256_movemask_epi8(b1);
+            const auto tail = low | (std::uint64_t(high) << 11);
+            const auto next = table.tail[(tail * tail_mul) >> 54];
+            if ((next >> 8) == tail) {
+                store_eight(p, w, select_groups(b0, b1, table.select[next & 255]));
+                // 最後の区切りの次まで進める。4 個だけのときも同様。
+                pos += 80 - __builtin_clz(high | 1);
+                return 8;
+            }
+        }
+        store_four(p, w);
+        pos += 40 - __builtin_clz(hi | 1);
+        return 4;
+    }
+
     template<class T>
     __attribute__((target("avx2")))
     bool read_batch(std::vector<T>& a) {
@@ -116,12 +219,20 @@ class FastIO {
             if (end - pos >= 64) {
                 const char* q = input + pos;
                 const auto x = _mm256_loadu_si256((const __m256i*)q);
+                if constexpr (!sign) {
+                    const unsigned n = read_dense(q, x, p, left >= 8 && end - pos >= 80, pos);
+                    if (n) {
+                        p += n;
+                        left -= n;
+                        continue;
+                    }
+                }
                 const auto y = _mm256_loadu_si256((const __m256i*)(q + 32));
                 const auto zero = _mm256_set1_epi8('0');
                 // 符号付きでは +/- も数に含め、飽和減算で先頭の 0 に変換する。
-                const auto sep = _mm256_set1_epi8(sign ? ' ' + 1 : '0');
-                const unsigned lo = _mm256_movemask_epi8(_mm256_cmpgt_epi8(sep, x));
-                const unsigned hi = _mm256_movemask_epi8(_mm256_cmpgt_epi8(sep, y));
+                const auto sep = _mm256_set1_epi8(' ' + 1);
+                const unsigned lo = _mm256_movemask_epi8(sign ? _mm256_cmpgt_epi8(sep, x) : _mm256_sub_epi8(x, zero));
+                const unsigned hi = _mm256_movemask_epi8(sign ? _mm256_cmpgt_epi8(sep, y) : _mm256_sub_epi8(y, zero));
                 // 最大 48 バイト。末尾に番兵を立て、区切りが不足しても ctz(0) を避ける。
                 std::uint64_t mask = lo | (std::uint64_t(hi) << 32) | (15ULL << 60);
                 const int i = __builtin_ctzll(mask);
@@ -142,12 +253,7 @@ class FastIO {
                                               _mm_loadu_si128((const __m128i*)(shifts + (k - j - 1))));
                     u = _mm256_shuffle_epi8(_mm256_subs_epu8(u, zero), s);
                     v = _mm256_shuffle_epi8(_mm256_subs_epu8(v, zero), t);
-                    // 2・4・8 桁ずつまとめ、上位 2 桁と下位 8 桁を合成する。
-                    auto u2 = _mm256_maddubs_epi16(u, _mm256_set1_epi16(0x010a));
-                    auto v2 = _mm256_maddubs_epi16(v, _mm256_set1_epi16(0x010a));
-                    auto u4 = _mm256_madd_epi16(u2, _mm256_set1_epi32(0x10064));
-                    auto v4 = _mm256_madd_epi16(v2, _mm256_set1_epi32(0x10064));
-                    auto w = _mm256_madd_epi16(_mm256_packs_epi32(u4, v4), _mm256_set1_epi32(0x12710));
+                    auto w = decimal_groups(u, v);
                     auto z = _mm256_add_epi32(_mm256_mullo_epi32(w, _mm256_set1_epi32(100000000)),
                                               _mm256_srli_epi64(w, 32));
                     const auto order = _mm256_setr_epi32(0, 4, 2, 6, 0, 0, 0, 0);
