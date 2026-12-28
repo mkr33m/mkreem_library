@@ -92,6 +92,7 @@
 #include "Geometry/geometry_integer.hpp"
 
 // Graph/
+#include "Graph/Assignment.hpp"
 #include "Graph/BipartiteMatching.hpp"
 #include "Graph/CentroidDecomposition.hpp"
 #include "Graph/DynamicFunctionalGraph.hpp"
@@ -109,6 +110,8 @@
 #include "Graph/LCA.hpp"
 #include "Graph/Lowlink.hpp"
 #include "Graph/MaxFlow.hpp"
+#include "Graph/MinCostBFlow.hpp"
+#include "Graph/MinCostFlow.hpp"
 #include "Graph/OfflineDynamicConnectivity.hpp"
 #include "Graph/Tree.hpp"
 #include "Graph/TreeDoubling.hpp"
