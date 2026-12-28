@@ -284,6 +284,12 @@ struct BatchMul {
     using V = __m256i;
     V m, neg_inv;
     __attribute__((target("avx2"), always_inline))
+    static BatchMul make(unsigned mod) {
+        unsigned inv = mod;
+        for (int i = 0; i < 4; ++i) inv *= 2 - mod * inv;
+        return {_mm256_set1_epi32(mod), _mm256_set1_epi32(-inv)};
+    }
+    __attribute__((target("avx2"), always_inline))
     V mul(V a, V b) const {
         V x = _mm256_mul_epu32(a, b);
         V y = _mm256_mul_epu32(_mm256_srli_epi64(a, 32), _mm256_srli_epi64(b, 32));
@@ -308,10 +314,7 @@ template<class Mint>
 __attribute__((target("avx2")))
 void batch_avx2(const Mint* a, Mint* b, std::size_t n) {
     static_assert(sizeof(Mint) == 4 && std::is_trivially_copyable_v<Mint>);
-    const unsigned m = Mint::mod();
-    unsigned inv = m;
-    for (int i = 0; i < 4; ++i) inv *= 2 - m * inv;
-    const BatchMul op{_mm256_set1_epi32(m), _mm256_set1_epi32(-inv)};
+    const BatchMul op = BatchMul::make(Mint::mod());
     constexpr int chains = 4, step = chains * 8;
     const std::size_t end = n / step * step;
     __m256i p[chains];

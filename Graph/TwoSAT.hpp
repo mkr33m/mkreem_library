@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -17,6 +18,7 @@ class TwoSAT {
     int n_ = 0;
     std::vector<Edge> head_;
     std::vector<Edge> edges_;
+    std::vector<int> units_;
     std::vector<unsigned char> mark_;
     enum State { pending, sat, unsat } state_ = pending;
 
@@ -35,17 +37,20 @@ class TwoSAT {
         }
     }
 
-    static constexpr int batch = 32;
+    static constexpr int batch = 64;
     std::pair<int, int> buf_[batch]{};
     int count_ = 0;
 
-    void insert(int a, int b) {
-        link(a ^ 1, b);
-        if (a != b) link(b ^ 1, a);
-    }
-
     void finish() {
-        for (int i = 0; i < std::min(count_, batch); ++i) insert(buf_[i].first, buf_[i].second);
+        for (int i = 0; i < count_; ++i) {
+            const auto [a, b] = buf_[i];
+            if (a == b) {
+                units_.push_back(a);
+                continue;
+            }
+            link(a ^ 1, b);
+            link(b ^ 1, a);
+        }
         count_ = 0;
     }
 
@@ -54,15 +59,13 @@ class TwoSAT {
         if (edges_.size() > limit - 2 * (batch + 1))
             throw std::length_error("TwoSAT: too many edges");
         state_ = pending;
-        // 書き込み先を先読みし、直近 batch 個の節はリングバッファに保留する。
+        // 書き込み先を先読みし、節をまとめてグラフに反映する。
 #if defined(__GNUC__) || defined(__clang__)
         __builtin_prefetch(&head_[a ^ 1], 1);
         __builtin_prefetch(&head_[b ^ 1], 1);
 #endif
-        auto& x = buf_[count_ % batch];
-        if (count_ >= batch) insert(x.first, x.second);
-        x = {a, b};
-        if (++count_ == 2 * batch) count_ = batch;
+        buf_[count_++] = {a, b};
+        if (count_ == batch) finish();
     }
 
     // 各リテラルの下位 2 ビットを試行ごとに使う。確定済みの真は 3。
@@ -74,9 +77,10 @@ class TwoSAT {
     };
 
     void start(Trial& t, int v, unsigned char bit) {
+        auto* m = mark_.data() + 2;
         t.queue.clear();
         t.queue.push_back(v);
-        mark_[v] = bit;
+        m[v] = bit;
         t.pos = 0;
         t.edge = head_[v];
         t.bit = bit;
@@ -84,18 +88,19 @@ class TwoSAT {
 
     // 高次数の頂点でも一方の試行が走り過ぎないよう辺単位で中断する。
     State advance(Trial& t, std::size_t budget) {
+        auto* m = mark_.data() + 2;
         while (true) {
             while (t.edge.to != -1) {
                 if (budget == 0) return pending;
                 --budget;
                 const auto [to, next] = t.edge;
                 t.edge = next < -1 ? edges_[-2 - next] : Edge{next, -1};
-                if (mark_[to ^ 1] & t.bit) return unsat;
-                if (!(mark_[to] & t.bit)) {
+                if (m[to ^ 1] & t.bit) return unsat;
+                if (!(m[to] & t.bit)) {
 #if defined(__GNUC__) || defined(__clang__)
                     __builtin_prefetch(&head_[to]);
 #endif
-                    mark_[to] |= t.bit;
+                    m[to] |= t.bit;
                     t.queue.push_back(to);
                 }
             }
@@ -104,51 +109,105 @@ class TwoSAT {
         }
     }
 
-    bool done(Edge e) const {
-        assert(e.to != -1);
-        return e.next >= -1 && mark_[e.to] && (e.next == -1 || mark_[e.next]);
+    // m[-1] = 3 は辺の終端、m[-2] = 0 は別配列に続く辺を表す番兵。
+    // 確定済みの真へ向かう辺が 2 本以下で、ほかに出辺がなければ 3。
+    static int ready(Edge e, const unsigned char* m) {
+        return m[e.to] & m[std::max(-2, e.next)];
+    }
+
+    bool fix(int x, Trial& a, Trial& b) {
+        auto* m = mark_.data() + 2;
+        if (m[x] | m[x + 1]) return true;
+        const int u = x + (head_[x].next != -1 && head_[x + 1].next == -1);
+        if (ready(head_[u], m)) {
+            m[u] = 3;
+            return true;
+        }
+        if (ready(head_[u ^ 1], m)) {
+            m[u ^ 1] = 3;
+            return true;
+        }
+        // 矛盾せず閉じた真集合は確定できる。対偶により、残りから
+        // 確定した偽へ向かう辺もない。両側を同じ辺数ずつ進めれば、
+        // 捨てる側の仕事量も確定側の辺数 + O(1) で抑えられる。
+        start(a, u, 1);
+        start(b, u ^ 1, 2);
+        for (;;) {
+            State s = advance(a, 16);
+            if (s == pending) {
+                std::swap(a, b);
+                continue;
+            }
+            if (s == unsat) {
+                if (advance(b, std::numeric_limits<std::size_t>::max()) == unsat) return false;
+                std::swap(a, b);
+            }
+            // 両試行が同じ頂点を訪れることもある。敗者を先に消す。
+            for (int v : b.queue) m[v] = 0;
+            for (int v : a.queue) m[v] = 3;
+            return true;
+        }
+    }
+
+    // 単位節からの一本道は、試行用のキューを経由せず直接たどる。
+    bool force_units(Trial& a) {
+        auto* m = mark_.data() + 2;
+        // 分岐に達したら両ビットを立てて伝播する。終端では m[-1] で止まる。
+        for (int v : units_) {
+            while (!m[v]) {
+                if (m[v ^ 1]) return false;
+                if (head_[v].next != -1) {
+                    start(a, v, 3);
+                    if (advance(a, std::numeric_limits<std::size_t>::max()) == unsat) return false;
+                    break;
+                }
+                m[v] = 3;
+                v = head_[v].to;
+            }
+        }
+        return true;
     }
 
     bool solve() {
+        const int n = int(head_.size()) / 2;
+        auto* m = mark_.data() + 2;
+        m[-1] = 3;
         Trial a, b;
-        // 出辺なしのリテラルを先に真にする。孤立変数は false にする。
-        for (int x = 0; x < int(head_.size()); x += 2) {
-            mark_[x] = (head_[x].to == -1) * 3;
-            mark_[x + 1] = (head_[x].to != -1) * (head_[x + 1].to == -1) * 3;
+        if (!force_units(a)) return false;
+        std::unique_ptr<int[]> todo(new int[n]);
+        int count = 0;
+        // 出辺のない側を真にし、未確定の変数だけを詰めて残す。
+        for (int x = 0; x < 2 * n; x += 2) {
+            if (m[x] | m[x + 1]) continue;
+            const bool f = head_[x].to == -1, t = head_[x + 1].to == -1;
+            m[x] = f * 3;
+            m[x + 1] = (!f & t) * 3;
+            todo[count] = x;
+            count += !(f | t);
         }
-        for (int x = 0; x < int(head_.size()); x += 2) {
-            if (mark_[x] | mark_[x + 1]) continue;
-            int u = x + (head_[x].next != -1 && head_[x + 1].next == -1);
-            // 出辺が 2 本以下で行先がすべて真なら、伝播はもう不要。
-            if (done(head_[u])) {
-                mark_[u] = 3;
-                continue;
-            }
-            if (done(head_[u ^ 1])) {
-                mark_[u ^ 1] = 3;
-                continue;
-            }
-            // 矛盾せず閉じた真集合は確定できる。対偶により、残りから
-            // 確定した偽へ向かう辺もない。両側を同じ辺数ずつ進めれば、
-            // 捨てる側の仕事量も確定側の辺数 + O(1) で抑えられる。
-            start(a, u, 1);
-            start(b, u ^ 1, 2);
-            for (;;) {
-                State s = advance(a, 4);
-                if (s == pending) {
-                    std::swap(a, b);
-                    continue;
-                }
-                if (s == unsat) {
-                    if (advance(b, std::numeric_limits<std::size_t>::max()) == unsat) return false;
-                    std::swap(a, b);
-                }
-                // 両試行が同じ頂点を訪れることもある。敗者を先に消す。
-                for (int v : b.queue) mark_[v] = 0;
-                for (int v : a.queue) mark_[v] = 3;
-                break;
+        // 矛盾が早く見つかる場合に備え、先頭の一部だけ先に伝播する。
+        const int first = std::min(count, 256);
+        for (int i = 0; i < first; ++i)
+            if (!fix(todo[i], a, b)) return false;
+
+        // 先頭の処理済み部分を含むリスト長が前回の 3/4 未満の間だけ、軽い判定を繰り返す。
+        // 先行した伝播で既に確定した変数は、その値を維持して取り除く。
+        int prev = n;
+        while (count > first && 4LL * count < 3LL * prev) {
+            prev = count;
+            count = first;
+            for (int i = first; i < prev; ++i) {
+                const int x = todo[i];
+                const int f = ready(head_[x], m) | m[x];
+                const int t = ready(head_[x + 1], m) | m[x + 1];
+                m[x] = f & ~m[x + 1];
+                m[x + 1] = t & ~m[x];
+                todo[count] = x;
+                count += (f | t) == 0;
             }
         }
+        for (int i = first; i < count; ++i)
+            if (!fix(todo[i], a, b)) return false;
         return true;
     }
 
@@ -221,7 +280,7 @@ public:
     bool satisfiable() {
         if (state_ == pending) {
             finish();
-            mark_.resize(head_.size());
+            mark_.assign(head_.size() + 2, 0);
             state_ = solve() ? sat : unsat;
         }
         return state_ == sat;
@@ -229,13 +288,13 @@ public:
 
     bool value(int i) const {
         assert(state_ == sat && 0 <= i && i < n_);
-        return mark_[2 * i + 1] == 3;
+        return mark_[2 * i + 3] == 3;
     }
 
     std::vector<bool> answer() const {
         std::vector<bool> result(n_);
         if (!mark_.empty()) {
-            for (int i = 0; i < n_; ++i) result[i] = mark_[2 * i + 1] == 3;
+            for (int i = 0; i < n_; ++i) result[i] = mark_[2 * i + 3] == 3;
         }
         return result;
     }
