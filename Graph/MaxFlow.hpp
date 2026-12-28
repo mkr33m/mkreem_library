@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <deque>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -26,16 +27,18 @@ private:
     std::vector<Arc> arcs_;
     std::vector<edge> pending_;
 
-    // 辺の追加後、最初の探索時にだけ残余グラフを CSR にまとめる。
-    // 既存の流量と、追加順の辺番号はそのまま引き継ぐ。
-    void build() {
-        if (pending_.empty()) return;
-        int m = edge_count();
-        std::vector<unsigned> end(start_.size());
+    std::vector<unsigned> pending_degrees() const {
+        std::vector<unsigned> count(start_.size());
         for (const auto& e : pending_) {
-            ++end[e.from];
-            ++end[e.to];
+            ++count[e.from];
+            ++count[e.to];
         }
+        return count;
+    }
+
+    // 既存の流量と辺番号を保ったまま、残余グラフを CSR にまとめる。
+    void build(std::vector<unsigned> end) {
+        int m = edge_count();
         unsigned added = 0;
         for (int v = 0; v < size(); ++v) {
             added += end[v];
@@ -84,97 +87,293 @@ private:
         return false;
     }
 
-    // 始点側と終点側の隣接頂点が重複せず、端の残余容量が全て 1 の場合。
-    // s→左→右→t の部分だけで初期フローを作る。他の辺は後段の Dinic で扱う。
-    Cap seed(int s, int t, Cap limit, int* label, unsigned* port, int* q) {
-        if (start_[s + 1] - start_[s] < 8 || start_[t + 1] - start_[t] < 8) return 0;
-        // label は左側が -1、右側が正、その他が 0。
-        for (int v : {s, t}) {
-            for (unsigned i = start_[v]; i < start_[v + 1]; ++i) {
-                unsigned j = v == s ? i : arcs_[i].rev;
-                int u = arcs_[i].to;
-                if (arcs_[j].cap != 1 || u == s || u == t || label[u]) return 0;
-                label[u] = v == s ? -1 : 1;
-                if (v == t) port[u] = j;
-            }
+    // 長さ 3 の経路群では、端の単位容量を「頂点ごとに相手は一つ」で表せる。
+    // 中間の正容量の辺だけを、逆辺番号や容量を持たない隣接リストにする。
+    struct Matching {
+        int n;
+        std::vector<int> degree, adj, mate;
+        std::vector<signed char> side;
+        std::vector<unsigned> off;
+
+        explicit Matching(int size)
+            : n(size), degree(n), mate(n, -1), side(n), off(std::size_t(n) + 1) {}
+
+        void init() {
+            unsigned m = 0;
+            for (int u = 0; u < n; ++u) off[u] = m += degree[u];
+            off[n] = m;
+            adj.resize(m);
         }
-        constexpr unsigned none = ~0u;
-        int n = size();
-        std::vector<unsigned> mate(n, none);
-        Cap sent = 0;
-        std::vector<int> unmatched;
-        for (unsigned i = start_[s]; i < start_[s + 1]; ++i) {
-            int u = arcs_[i].to;
-            for (unsigned j = start_[u]; j < start_[u + 1]; ++j) {
-                int v = arcs_[j].to;
-                if (label[v] == 1 && mate[v] == none && arcs_[j].cap) {
-                    mate[u] = mate[v] = j;
+
+        void add(int u, int v) {
+            adj[--off[u]] = v;
+            adj[--off[v]] = u;
+        }
+
+        // まず残り次数 1 の頂点を優先し、続いて貪欲に組を作る。
+        bool solve(Cap limit, Cap& sent, int dir) {
+            std::vector<int> leaf;
+            leaf.reserve(n);
+            for (int u = 0; u < n; ++u) if (degree[u] == 1) leaf.push_back(u);
+            while (!leaf.empty() && sent < limit) {
+                int u = leaf.back();
+                leaf.pop_back();
+                if (mate[u] >= 0) continue;
+                for (unsigned i = off[u]; i < off[u + 1]; ++i) {
+                    int v = adj[i];
+                    if (mate[v] >= 0) continue;
+                    mate[u] = v;
+                    mate[v] = u;
+                    ++sent;
+                    for (unsigned j = off[v]; j < off[v + 1]; ++j) {
+                        int w = adj[j];
+                        if (--degree[w] == 1) leaf.push_back(w);
+                    }
+                    break;
+                }
+            }
+            for (int u = 0; u < n && sent < limit; ++u) {
+                if (side[u] == dir || mate[u] >= 0) continue;
+                for (unsigned i = off[u]; i < off[u + 1]; ++i) {
+                    int v = adj[i];
+                    if (mate[v] >= 0) continue;
+                    mate[u] = v;
+                    mate[v] = u;
                     ++sent;
                     break;
                 }
             }
-            if (sent == limit) break;
-            if (mate[u] == none && start_[u + 1] - start_[u] > 1) unmatched.push_back(u);
-        }
-        // 右側の空きまでの交互路の長さを再計算。走査量を制限し、全体で O(n+m) に抑える。
-        for (int phase = 0; phase < 16 && !unmatched.empty() && sent < limit; ++phase) {
-            int tail = 0;
-            for (unsigned i = start_[t]; i < start_[t + 1]; ++i) {
-                int v = arcs_[i].to;
-                label[v] = mate[v] == none ? 1 : n;
-                if (mate[v] == none && start_[v + 1] - start_[v] > 1) q[tail++] = v;
+            if (sent == limit) return true;
+
+            // 空いている頂点から交互路の距離を計算し、反対側の空きは FIFO で割り当て直す。
+            auto& q = leaf;
+            auto& dist = degree;
+            q.clear();
+            std::deque<int> work;
+            for (int u = 0; u < n; ++u) {
+                if (mate[u] >= 0 || off[u] == off[u + 1]) continue;
+                if (side[u] == dir) q.push_back(u);
+                else work.push_back(u);
             }
-            for (int p = 0; p < tail; ++p) {
-                int v = q[p];
-                for (unsigned i = start_[v]; i < start_[v + 1]; ++i) {
-                    int u = arcs_[i].to;
-                    if (label[u] != -1 || mate[u] == none || !arcs_[arcs_[i].rev].cap) continue;
-                    int w = arcs_[mate[u]].to;
-                    if (label[w] == n) {
-                        label[w] = label[v] + 1;
-                        q[tail++] = w;
+            if (work.empty() || q.empty()) return true;
+            int roots = int(q.size());
+            for (int round = 0; round < 16; ++round) {
+                std::fill(dist.begin(), dist.end(), n);
+                int sz = 0;
+                for (int i = 0; i < roots; ++i) {
+                    int u = q[i];
+                    if (mate[u] < 0) {
+                        dist[u] = 0;
+                        q[sz++] = u;
+                    }
+                }
+                roots = sz;
+                q.resize(sz);
+                bool path = false;
+                for (int p = 0; p < int(q.size()); ++p) {
+                    int u = q[p];
+                    for (unsigned i = off[u]; i < off[u + 1]; ++i) {
+                        int z = mate[adj[i]];
+                        if (z == -1) path = true;
+                        else if (dist[z] == n) {
+                            dist[z] = dist[u] + 1;
+                            q.push_back(z);
+                        }
+                    }
+                }
+                if (!path) return true;
+                // 増加路が残るまま打ち切るときは、元の網の Dinic に引き継ぐ。
+                if (work.empty()) return false;
+                long long budget = adj.size() / 2;
+                while (budget > 0 && !work.empty()) {
+                    int v = work.front();
+                    work.pop_front();
+                    int best = n, next = n, u = -1;
+                    for (unsigned i = off[v]; i < off[v + 1]; ++i) {
+                        int w = adj[i], d = dist[w];
+                        if (d < best) {
+                            next = best;
+                            best = d;
+                            u = w;
+                        } else if (d < next) next = d;
+                    }
+                    budget -= off[v + 1] - off[v];
+                    if (u < 0) continue;
+                    // u には v を割り当てる。u からの次の距離は v の次点を使う。
+                    int old = mate[u];
+                    if (old >= 0) {
+                        mate[old] = -1;
+                        work.push_back(old);
+                    } else ++sent;
+                    mate[u] = v;
+                    mate[v] = u;
+                    if (sent == limit) return true;
+                    dist[u] = next == n ? n : next + 1;
+                }
+            }
+            return false;
+        }
+
+        // dir 側の次数 2 の頂点を、反対側の 2 頂点を結ぶ辺とみなす。
+        // 全域木の親辺と子を組にすれば、各成分で外部に使えるのは残り 1 枠。
+        bool contract(Cap limit, Cap& sent, int dir) {
+            std::vector<int> group(n, -1), q;
+            q.reserve(n);
+            int groups = 0;
+            for (int root = 0; root < n; ++root) {
+                if (side[root] == dir || group[root] >= 0 || !degree[root]) continue;
+                q.clear();
+                q.push_back(root);
+                group[root] = groups++;
+                for (int j = 0; j < int(q.size()); ++j) {
+                    int u = q[j];
+                    for (unsigned i = off[u]; i < off[u + 1]; ++i) {
+                        int v = adj[i];
+                        if (degree[v] != 2) continue;
+                        int w = adj[off[v]] ^ adj[off[v] + 1] ^ u;
+                        if (group[w] >= 0) continue;
+                        mate[v] = w;
+                        mate[w] = v;
+                        group[w] = group[root];
+                        q.push_back(w);
+                        if (++sent == limit) return true;
                     }
                 }
             }
-            if (!tail) break;
-            long long budget = edge_count() / 2;
-            while (budget > 0 && !unmatched.empty() && sent < limit) {
-                int u = unmatched.back();
-                unmatched.pop_back();
-                // 最も近い候補に割り当て、その相手を次に処理。次点から距離を更新する。
-                int best = n, second = n;
-                unsigned edge_id = none;
-                for (unsigned i = start_[u]; i < start_[u + 1]; ++i) {
-                    int d = label[arcs_[i].to];
-                    if (d <= 0 || !arcs_[i].cap) continue;
-                    if (d < best) {
-                        second = best;
-                        best = d;
-                        edge_id = i;
-                    } else if (d < second) second = d;
+            // 木に使わなかった頂点（閉路を作る辺も含む）を残し、成分を 1 頂点に縮約。
+            q.clear();
+            for (int v = 0; v < n; ++v) {
+                if (side[v] == dir && mate[v] < 0 && degree[v]) q.push_back(v);
+            }
+            if (q.empty()) return true;
+            Matching small(groups + int(q.size()));
+            int id = groups;
+            for (int v : q) {
+                small.side[id] = 1;
+                small.degree[id++] = degree[v];
+                for (unsigned i = off[v]; i < off[v + 1]; ++i) ++small.degree[group[adj[i]]];
+            }
+            small.init();
+            id = groups;
+            for (int v : q) {
+                for (unsigned i = off[v]; i < off[v + 1]; ++i) small.add(id, group[adj[i]]);
+                ++id;
+            }
+            bool done = small.solve(limit, sent, 1);
+            // 各成分で選ばれた端点から根まで親辺の割り当てを反転する。
+            id = groups;
+            for (int v : q) {
+                int g = small.mate[id++];
+                if (g < 0) continue;
+                unsigned i = off[v];
+                while (group[adj[i]] != g) ++i;
+                int u = adj[i];
+                while (true) {
+                    mate[v] = u;
+                    std::swap(v, mate[u]);
+                    if (v < 0) break;
+                    u ^= adj[off[v]] ^ adj[off[v] + 1];
                 }
-                budget -= start_[u + 1] - start_[u];
-                if (edge_id == none) continue;
-                int v = arcs_[edge_id].to;
-                if (mate[v] == none) {
-                    ++sent;
-                } else {
-                    int w = arcs_[arcs_[mate[v]].rev].to;
-                    mate[w] = none;
-                    unmatched.push_back(w);
-                }
-                mate[u] = mate[v] = edge_id;
-                label[v] = second == n ? n : second + 1;
+            }
+            return done;
+        }
+
+        // true は上限到達か最大性を確認済み。打ち切り時も mate は有効な組だけを持つ。
+        bool run(Cap limit, Cap& sent) {
+            int twos[3] = {};
+            for (int i = 0; i < n; ++i) {
+                if (degree[i] == 2) ++twos[side[i] + 1];
+            }
+            int dir = twos[2] >= twos[0] ? 1 : -1;
+            if (!adj.empty() && 20ULL * twos[dir + 1] >= adj.size())
+                return contract(limit, sent, dir);
+            return solve(limit, sent, dir);
+        }
+    };
+
+    // 未構築で端の辺が各内点に 1 本ずつの二部網なら、元の辺列に直接書き戻せる。
+    bool match_pending(int s, int t, Cap limit, Cap& sent, const std::vector<unsigned>& count) {
+        int n = size();
+        if (!pos_.empty() || count[s] < 8 || count[t] < 8 || count[s] + count[t] != unsigned(n - 2))
+            return false;
+        Matching g(n);
+        for (const auto& e : pending_) {
+            if (e.flow || !e.cap || e.from == e.to) return false;
+            if (e.from != s && e.to != t) continue;
+            int u = e.from == s ? e.to : e.from;
+            if (e.cap != 1 || u == s || u == t || g.side[u]) return false;
+            g.side[u] = e.from == s ? -1 : 1;
+        }
+        for (int u = 0; u < n; ++u) {
+            if (u == s || u == t) continue;
+            if (!g.side[u]) return false;
+            g.degree[u] = int(count[u] - 1);
+        }
+        g.init();
+        for (const auto& e : pending_) {
+            if (e.from == s || e.to == t) continue;
+            if (g.side[e.from] != -1 || g.side[e.to] != 1) return false;
+            g.add(e.from, e.to);
+        }
+        bool done = g.run(limit, sent);
+        for (auto& e : pending_) {
+            if (e.from == s) e.flow = g.mate[e.to] != -1;
+            else if (e.to == t) e.flow = g.mate[e.from] != -1;
+            else if (g.mate[e.from] == e.to) {
+                e.flow = 1;
+                g.mate[e.from] = -2;  // 平行辺は最初の 1 本だけ。端の辺には対応済みと伝える。
             }
         }
-        // 探索の打ち切り時も、実際に組になった経路だけを残余グラフに反映する。
-        for (unsigned i = start_[s]; i < start_[s + 1]; ++i) {
-            unsigned j = mate[arcs_[i].to];
-            if (j == none) continue;
-            for (unsigned k : {i, j, port[arcs_[j].to]}) {
-                --arcs_[k].cap;
-                ++arcs_[arcs_[k].rev].cap;
+        return done;
+    }
+
+    // 一般の残余網でも、端の条件が合えば長さ 3 の経路だけで初期フローを作る。
+    Cap seed(int s, int t, Cap limit) {
+        if (start_[s + 1] - start_[s] < 8 || start_[t + 1] - start_[t] < 8) return 0;
+        for (int v : {s, t}) {
+            unsigned i = start_[v];
+            if (arcs_[v == s ? i : arcs_[i].rev].cap != 1) return 0;
+        }
+        Matching g(size());
+        for (int v : {s, t}) {
+            for (unsigned i = start_[v]; i < start_[v + 1]; ++i) {
+                unsigned j = v == s ? i : arcs_[i].rev;
+                int u = arcs_[i].to;
+                if (arcs_[j].cap != 1 || u == s || u == t || g.side[u]) return 0;
+                g.side[u] = v == s ? -1 : 1;
             }
+        }
+        auto visit = [&](auto fn) {
+            for (unsigned i = start_[s]; i < start_[s + 1]; ++i) {
+                int u = arcs_[i].to;
+                for (unsigned j = start_[u]; j < start_[u + 1]; ++j) {
+                    int v = arcs_[j].to;
+                    if (g.side[v] == 1 && arcs_[j].cap) fn(u, v);
+                }
+            }
+        };
+        visit([&](int u, int v) { ++g.degree[u]; ++g.degree[v]; });
+        g.init();
+        visit([&](int u, int v) { g.add(u, v); });
+        Cap sent = 0;
+        g.run(limit, sent);
+        auto push = [&](unsigned i) {
+            --arcs_[i].cap;
+            ++arcs_[arcs_[i].rev].cap;
+        };
+        for (unsigned i = start_[s]; i < start_[s + 1]; ++i) {
+            int u = arcs_[i].to;
+            if (g.mate[u] < 0) continue;
+            push(i);
+            for (unsigned j = start_[u]; j < start_[u + 1]; ++j) {
+                if (arcs_[j].to == g.mate[u] && arcs_[j].cap) {
+                    push(j);
+                    break;
+                }
+            }
+        }
+        for (unsigned i = start_[t]; i < start_[t + 1]; ++i) {
+            if (g.mate[arcs_[i].to] >= 0) push(arcs_[i].rev);
         }
         return sent;
     }
@@ -296,12 +495,18 @@ public:
     Cap flow(int s, int t, Cap limit) {
         assert(0 <= s && s < size() && 0 <= t && t < size() && s != t);
         if (limit <= 0) return 0;
-        build();
+        Cap total = 0;
+        if (!pending_.empty()) {
+            auto count = pending_degrees();
+            if (match_pending(s, t, limit, total, count)) return total;
+            build(std::move(count));
+        }
+        if (!total) total = seed(s, t, limit);
+        if (total == limit) return total;
         int n = size();
         std::vector<int> level(n), q(n);
         std::vector<unsigned> cur(start_.size());
         std::vector<Frame> stack;
-        Cap total = seed(s, t, limit, level.data(), cur.data(), q.data());
         while (total < limit) {
             std::fill(level.begin(), level.end(), 0);
             level[s] = 1;
@@ -326,7 +531,7 @@ public:
 
     std::vector<bool> min_cut(int s) {
         assert(0 <= s && s < size());
-        build();
+        if (!pending_.empty()) build(pending_degrees());
         std::vector<bool> seen(size());
         std::vector<int> q;
         seen[s] = true;
