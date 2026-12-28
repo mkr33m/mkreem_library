@@ -89,7 +89,7 @@ struct Query {
     arith::F f;
 };
 
-// Compile both versions with -std=c++17 -O3 -DNDEBUG -Iac-library.
+// Compile both versions with -std=c++17 -O3 -DNDEBUG.
 // Compare --replay checksums before alternating old/new --bench runs.
 void replay(const std::string& mode, bool timed) {
     constexpr int n = 100000, q = 200000;

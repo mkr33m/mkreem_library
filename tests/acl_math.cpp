@@ -1,7 +1,7 @@
 #include "Math/crt.hpp"
 #include "Math/floor_sum.hpp"
 #include "Math/math.hpp"
-#include "ac-library/atcoder/math.hpp"
+#include <atcoder/math>
 
 #include <cassert>
 #include <climits>

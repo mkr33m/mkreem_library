@@ -18,7 +18,7 @@ STAMP = "%Y-%m-%d %H:%M:%S %z"
 CONFIG = (
     ".github/workflows/verify.yml", ".github/actions/setup-verify", ".verify-helper",
     ".github/scripts/download_atcoder_samples.py", ".github/scripts/restore_aoj_verification.py",
-    ".github/scripts/verify_shards.py", ".github/scripts/verify_inputs.py", "ac-library",
+    ".github/scripts/verify_shards.py", ".github/scripts/verify_inputs.py",
 )
 
 

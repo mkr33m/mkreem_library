@@ -313,10 +313,10 @@ void batch_scalar(const Sequence& a, Mint* b, std::size_t n) {
     for (std::size_t j = 0; j < width; ++j) b[j] = q[j];
 }
 
-#ifdef MODINT_USE_AVX2
 template<class T> inline constexpr bool native = false;
 template<class P> inline constexpr bool native<Number<P>> = true;
 
+#ifdef MODINT_USE_AVX2
 // 奇数法に対する 8 要素同時の Montgomery 積。片方が m 未満なら
 // t < 2m^2 < 2^32 m で、補正を足しても 64 bit に収まり結果は 2m 未満。
 struct BatchMul {

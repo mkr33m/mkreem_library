@@ -1,8 +1,8 @@
-// g++ -std=c++17 -O2 -DNDEBUG -I. -x c++ benchmarks/acl_math.cpp.in -o bench
+// g++ -std=c++17 -I"$ACL_INCLUDE_DIR" -O2 -DNDEBUG -I. -x c++ benchmarks/acl_math.cpp.in -o bench
 #include "Math/crt.hpp"
 #include "Math/floor_sum.hpp"
 #include "Math/math.hpp"
-#include "ac-library/atcoder/math.hpp"
+#include <atcoder/math>
 #include <algorithm>
 #include <array>
 #include <chrono>

@@ -55,7 +55,7 @@ jobs:
           ref: ${{ steps.target.outputs.head }}
           fetch-depth: 0
           persist-credentials: false
-          # Keep all review inputs except the five historical binaries.
+          # Keep all review inputs except the four historical binaries.
           sparse-checkout-cone-mode: false
           sparse-checkout: &review-files |
             /*
@@ -63,7 +63,6 @@ jobs:
             !/Graph/zzz
             !/Math/zzz
             !/String/zzz
-            !/ac-library/atcoder/zzz
 
       - name: Assign independent Markdown pages
         id: plan

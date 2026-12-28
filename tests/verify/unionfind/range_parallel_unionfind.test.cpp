@@ -1,5 +1,5 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/range_parallel_unionfind
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <iostream>
 #include <utility>
 #include <vector>
@@ -9,7 +9,7 @@
 int main() {
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
-    using Mint = atcoder::modint998244353;
+    using Mint = ModInt998244353;
     int n, q;
     std::cin >> n >> q;
     std::vector<Mint> x(n);

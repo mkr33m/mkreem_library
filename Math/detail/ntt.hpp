@@ -683,18 +683,21 @@ public:
         (void)src_b;
     }
     template<bool Inv = false, bool Lazy = false>
-    static void transform(std::vector<T>& a) {
-        const int n = int(a.size());
+    static void transform(T* a, int n) {
         if (n < 2) return;
 #ifdef CONVOLUTION_AVX2
         if constexpr (Simd && P < (1u << 30)) {
             static_assert(sizeof(T) == 4 && std::is_trivially_copyable_v<T>);
-            if (n >= 16 && __builtin_cpu_supports("avx2")) run<Inv, Lazy>(a.data(), n);
-            else scalar<Inv>(a.data(), n);
+            if (n >= 16 && __builtin_cpu_supports("avx2")) run<Inv, Lazy>(a, n);
+            else scalar<Inv>(a, n);
         } else
 #endif
-        scalar<Inv>(a.data(), n);
-        if constexpr (Inv) std::reverse(a.begin() + 1, a.end());
+        scalar<Inv>(a, n);
+        if constexpr (Inv) std::reverse(a + 1, a + n);
+    }
+    template<bool Inv = false, bool Lazy = false>
+    static void transform(std::vector<T>& a) {
+        transform<Inv, Lazy>(a.data(), int(a.size()));
     }
 };
 

@@ -1,4 +1,4 @@
-// g++ -std=c++17 -O3 -DNDEBUG -Iac-library benchmarks/max_flow.cpp -o bench
+// g++ -std=c++17 -I"$ACL_INCLUDE_DIR" -O3 -DNDEBUG benchmarks/max_flow.cpp -o bench
 // ./bench [rounds] [all|sparse|dense|layered|grid|bipartite|skewed|chains|paths] [0|32|64] [reserve] [seed]
 #include <algorithm>
 #include <chrono>

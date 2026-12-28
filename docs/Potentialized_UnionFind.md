@@ -170,7 +170,7 @@ int main() {
 
 `PotentialAdditiveGroup<T>` は、`T` が `int` や `long long` などの標準の符号付き整数型でも内部で符号なしの演算を使うので、途中の値が `T` の範囲を超えても未定義動作になりません。`diff` の真の値が `T` に収まれば正しく求まります。収まらないときは、`T` のビット数を $w$ として、演算結果が $2^w$ を法とした値になります。これは GCC/Clang の通常の環境での動作で、C++17 では、範囲外の値を符号付き型へ変換した結果は処理系定義です。このとき `diff` は真の値と食い違い、差が $2^w$ の倍数だけ食い違う矛盾は `try_merge`、`add_constraint`、`consistent` に見逃されます。
 
-`XorUnionFind<T>` は `T` の全ビットを使えます。`atcoder::modint` などの型も `WeightedUnionFind<atcoder::modint998244353>` のように使えます。`double` などの浮動小数点数は、`==` が厳密な比較なので、丸め誤差で成立する関係が矛盾と判定されることがあります。
+`XorUnionFind<T>` は `T` の全ビットを使えます。`Math/ModInt.hpp` の型も `WeightedUnionFind<ModInt998244353>` のように使えます。`double` などの浮動小数点数は、`==` が厳密な比較なので、丸め誤差で成立する関係が矛盾と判定されることがあります。
 
 ### 高速化
 
@@ -191,7 +191,7 @@ int main() {
 Verify で使っている問題です。
 
 - [AOJ DSL_1_B](https://judge.u-aizu.ac.jp/onlinejudge/description.jsp?id=DSL_1_B)（[`tests/verify/potentialized_unionfind/DSL_1_B.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/potentialized_unionfind/DSL_1_B.test.cpp.html)）: `WeightedUnionFind<long long>` の `merge` と `try_diff` を使います。AOJ は $w(y)-w(x)$ を指定するので、クエリ `0 x y z` は `merge(y, x, z)`、`1 x y` は `try_diff(y, x)` と、入力とは引数の順が逆になります。
-- [Library Checker Unionfind with Potential](https://judge.yosupo.jp/problem/unionfind_with_potential)（[`tests/verify/potentialized_unionfind/unionfind_with_potential.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/potentialized_unionfind/unionfind_with_potential.test.cpp.html)）: `WeightedUnionFind<atcoder::modint998244353>` の `add_constraint` と `try_diff` を使います。
+- [Library Checker Unionfind with Potential](https://judge.yosupo.jp/problem/unionfind_with_potential)（[`tests/verify/potentialized_unionfind/unionfind_with_potential.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/potentialized_unionfind/unionfind_with_potential.test.cpp.html)）: `WeightedUnionFind<ModInt998244353>` の `add_constraint` と `try_diff` を使います。
 - [Library Checker Unionfind with Potential (Non-Commutative Group)](https://judge.yosupo.jp/problem/unionfind_with_potential_non_commutative_group)（[`tests/verify/potentialized_unionfind/unionfind_with_potential_non_commutative_group.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/potentialized_unionfind/unionfind_with_potential_non_commutative_group.test.cpp.html)）: mod 998244353 の 2×2 行列の積を `op` とする非可換な群で、`add_constraint` と `try_diff` を使います。
 
 回帰テスト `tests/potentialized_unionfind.cpp` は、加法群と非可換な置換群の結果を、グラフ探索で求めた差と比べます。矛盾の記録は `tests/potentialized_components.cpp` で確かめます。

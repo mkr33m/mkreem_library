@@ -1,13 +1,13 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/bitwise_xor_convolution
 #include "../../../Math/bitwise_convolution.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <iostream>
 #include <vector>
 
 int main() {
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
-    using mint = atcoder::modint998244353;
+    using mint = ModInt998244353;
     int n;
     std::cin >> n;
     const int size = 1 << n;

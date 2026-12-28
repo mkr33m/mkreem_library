@@ -1,6 +1,6 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/unionfind_with_potential
 #include "../../../DataStructure/PartiallyPersistentPotentializedUnionFind.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <iostream>
 #include <vector>
 
@@ -9,7 +9,7 @@ int main() {
     std::cin.tie(nullptr);
     int n, q;
     std::cin >> n >> q;
-    using Group = PotentialAdditiveGroup<atcoder::modint998244353>;
+    using Group = PotentialAdditiveGroup<ModInt998244353>;
     PartiallyPersistentPotentializedUnionFind<Group> uf(n);
     struct Query { int index, u, v; std::size_t time; };
     std::vector<Query> queries;

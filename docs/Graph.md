@@ -393,7 +393,7 @@ ShortestPathDAG shortest_path_dag(const Sources& starts, int target = -1) const;
 どちらも、辺の重みを使った最短路を扱います。`T` は整数型（浮動小数点数は `static_assert` で拒否）で、走査する辺の重みが全て $1$ 以上である必要があります。重みが $0$ か負の辺を走査すると `std::invalid_argument` を送出します。重みが正なら、`Dijkstra` で距離が確定した順が、最短路になる辺だけを集めた DAG のトポロジカル順になります。`starts` は小文字の `dijkstra` と同じく、頂点一つ、`std::vector<int>`、`{0, 3}` のいずれかです。
 
 - `count_weighted_shortest_paths` は、`Dijkstra` と同じ距離配列と、その距離を達成する経路の本数を返します。始点の本数は $1$、到達不能な頂点は $0$ です。平行辺は別々に数えます。多始点では、各頂点への最短距離を達成する全ての始点からの本数を合算します。
-- `Count` は `count_shortest_paths` と同じ扱いで、有界な整数型で和が範囲を超えると `std::overflow_error` を送出します。既定の `long long` では本数が $2^{63}$ 以上になると溢れるので、超えそうなら `Count` を広げます。`atcoder::modint1000000007` のような剰余の型も指定でき、その場合は桁あふれの検査をしません。
+- `Count` は `count_shortest_paths` と同じ扱いで、有界な整数型で和が範囲を超えると `std::overflow_error` を送出します。既定の `long long` では本数が $2^{63}$ 以上になると溢れるので、超えそうなら `Count` を広げます。`ModInt1000000007` のような剰余の型も指定でき、その場合は桁あふれの検査をしません。
 - `shortest_path_dag` は、始点から到達できる頂点と、最短路上の辺（`dist[to] == dist[from] + cost` を満たす辺）を返します。`vertices` は距離の小さい順の頂点列で、そのままトポロジカル順です。距離が等しい頂点の順は決まっていません。`out[v]` は `v` から出る最短路上の辺で、平行辺は別々に入り、`id` は元の辺 ID です。無向辺は、距離が増える向きだけが入ります。`contains(v)` は `v` が DAG に含まれるかです。
 - `target` を指定すると、始点から `target` への最短路のどれかに含まれる頂点と辺だけに絞ります。`target` へ届かない頂点は `vertices` から除かれ、`out` は長さ $N$ のままで、その頂点の `out[v]` は空になります。また、`dist` も到達不能の値（`T` の最大値）になります。つまり `target` を指定したときの `dist` は、全頂点の最短距離ではありません。`target` に到達できなければ `vertices` は空です。`target` は $-1$（絞らない）または $[0,N)$ とし、`assert` で検査します。
 - 時間は `Dijkstra` と同じで、DAG の構築に $O(N+M)$、追加空間 $O(N+M)$ です。
@@ -650,7 +650,7 @@ int main() {
 - 強連結成分分解: Library Checker Strongly Connected Components（`tests/verify/connectivity_geometry/scc.test.cpp`）。`read(m, false, true, 0)` で有向辺を読み、`scc()` の成分数と `groups` をそのまま出力します。
 - 最短路: Library Checker Shortest Path（`tests/verify/graph_extensions/shortest_path.test.cpp`）
 - 最短路と `FastIO`: 同じ問題を `read_weighted_directed(io, m, 0)` と `dijkstra_to` で解きます（`tests/verify/contest_graph_io/shortest_path.test.cpp`）。
-- 重み付きの経路数: AtCoder ABC021 C（`tests/verify/contest_graph_io/abc021_c.test.cpp`）。`count_weighted_shortest_paths<atcoder::modint1000000007>` で本数を求めます。
+- 重み付きの経路数: AtCoder ABC021 C（`tests/verify/contest_graph_io/abc021_c.test.cpp`）。`count_weighted_shortest_paths<ModInt1000000007>` で本数を求めます。
 - 最短路 DAG: AtCoder ABC375 G（`tests/verify/contest_graph_io/abc375_g.test.cpp`）。`shortest_path_dag(0, n - 1)` の `vertices` と `out` で、最短路が必ず通る辺を判定します。
 - 有向閉路の復元: Library Checker Cycle Detection（`tests/verify/graph_extensions/cycle_detection.test.cpp`）
 - 無向閉路の復元: Library Checker Cycle Detection (Undirected)（`tests/verify/graph_extensions/cycle_detection_undirected.test.cpp`）

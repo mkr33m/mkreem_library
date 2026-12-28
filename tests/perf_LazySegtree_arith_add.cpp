@@ -1,4 +1,4 @@
-// g++ -std=c++17 -O3 -DNDEBUG -Iac-library tests/perf_LazySegtree_arith_add.cpp -o arith_add
+// g++ -std=c++17 -O3 -DNDEBUG tests/perf_LazySegtree_arith_add.cpp -o arith_add
 // 引数なしで回帰テスト、--check で比較用入力の照合、--bench で操作列だけを計測する。
 #include "../DataStructure/LazySegtree_arith_add.hpp"
 

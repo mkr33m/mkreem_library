@@ -124,7 +124,7 @@ class WorkflowTest(unittest.TestCase):
             git("config", "user.email", "test@example.invalid")
             git("config", "user.name", "Documentation test")
             for path in ["CLAUDE.md", "docs/sample.md", ".github/scripts/check_docs_diff.py",
-                         "Graph/test.hpp", "Graph/zzz", "ac-library/atcoder/zzz"]:
+                         "Graph/test.hpp", "Graph/zzz", "String/zzz"]:
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text("sample\n")
             (root / ".github/scripts/docs_context.py").write_bytes(Path(".github/scripts/docs_context.py").read_bytes())
@@ -140,7 +140,7 @@ class WorkflowTest(unittest.TestCase):
             self.assertTrue((root / "Graph/test.hpp").exists())
             self.assertTrue((root / "docs/sample.md").exists())
             self.assertFalse((root / "Graph/zzz").exists())
-            self.assertFalse((root / "ac-library/atcoder/zzz").exists())
+            self.assertFalse((root / "String/zzz").exists())
             subprocess.run(["bash", "-euc", script], check=True, cwd=root, env=dict(
                 PATH=os.environ["PATH"], BASE=base, REQUEST="@claude docs\nReview sample", RUNNER_TEMP=tmp, WORKER_PATHS="[]",
             ))

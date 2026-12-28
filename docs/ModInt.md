@@ -194,7 +194,7 @@ std::vector<Mint> batch_inv(const std::vector<Mint>& a);
   - 既定（スカラー）: 最大 6 系列。
   - このライブラリの `StaticModInt`・`DynamicModInt` で、x86-64 の GCC / Clang、実行 CPU が AVX2 対応、法が奇数、要素数が 64 以上のとき: 自動的に、8 要素ずつ 4 系列の Montgomery 積を使います。4 系列の総積は 8 個にまとめ、端数の要素と合わせて（最大 15 個）スカラーの処理に渡すので、逆元の計算は全体で 1 回です。
   - `MODINT_PORTABLE` を定義すると、AVX2 の経路を使わずスカラーに固定します。`ModInt.hpp` の include より前に定義してください。
-- 別の型を渡すには、`Mint` が次を満たす必要があります。コピー・代入ができ、既定構築できる。整数 `1` を代入すると単位元になる。`*`、`*=` が可換な積である。`inv()` がある。ACL の `modint` はこれを満たしますが、AVX2 の経路は使いません。
+- 別の型を渡すには、`Mint` が次を満たす必要があります。コピー・代入ができ、既定構築できる。整数 `1` を代入すると単位元になる。`*`、`*=` が可換な積である。`inv()` がある。外部の ACL の `modint` もこれを満たしますが、AVX2 の経路は使いません。
 
 ## inverse_table
 
@@ -210,7 +210,7 @@ $1,2,\dots,n$ の逆元の表を返します。`t = inverse_table<Mint>(n)` と�
 - 合成数の法では、$M$ の最小の素因数を $p$ として $n<p$ が必要です。例えば $M=12$ は $n=1$ まで、$M=1009\cdot1013$ は $n=1008$ までです。範囲に不可逆な値があると、内部の `inv()` が失敗します（`NDEBUG` では結果が不定）。
 - 調和数 $\sum 1/i$ や、漸化式の中で $x/i$ を何度も求める場面など、添字そのものの逆元を引くときに使います。入力の配列を作らず、結果以外の作業領域は定数です。
 - `batch_inv` との使い分けです。逆元がほしい値が $1,\dots,n$ ならこちらを、任意の値の列なら `batch_inv` を使います。`batch_inv(a)` は入力の配列 `a` を 1 つだけ渡し、逆元の配列を戻り値で受け取ります。`inverse_table<Mint>(n)` は整数 `n` を 1 つだけ渡せばよく、入力の配列は要りません。
-- 型は、このライブラリの `StaticModInt`・`DynamicModInt` のほか、`Mint::mod()`、`Mint::raw(int)`、`*`、`*=`、`inv()` があり、既定構築で 0 になる型（ACL の `modint` など）が使えます。
+- 型は、このライブラリの `StaticModInt`・`DynamicModInt` のほか、`Mint::mod()`、`Mint::raw(int)`、`*`、`*=`、`inv()` があり、既定構築で 0 になる型（外部の ACL の `modint` など）が使えます。
 - 逆元を計算する回数は次のとおりです。可逆性の前提、結果、計算量の式はどの経路でも同じです。
   - 既定（スカラー）: 添字から $1,\dots,n$ を作りながら `batch_inv` と同じ累積積で求めます。逆元の計算は、$n=0$ なら 0 回、$n\ge1$ なら 1 回です。
   - このライブラリの型で、x86-64 の GCC / Clang、実行 CPU が AVX2 対応、法が奇数かつ $2^{30}$ 未満、$n\ge512$ のとき: 自動的に AVX2 の経路を使います。区間に分けて進み、区間ごとに逆元を 1 回計算します。区間の幅は先頭から順に広がり、最大 4096 です。偶数の逆元は $1/(2k)=(1/k)/2$ で、すでに求めた値から作ります。
@@ -269,7 +269,7 @@ ACL の `atcoder::modint` 系は、名前を次のように置き換えます。
 
 - `pow` の指数は任意の整数型で、負でもよい（ACL は `long long` で $n\ge0$）。
 - `try_inv`、`batch_inv`、`inverse_table`、`std::istream`・`std::ostream` との入出力。
-- 128 bit の指数と、桁数に上限のない十進入力。（128 bit 整数からの構築は同梱の ACL でも可能です。）
+- 128 bit の指数と、桁数に上限のない十進入力。（128 bit 整数からの構築は外部の ACL でも可能です。）
 
 置き換えるときの注意です。
 
@@ -297,11 +297,11 @@ int main() {
 
 ## 他のページとの関係
 
-内部ヘッダー `Math/detail/modint_traits.hpp` が、このライブラリの型と ACL の型の両方について、法が固定か動的かを判別します。直接 include する必要はありません。
+内部ヘッダー `Math/detail/modint_traits.hpp` が、このライブラリの型と、外部の ACL の型のように公開演算（`mod()` など）を持つ型について、法が固定か動的かを判別します。直接 include する必要はありません。
 
 - [Matrix](https://mkr33m.github.io/mkreem_library/Math/Matrix.hpp.html)、[MatrixProduct](https://mkr33m.github.io/mkreem_library/Math/MatrixProduct.hpp.html)、[SparseMatrix](https://mkr33m.github.io/mkreem_library/Math/SparseMatrix.hpp.html)、[LinearAlgebra](https://mkr33m.github.io/mkreem_library/Math/LinearAlgebra.hpp.html): 行列積の専用処理は、演算が既定の `AddMulOps` で、法が固定で、行列の寸法などの条件を満たすときに使われます（条件は MatrixProduct のページを参照）。行列式・逆行列などの消去は素数の法が前提で、固定法ではコンパイル時に、動的法では実行時に素数かを検査します（動的法で素数でなければ `std::domain_error`）。
 - [zeta_mobius](https://mkr33m.github.io/mkreem_library/Math/zeta_mobius.hpp.html): 固定法の `StaticModInt` が高速な経路の対象です（条件はそのページを参照）。動的法は汎用の経路で動きます。
-- [LinearRecurrence](https://mkr33m.github.io/mkreem_library/Math/LinearRecurrence.hpp.html): 固定法・動的法のどちらも使えます。畳み込みには、[convolution](https://mkr33m.github.io/mkreem_library/Math/convolution.hpp.html) と共通の NTT を使います。`LinearRecurrence` のコード自体は ACL の `modint` ヘッダーに依存するため、使う提出には ACL が必要です。`ModInt.hpp` 単体が ACL に依存しないことは変わりません。
+- [LinearRecurrence](https://mkr33m.github.io/mkreem_library/Math/LinearRecurrence.hpp.html): 固定法・動的法のどちらも使えます。畳み込みには、[convolution](https://mkr33m.github.io/mkreem_library/Math/convolution.hpp.html) と共通の NTT を使います。`LinearRecurrence` は単独で include でき、ACL は不要です。
 - [Binom](https://mkr33m.github.io/mkreem_library/Math/Binom.hpp.html): `BinomMod<ModInt998244353>` のように渡せます。動的法の `BinomMod` は、法を変えたら作り直してください。
 - [BinomPrimeBatch](https://mkr33m.github.io/mkreem_library/Math/BinomPrimeBatch.hpp.html): 素数の法で、多数の二項係数をまとめて求めます。`batch_inv` を使うのは AVX2 経路の分母だけで、通常経路は階乗と逆階乗の表から求めます。
 - [SparseFPSExp](https://mkr33m.github.io/mkreem_library/Math/SparseFPSExp.hpp.html): 疎な形式的冪級数の `exp` です。素数の法が前提です。AVX2 の全経路（条件はそのページを参照）は、`inverse_table` と同じ内部処理で連続整数の逆元表を出力の配列に作り、計算済みの逆元を係数で順に上書きします。AVX2 以外のスカラー経路は `batch_inv` を内部で使います。公開 API、入出力、計算量は変わりません。

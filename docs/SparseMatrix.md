@@ -32,7 +32,7 @@ $A$ は $N\times M$、登録した項数を $z$ とします。
 | `rows()`, `cols()` | 行数、列数 | $O(1)$ |
 | `apply(x)` | 長さ $M$ の列ベクトルから長さ $N$ の `std::vector<T>` を返す | $O(1+N+z)$ |
 | `A * B`、右辺が密 | $M\times L$ 行列との積 | $O(1+N+z+(N+z)L)$ |
-| 同上、`AddMulOps<atcoder::static_modint<mod>>` または `AddMulOps<StaticModInt<mod>>` | 遅延剰余で計算。条件を満たすと `Matrix` にして通常の積に任せる | 同上 |
+| 同上、`AddMulOps<T>` で `T` が自前の `StaticModInt<M>`（`ModInt998244353` など）、または同等の演算を持つ固定法の型 | 遅延剰余で計算。条件を満たすと `Matrix` にして通常の積に任せる | 同上 |
 | `A * B`、右辺が疎 | 各項 $(i,k)$ に対し $B$ の第 $k$ 行の項だけをたどる | $O(1+N+NL+z+\sum_{(i,k)} z_k)$ |
 
 ## 制約と注意点
@@ -43,9 +43,9 @@ $A$ は $N\times M$、登録した項数を $z$ とします。
 
 $z_k$ は右辺の第 $k$ 行の登録数です。本体は $O(1+N+z)$、ベクトル積の結果は $O(1+N)$、行列積の結果は $O(1+NL)$ 空間を使います。
 
-## static_modint での疎 × 密
+## 固定法の剰余整数型での疎 × 密
 
-`Ops` が `AddMulOps<T>` で `T` が `atcoder::static_modint` か、自前の [`StaticModInt<M>`](https://mkr33m.github.io/mkreem_library/Math/ModInt.hpp.html) のときだけ、右辺が密な積を次のように計算します。`apply` と疎 × 疎、それ以外の `Ops` は上の表のとおりです。
+`Ops` が `AddMulOps<T>` で、`T` が自前の [`StaticModInt<M>`](https://mkr33m.github.io/mkreem_library/Math/ModInt.hpp.html) のときに、右辺が密な積を次のように計算します。`Math/detail/modint_traits.hpp` が要求する演算（`mod()`、`raw`、`val()`、`inv()`、`pow` など）がそろう固定法の外部型（ACL の `static_modint` を含む）も同じ経路です。実行時に法を決める `DynamicModInt<Id>` は対象外で、一般の `Ops` として計算します。`apply` と疎 × 疎、それ以外の `Ops` は上の表のとおりです。
 
 - 各行の項を、$L$ 要素の 64 ビット累積配列に `値 * 右辺の成分` として加えます。法で割るのは最後の 1 回だけで、途中は `LazyMod` の `batch` 項（最大 256）ごとに $2^{63}$ 未満へ戻します。項がない行は零のままです。
 - 重複を含む格納数を $z$ とし、$N\ge16$、$M\ge8$、$L\ge16$、かつ $z\ge\lceil NM/4\rceil$ のときは、重複を加算して $N\times M$ の `Matrix` に移し、`Matrix` の積（[MatrixProduct](https://mkr33m.github.io/mkreem_library/Math/MatrixProduct.hpp.html) の高速化を含む）に任せます。密にする領域は $O(NM)=O(z)$ なので、計算量の次数は変わりません。

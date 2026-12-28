@@ -1,10 +1,10 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/dynamic_sequence_range_affine_range_sum
 #include "../../../DataStructure/ImplicitTreap.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <iostream>
 #include <vector>
 
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 struct Affine { Mint a, b; };
 Mint add(Mint x, Mint y) { return x + y; }
 Mint zero() { return 0; }

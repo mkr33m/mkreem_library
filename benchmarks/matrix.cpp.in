@@ -1,5 +1,5 @@
 // See benchmarks/matrix.md. Legacy is generated from the actual baseline by matrix.py.
-#include <atcoder/modint>
+#include "../Math/ModInt.hpp"
 #include <chrono>
 #include <iomanip>
 #include <iostream>
@@ -11,8 +11,8 @@
 #include "../Math/SparseMatrix.hpp"
 #include "legacy.hpp"
 
-using mint = atcoder::modint998244353;
-using mint2 = atcoder::modint1000000007;
+using mint = ModInt998244353;
+using mint2 = ModInt1000000007;
 using Clock = std::chrono::steady_clock;
 std::mt19937 gen(20261212);
 using U64 = std::uint64_t;

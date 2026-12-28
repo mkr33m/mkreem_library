@@ -1,5 +1,5 @@
 #include "../Math/zeta_mobius.hpp"
-#include <atcoder/modint>
+#include "../Math/ModInt.hpp"
 #include <algorithm>
 #include <chrono>
 #include <iomanip>
@@ -7,7 +7,7 @@
 #include <random>
 #include <stdexcept>
 
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 using Clock = std::chrono::steady_clock;
 std::mt19937 rng(20261212);
 

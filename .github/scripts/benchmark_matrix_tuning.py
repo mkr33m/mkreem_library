@@ -18,7 +18,10 @@ def main():
     os.chdir(ROOT)
     compiler = os.environ.get("CXX", "g++")
     flags = sys.argv[1:] or ["-O2"]
-    cmd = [compiler, "-std=c++17", "-DNDEBUG", *flags, "-Iac-library", "-x", "c++"]
+    cmd = [compiler, "-std=c++17", "-DNDEBUG", *flags, "-x", "c++"]
+    # The historical benchmark and its driver use the external reference type.
+    if os.environ.get("ACL_INCLUDE_DIR"):
+        cmd.extend(["-isystem", os.environ["ACL_INCLUDE_DIR"]])
     print(" ".join(cmd), flush=True)
     subprocess.run([compiler, "--version"], check=True)
     if Path("/proc/cpuinfo").is_file():

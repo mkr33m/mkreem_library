@@ -1,5 +1,6 @@
 #include "Math/ModInt.hpp"
-#include "ac-library/atcoder/modint.hpp"
+#include "Math/detail/modint_traits.hpp"
+#include <atcoder/modint>
 #include <cassert>
 #include <climits>
 #include <limits>
@@ -10,6 +11,9 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+
+static_assert(modular::detail::fixed<atcoder::modint998244353>);
+static_assert(modular::detail::dynamic<atcoder::modint>);
 
 using S = StaticModInt<12>;
 using D = DynamicModInt<>;
@@ -176,14 +180,14 @@ void check_pair(unsigned a, unsigned b) {
     z = x;
     assert((z *= z) == x * x);
     const A ax = a, ay = b;
-    assert((x * y).val() == (ax * ay).val());
-    assert(x.pow(b).val() == ax.pow(b).val());
+    assert((x * y).val() == unsigned((ax * ay).val()));
+    assert(x.pow(b).val() == unsigned(ax.pow(b).val()));
     const auto inv = y.try_inv();
     assert(inv.has_value() == (std::gcd(b, m) == 1));
     if (inv) {
         assert(*inv == y.inv() && y.pow(-3) == inv->pow(3));
         assert((U64(y.inv().val()) * b) % m == 1 % m);
-        assert((x / y).val() == (ax / ay).val());
+        assert((x / y).val() == unsigned((ax / ay).val()));
         assert((t /= y) == x);
         assert(a / y == x / b);
         z = y;
@@ -296,8 +300,8 @@ int main() {
         const U128 wide = (U128(a) << 64) | b;
         assert(D(wide).val() == wide % m);
         const I128 negative = -I128(wide >> 1);
-        assert(D(negative).val() == A(negative).val());
-        assert(D(a).pow(b).val() == (A(a).pow(b >> 1).pow(2) * (b & 1 ? A(a) : A(1))).val());
+        assert(D(negative).val() == unsigned(A(negative).val()));
+        assert(D(a).pow(b).val() == unsigned((A(a).pow(b >> 1).pow(2) * (b & 1 ? A(a) : A(1))).val()));
         check_pair<D, A>(a % m, b % m);
     }
     assert(keep.mod() == 17 && (keep * keep).val() == 1);

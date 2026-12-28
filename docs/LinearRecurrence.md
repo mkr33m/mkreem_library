@@ -9,7 +9,7 @@ documentation_of: //Math/LinearRecurrence.hpp
 
 $$a_n=c_0a_{n-1}+c_1a_{n-2}+\cdots+c_{d-1}a_{n-d}\quad(n\ge d)$$
 
-`c[0]` が直前の項 $a_{n-1}$ の係数で、`c[d-1]` が $d$ 個前の項 $a_{n-d}$ の係数です。Fibonacci 数なら `a = {0, 1}`、`c = {1, 1}` です。添字は 0 始まりで、区間は半開区間 $[l,r)$ です。`#include "Math/LinearRecurrence.hpp"` だけで使えます（C++17 以上。内部で ACL の modint と、[convolution](https://mkr33m.github.io/mkreem_library/Math/convolution.hpp.html) の NTT を読み込みます。ACL の畳み込みは使いません）。[ModInt](https://mkr33m.github.io/mkreem_library/Math/ModInt.hpp.html) の `StaticModInt<M>`、`DynamicModInt<Id>` も、`#include "Math/ModInt.hpp"` を別に書けば ACL の modint と同じように使えます。
+`c[0]` が直前の項 $a_{n-1}$ の係数で、`c[d-1]` が $d$ 個前の項 $a_{n-d}$ の係数です。Fibonacci 数なら `a = {0, 1}`、`c = {1, 1}` です。添字は 0 始まりで、区間は半開区間 $[l,r)$ です。`#include "Math/LinearRecurrence.hpp"` だけで使えます（C++17 以上）。内部で [ModInt](https://mkr33m.github.io/mkreem_library/Math/ModInt.hpp.html) と、[convolution](https://mkr33m.github.io/mkreem_library/Math/convolution.hpp.html) の NTT を読み込むので、`ModInt998244353`、`ModInt1000000007`、`StaticModInt<M>`、`ModInt`、`DynamicModInt<Id>` はそのまま使えます。ACL などの外部ライブラリは要りません。
 
 ## 目的別の使い分け
 
@@ -26,7 +26,7 @@ $$a_n=c_0a_{n-1}+c_1a_{n-2}+\cdots+c_{d-1}a_{n-d}\quad(n\ge d)$$
 - `prefix_sum(r)` と `sum(l, r)` は $a_r$ を含みません。$a_0+\cdots+a_r$ を求めるときは、`r < UINT64_MAX` なら `prefix_sum(r + 1)` です。`r` が最大値（`UINT64_MAX`）のときは `r + 1` が桁あふれするので、`prefix_sum(r) + f[r]` とします。
 - 連続する項は、`terms` で 1 回にまとめて計算できます。`terms` のほうが必ず速いとは限りません。
 - `f` は結果を保存しません。`f[n]` は呼ぶたびに同じ計算をするので、同じ値は変数に取っておきます。
-- 体が必要なのは `berlekamp_massey` と `from_sequence` だけです。それ以外は、単位元のある可換環（整数型、ACL の modint、素数でない法の modint など）で使えます。
+- 体が必要なのは `berlekamp_massey` と `from_sequence` だけです。それ以外は、単位元のある可換環（整数型、`ModInt` 系の型、素数でない法の modint など）で使えます。
 - $d\times d$ 行列の累乗で書ける DP は、1 つの成分が次数 $d$ 以下の線形漸化式を満たします。素数の法なら、愚直な DP で先頭の $2d$ 項を求めて `from_sequence` に渡す方法が使えます。BM が使えない法では [MatrixPower](https://mkr33m.github.io/mkreem_library/Math/MatrixPower.hpp.html) や [Matrix](https://mkr33m.github.io/mkreem_library/Math/Matrix.hpp.html) を使います。
 
 ## 使用例
@@ -64,14 +64,14 @@ int main() {
 modint では、$n=10^{18}$ や $k+count>2^{64}$ も扱えます。周期 3 の列 $1,2,3,1,2,3,\ldots$（`a[n] = a[n-3]`）で確かめます。
 
 ```cpp
-#include <atcoder/modint>
 #include <cassert>
 #include <cstdint>
 #include <vector>
 #include "Math/LinearRecurrence.hpp"
+#include "Math/ModInt.hpp"
 
 int main() {
-    using mint = atcoder::modint998244353;
+    using mint = ModInt998244353;
 
     const LinearRecurrence<mint> p({1, 2, 3}, {0, 0, 1});
     const std::uint64_t n = 1000000000000000000ULL;  // 10^18
@@ -91,13 +91,13 @@ int main() {
 漸化式が分からないときは、先頭の項から復元します。復元には体が必要です。ここでは素数を法とする modint を使います。Tribonacci 数（`a[n] = a[n-1] + a[n-2] + a[n-3]`）の先頭 10 項を渡します。
 
 ```cpp
-#include <atcoder/modint>
 #include <cassert>
 #include <vector>
 #include "Math/LinearRecurrence.hpp"
+#include "Math/ModInt.hpp"
 
 int main() {
-    using mint = atcoder::modint998244353;
+    using mint = ModInt998244353;
 
     const std::vector<mint> seq = {0, 0, 1, 1, 2, 4, 7, 13, 24, 44};
     const auto c = berlekamp_massey(seq);
@@ -112,15 +112,15 @@ int main() {
 }
 ```
 
-法を実行時に決める `atcoder::modint` は、`set_mod` を先に呼びます。合成数の法でも `prefix_sum` や `nth` は使えます（ABC293 E の形です）。
+法を実行時に決める `ModInt`（`DynamicModInt<Id>`）は、`set_mod` を先に呼びます。合成数の法でも `prefix_sum` や `nth` は使えます（ABC293 E の形です）。
 
 ```cpp
-#include <atcoder/modint>
 #include <cassert>
 #include "Math/LinearRecurrence.hpp"
+#include "Math/ModInt.hpp"
 
 int main() {
-    using mint = atcoder::modint;
+    using mint = ModInt;
     mint::set_mod(6);                           // 値や LinearRecurrence を作る前に決める
     const LinearRecurrence<mint> pw({1}, {3});  // a[n] = 3^n
     assert(pw.prefix_sum(4).val() == 4);        // 1 + 3 + 9 + 27 = 40 ≡ 4 (mod 6)
@@ -154,9 +154,9 @@ int main() {
 - `terms(k, count)` は、$k\ge d$ では添字 $k+count$ を計算しません。$k<d$ のときだけ、先頭から $k+count$ 項を展開しますが、`count` を先に検査するので加算は安全な範囲に限られます。$k\ge d$ なら $k+count$ が $2^{64}$ を超えてもよく、各項は正しく求まります。
 - 添字の型は符号なしです。負の `int` を渡すと $2^{64}$ に近い巨大な値になります。たとえば `f.sum(-1, 5)` は `l > r` なので `std::invalid_argument` ですが、`f[-1]` は例外にならず、巨大な添字の項を返します。
 - `berlekamp_massey` と `from_sequence` 以外の `T` の条件は次のとおりです。`T(0)` と `T(1)` を作れ、`+` と `*` が使えて、乗法が可換で単位元があることです。`prefix_sum` と `sum` は `-` も使います。`==`、除算、`+=` は使いません。
-- `berlekamp_massey` と `from_sequence` の `T` は体です。`==`、`-`、`/` が必要で、ACL の modint なら素数の法に限ります。
-- ACL の `static_modint` と `dynamic_modint`、および `StaticModInt<M>` と `DynamicModInt<Id>` には高速な経路があります。それ以外の型には一般の計算（Kitamasa 法）を使います。
-- 素数の法での NTT による高速化の条件（下の $e$ と $2d\le2^e$）は、ACL の `static_modint` と同様に `StaticModInt<M>` にも当てはまります。`DynamicModInt<Id>` は法が実行時に決まるので、3 素数 CRT か内積を使います。
+- `berlekamp_massey` と `from_sequence` の `T` は体です。`==`、`-`、`/` が必要で、`ModInt` 系の型なら素数の法に限ります。
+- `StaticModInt<M>`（`ModInt998244353` など）と `DynamicModInt<Id>`（`ModInt` など）には高速な経路があります。外部の modint でも、`mod()`、`raw`、`val()`、`inv()`、`pow` など、`Math/detail/modint_traits.hpp` が検出する公開演算がそろえば同じ経路を使えます。それ以外の型には一般の計算（Kitamasa 法）を使います。
+- 素数の法での NTT による高速化の条件（下の $e$ と $2d\le2^e$）は、法が定数の `StaticModInt<M>` に当てはまります。`DynamicModInt<Id>` は法が実行時に決まるので、最大 3 素数の CRT か内積を使います。
 
 | 場面 | 結果 |
 | --- | --- |
@@ -167,7 +167,7 @@ int main() {
 ## 注意点
 
 - 整数型を使うときは、答えが収まるだけでは足りません。`coefficients` の `w` や、途中の積・和も型に収まる必要があります。`long long` などの符号付き整数のオーバーフローは未定義動作です。`std::uint64_t` なら $2^{64}$ を法とする環として計算されます。収まる保証がなければ modint を使います。
-- `atcoder::modint`（`dynamic_modint`）は、値や `LinearRecurrence` を作る前に `set_mod` で法を決め、使い終わるまで変えません。法の変更を検出する処理はなく、変えると答えが誤ります。法を変えるときは、新しい法で初期値と係数から作り直します。`DynamicModInt<Id>` も同じで、`set_mod` の前の値や漸化式は再利用しません。
+- `ModInt`（`DynamicModInt<Id>`）は、値や `LinearRecurrence` を作る前に `set_mod` で法を決め、使い終わるまで変えません。法の変更を検出する処理はなく、変えると答えが誤ります。法を変えるときは、新しい法で初期値と係数から作り直します。`DynamicModInt<Id>` も同じで、`set_mod` の前の値や漸化式は再利用しません。
 - 合成数の法でも、`nth`、`prefix_sum`、`sum`、`terms`、`coefficients` は使えます。除算を使うのは `berlekamp_massey` と `from_sequence` だけです。
 - `linear_recurrence({0, 1}, {1, 1}, 10)` のように波括弧を直接渡すと、`T` を推定できずにコンパイルエラーになります。`std::vector<T>` の変数を渡すか、`linear_recurrence<long long>(...)` のように `T` を書きます。
 
@@ -184,7 +184,7 @@ int main() {
 
 ### 操作ごとの目安
 
-| 操作 | 一般の `T`（Kitamasa 法） | ACL の modint で速くなる条件 |
+| 操作 | 一般の `T`（Kitamasa 法） | `ModInt` 系で速くなる条件 |
 | --- | --- | --- |
 | `nth`、`[]`、`linear_recurrence` | $O(1+d^2\log(n+2))$ 時間、$O(1+d)$ 空間 | 次数が大きいと $O(d\log d\log n)$（下の表） |
 | `coefficients(n)` | 同じ | $O(d\log d\log n)$。条件は最後の箇条書き |
@@ -204,9 +204,9 @@ int main() {
 
 `prefix_sum(r)` は、$r>d$ のとき、元の特性多項式に $(x-1)$ を掛けた次数 $d+1$ の漸化式で $S_r$ を求めます。`sum(l, r)` は、$r-l\ge2$ のとき `prefix_sum(r) - prefix_sum(l)` を計算します。
 
-### nth の経路（ACL の modint）
+### nth の経路（`ModInt` 系）
 
-$m$ を法として、素数の `static_modint` に限り、$2^e$ を $m-1$ を割り切る最大の 2 冪とします（$998244353$ なら $e=23$）。$e$ は素数の `static_modint` についてだけ定義され、法 1 を含む素数でない法や動的な法は、この判定に入りません。
+$m$ を法として、素数の `StaticModInt<M>` に限り、$2^e$ を $m-1$ を割り切る最大の 2 冪とします（$998244353$ なら $e=23$）。$e$ は素数の `StaticModInt<M>` についてだけ定義され、法 1 を含む素数でない法や動的な法は、この判定に入りません。
 
 | 条件（上から順に判定） | 方法 | 時間 |
 | --- | --- | --- |
@@ -215,23 +215,23 @@ $m$ を法として、素数の `static_modint` に限り、$2^e$ を $m-1$ を�
 | $n-d<48$（modint 以外は $<8$） | 項を順に展開 | $O(d(n-d+1))$ |
 | $d\le3$ | Kitamasa 法 | $O(\log n)$ |
 | 小〜中次数 | 内積による Bostan–Mori 法 | $O(d^2\log n)$ |
-| 素数の `static_modint`、$e\ge7$、$2d\le2^e$ | 変換領域の Bostan–Mori 法 | $O(d\log d\log n)$ |
-| 上記以外で $d\le2^{22}$ | 3 素数 CRT の Bostan–Mori 法 | $O(d\log d\log n)$ |
+| 素数の `StaticModInt<M>`、$e\ge7$、$2d\le2^e$ | 変換領域の Bostan–Mori 法 | $O(d\log d\log n)$ |
+| 上記以外で $d\le2^{22}$ | 最大 3 素数の CRT による Bostan–Mori 法 | $O(d\log d\log n)$ |
 | 上記以外で $d>2^{22}$ | Kitamasa 法（`coefficients` と同じ） | 最後の箇条書き |
 
-- 「小〜中次数」はおよそ $d\le200$（AVX2 が使えるときは約 100）です。変換長が 2 倍になった直後の次数（$d=257$ 前後から約 320 まで。AVX2 では 129 から約 160 まで）も内積を使います。NTT に向かない法（素数でない、動的、$2d>2^e$）では $d\le768$ まで内積を使います。これらは速度調整用の値で、変わることがあります。
+- 「小〜中次数」は $d<214$（AVX2 が使えて $m<2^{30}$ なら $d<107$）です。変換長が 2 倍になった直後の次数（$257\le d<320$。AVX2 では $129\le d<160$）も内積を使います。NTT に向かない法（素数でない、動的、$2d>2^e$）では $d\le768$ まで内積を使います。これらは速度調整用の値で、変わることがあります。
 - 変換領域の方法の条件は $2d\le2^e$ です。$998244353$ なら $d\le2^{22}$、$469762049$（$e=26$）なら $d\le2^{25}$ です。
-- 3 素数 CRT は、$167772161$、$469762049$、$754974721$ で畳み込み、法 $m$ に戻します。$m<2^{31}$ なら成立するので、$10^9+7$、動的な法、素数でない法でも使えます。符号付きの積の上界から $d\le2^{22}$ に制限されます。変換領域の方法より定数が大きくなります。
-- `coefficients(n)` は Kitamasa 法です。$n<d$ なら単位ベクトル、$n-d<8$ なら項を順に展開します。素数の `static_modint` で $e\ge7$、$d\ge96$、$2d\le2^e$ なら変換領域の乗算で、そうでなくても $512\le d\le2^{23}$ なら多項式の積（`convolution.hpp` と共通の NTT による直接の畳み込み、または 3 素数 CRT）で、どちらも $O(d\log d\log n)$ です。それ以外は $O(d^2\log n)$ です。
+- CRT は、$469762049$、$754974721$、$167772161$ の NTT で畳み込み、法 $m$ に戻します。分母が $d+1$ 項なので、係数の絶対値の上界 $(d+1)(m-1)^2$ に応じて、必要な 1〜3 個（最大 3 素数）だけを使います。$m<2^{31}$ なら成立するので、$10^9+7$、動的な法、素数でない法でも使えます。符号付きの積の上界から $d\le2^{22}$ に制限されます。変換領域の方法より定数が大きくなります。
+- `coefficients(n)` は Kitamasa 法です。$n<d$ なら単位ベクトル、$n-d<8$ なら項を順に展開します。素数の `StaticModInt<M>` で $e\ge7$、$d\ge96$、$2d\le2^e$ なら変換領域の乗算で、そうでなくても $512\le d\le2^{23}$ なら多項式の積（`convolution.hpp` と共通の NTT による直接の畳み込み、または最大 3 素数の CRT）で、どちらも $O(d\log d\log n)$ です。それ以外は $O(d^2\log n)$ です。
 
 ### AVX2
 
-x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれば、NTT に AVX2 を自動で使います。対象は、3 素数 CRT の変換と、法 $m<2^{30}$ のときの変換領域の方法・`coefficients` の変換です。$m<2^{30}$ なら、内積を使う次数の境界も下げます。コンパイルオプションは要りません。無効にするには、`#include` より前に `#define MKREEM_RECURRENCE_PORTABLE` を書くか、`-DMKREEM_RECURRENCE_PORTABLE` を付けます。共通の NTT 側の `CONVOLUTION_PORTABLE` を定義しても、AVX2 のコードは読み込まれなくなります。それ以外の環境では最初から使いません。答えは同じで、変わるのは速度だけです。回帰テストの CI 用スクリプトは、通常の設定（GCC）と `-DMKREEM_RECURRENCE_PORTABLE`（Clang）の両方でビルドして実行する構成です。
+x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれば、NTT に AVX2 を自動で使います。対象は、最大 3 素数の CRT の変換と、法 $m<2^{30}$ のときの変換領域の方法・`coefficients` の変換です。$m<2^{30}$ なら、内積を使う次数の境界も下げます。自前の動的な法（`ModInt`、`DynamicModInt<Id>`）では、長さ 128 以上の内積にも AVX2 を使います。外部の modint は内部表現を仮定しないので、外部型の配列を直接変換する NTT には AVX2 を使いません。自前の補助素数による CRT の変換と、共通の `convolution` の内部では AVX2 を使えます。コンパイルオプションは要りません。無効にするには、`#include` より前に `#define MKREEM_RECURRENCE_PORTABLE` を書くか、`-DMKREEM_RECURRENCE_PORTABLE` を付けます。共通の NTT 側の `CONVOLUTION_PORTABLE` を定義しても、NTT の AVX2 のコードは読み込まれなくなります。`MODINT_PORTABLE` や `CONVOLUTION_PORTABLE` を定義すると、動的な法の内積の AVX2 も使いません。それ以外の環境では最初から使いません。答えは同じで、変わるのは速度だけです。回帰テストの CI 用スクリプトは、通常の設定（GCC）と `-DMKREEM_RECURRENCE_PORTABLE`（Clang）の両方でビルドして実行する構成です。
 
 ## アルゴリズムの要点
 
 - Kitamasa 法: $P(x)=x^d-c_0x^{d-1}-\cdots-c_{d-1}$ として、$x^n\bmod P(x)=\sum_iw_ix^i$ を求めると $a_n=\sum_iw_ia_i$ です。$n$ の上位ビットから、二乗して $P$ で割り、ビットが 1 なら $x$ 倍します。
-- Bostan–Mori 法: $Q(x)=1-c_0x-\cdots-c_{d-1}x^d$、$P(x)=A(x)Q(x)\bmod x^d$ とすると $\sum_na_nx^n=P(x)/Q(x)$ です。分子と分母に $Q(-x)$ を掛けると、分母は $x^2$ の多項式 $V(x^2)$ になります。分子は $n$ の偶奇に応じた側だけを残すので、次数を $d$ に保ったまま $n$ が半分になります。この積を、内積、変換領域、3 素数 CRT のいずれかで計算します。
+- Bostan–Mori 法: $Q(x)=1-c_0x-\cdots-c_{d-1}x^d$、$P(x)=A(x)Q(x)\bmod x^d$ とすると $\sum_na_nx^n=P(x)/Q(x)$ です。分子と分母に $Q(-x)$ を掛けると、分母は $x^2$ の多項式 $V(x^2)$ になります。分子は $n$ の偶奇に応じた側だけを残すので、次数を $d$ に保ったまま $n$ が半分になります。この積を、内積、変換領域、最大 3 素数の CRT のいずれかで計算します。
 - `prefix_sum`: $S_r=a_0+\cdots+a_{r-1}$ は、元の特性多項式に $(x-1)$ を掛けた次数 $d+1$ の漸化式を満たします。初期値は $S_0,\ldots,S_d$ です。
 - `berlekamp_massey`: 先頭から 1 項ずつ予測の誤差を調べ、誤差が出るたびに係数を直します。最小の次数が必要な場合だけ係数の長さを伸ばします。
 
@@ -239,14 +239,14 @@ x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれ�
 
 `tests/verify/linear_recurrence/` には、次の問題に入力をそのまま渡す検証コードがあります。
 
-- [Library Checker: Kth Term of Linearly Recurrent Sequence](https://judge.yosupo.jp/problem/kth_term_of_linearly_recurrent_sequence): `modint998244353` で `linear_recurrence(a, c, k)` を使います（`kth_term_of_linearly_recurrent_sequence.test.cpp`）。
-- [Library Checker: Consecutive Terms of Linear Recurrent Sequence](https://judge.yosupo.jp/problem/consecutive_terms_of_linear_recurrent_sequence): `LinearRecurrence<modint998244353>` に `a`、`c` を移動して渡し、`terms(k, m)` を出力します（`consecutive_terms_of_linear_recurrent_sequence.test.cpp`）。
+- [Library Checker: Kth Term of Linearly Recurrent Sequence](https://judge.yosupo.jp/problem/kth_term_of_linearly_recurrent_sequence): `ModInt998244353` で `linear_recurrence(a, c, k)` を使います（`kth_term_of_linearly_recurrent_sequence.test.cpp`）。
+- [Library Checker: Consecutive Terms of Linear Recurrent Sequence](https://judge.yosupo.jp/problem/consecutive_terms_of_linear_recurrent_sequence): `LinearRecurrence<ModInt998244353>` に `a`、`c` を移動して渡し、`terms(k, m)` を出力します（`consecutive_terms_of_linear_recurrent_sequence.test.cpp`）。
 - [Library Checker: Find Linear Recurrence](https://judge.yosupo.jp/problem/find_linear_recurrence): `berlekamp_massey` の長さと係数を出力します。係数が空のときは、長さ 0 の次に空行を出力します（`find_linear_recurrence.test.cpp`）。
-- [AtCoder ABC293 E](https://atcoder.jp/contests/abc293/tasks/abc293_e): 実行時に法 $M$ を決める `atcoder::modint` で `LinearRecurrence<atcoder::modint> powers({1}, {a})` を作り、`prefix_sum(x)` で $\sum_{i<x}A^i\bmod M$ を求めます（`abc293_e.test.cpp`）。
+- [AtCoder ABC293 E](https://atcoder.jp/contests/abc293/tasks/abc293_e): 実行時に法 $M$ を決める `ModInt` で `LinearRecurrence<ModInt> powers({1}, {a})` を作り、`prefix_sum(x)` で $\sum_{i<x}A^i\bmod M$ を求めます（`abc293_e.test.cpp`）。
 
-`tests/regression/linear_recurrence.cpp` は、直接展開した列と `nth`、`prefix_sum`、`sum`、`coefficients`、`terms` を比較します。次数は 0 から 12 までのすべてと、31 から 1025 までの代表的な値です。法 $10^9+7$ では、次数 2049 の大きな積も確かめます。型は `modint998244353` などです。次の場合も含みます。
+`tests/regression/linear_recurrence.cpp` は、直接展開した列と `nth`、`prefix_sum`、`sum`、`coefficients`、`terms` を比較します。次数は 0 から 12 までのすべてと、31 から 1025 までの代表的な値です。法 $10^9+7$ では、次数 2049 の大きな積も確かめます。型は `ModInt998244353`、`ModInt1000000007` などです。次の場合も含みます。
 
-- 法 1、8、$10^9+6$、$2\times10^9$ の動的な modint。
+- 法 1、8、$10^9+6$、$2\times10^9$ の `DynamicModInt<Id>`。
 - `std::uint64_t`（$2^{64}$ を法とする）。
 - `==`、除算、`+=` を持たない環。
 - 添字が $2^{64}-1$ に達する周期列。

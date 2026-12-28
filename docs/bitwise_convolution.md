@@ -55,7 +55,8 @@ $a,b$ は同じ長さ $N=2^n$ の `std::vector<T>`、`k` は非負の `long long
 
 - 空配列、2 のべきでない長さ、長さの不一致、負の指数では `std::invalid_argument` を送出します。長さ 1 も扱えます。
 - 係数には加減乗算を持つ可換環を使います。累乗には 0 と 1 も必要です。変換途中や点ごとの積・累乗も型に収めます。
-- XOR の逆変換では 2 で割ります。体などでは $N$ が可逆であることが必要です。法が偶数の ACL `static_modint` では長さ 2 以上の逆変換に `std::domain_error` を送出します。
+- 剰余の型には、自前の `StaticModInt<M>`（`ModInt998244353` など）、`DynamicModInt<Id>`（`ModInt`）のほか、`Math/detail/modint_traits.hpp` が検出する演算がそろう外部の modint（ACL の `static_modint` を含む）も使えます。法が定数の型だけが専用の経路の対象です。
+- XOR の逆変換では 2 で割ります。体などでは $N$ が可逆であることが必要です。法が定数で偶数の modint（`StaticModInt<M>` や ACL の `static_modint` など）では、長さ 2 以上の逆変換に `std::domain_error` を送出します。
 - 符号付き整数では各段で和と差を 2 で割ります。割り切れないときは `std::domain_error` を送出し、配列は途中まで更新される場合があります。符号なし整数での逆変換は `static_assert` によりコンパイルエラーになるため、`xor_convolution` と `xor_convolution_pow` も使えません。OR・AND の畳み込みと順変換は使えます。
 - 変換と通常の畳み込みは時間 $O(1+nN)$、累乗は $O(N(1+n+\log(k+1)))$ です。変換の追加空間は $O(1)$、畳み込みと累乗の作業空間は引数のコピーを含めて $O(N)$ です。
 
@@ -63,7 +64,7 @@ $a,b$ は同じ長さ $N=2^n$ の `std::vector<T>`、`k` は非負の `long long
 
 `and_convolution` と `or_convolution` は、次の条件をすべて満たすとき専用の処理を使います。公開 API、必要な代数的性質、計算量、例外は変わりません。
 
-- 要素型が ACL の `static_modint` で、法が $998244353$ または $1000000007$ です。
+- 要素型が法の定数な modint（`ModInt998244353`、`ModInt1000000007`、同じ法の `StaticModInt<M>`、必要な演算がそろう外部の `static_modint`）で、`sizeof(T) == 4`（4 バイト）であり、法が $998244353$ または $1000000007$ です。`DynamicModInt<Id>` は対象外です。外部の法の定数な型でサイズが 4 バイトでないものは専用処理の対象外ですが、汎用処理で同じ結果が得られます。
 - 長さが $64$ 以上で、x86-64 の GCC / Clang 上の AVX2 環境です。
 - マクロ `MKREEM_ZETA_PORTABLE` が定義されていません。定義すると、この専用処理は無効になります。
 

@@ -1,10 +1,10 @@
 // verification-helper: PROBLEM https://atcoder.jp/contests/abc305/tasks/abc305_g
 #include "../../../String/AhoCorasick.hpp"
 #include "../../../Math/Matrix.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 
 int main() {
-    using Mint = atcoder::modint998244353;
+    using Mint = ModInt998244353;
     long long n;
     int m;
     std::cin >> n >> m;

@@ -2,7 +2,7 @@
 #include "../DataStructure/LazySegtree.hpp"
 #include "../DataStructure/PersistentSegtree.hpp"
 #include "../DataStructure/SegmentTreeBeats.hpp"
-#include <atcoder/modint>
+#include "../Math/ModInt.hpp"
 #include <algorithm>
 #include <climits>
 #include <cstdlib>
@@ -16,7 +16,7 @@
 
 #define CHECK(cond) do { if (!(cond)) { std::cerr << __LINE__ << ": " #cond "\n"; std::abort(); } } while (false)
 using I = long long;
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 std::mt19937_64 rng(85330217);
 int pick(int n) { return int(rng() % n); }
 std::pair<int, int> range(int n) {

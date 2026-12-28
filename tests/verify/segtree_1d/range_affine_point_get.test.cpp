@@ -1,10 +1,10 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/range_affine_point_get
 #include "../../../DataStructure/DualSegtree.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <iostream>
 #include <vector>
 
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 struct Affine { Mint a, b; };
 Mint mapping(Affine f, Mint x) { return f.a * x + f.b; }
 Affine composition(Affine f, Affine g) { return {f.a * g.a, f.a * g.b + f.b}; }

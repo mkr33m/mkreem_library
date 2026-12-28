@@ -479,6 +479,11 @@ class LazySegtreeFor : private lazy_segtree_detail::Tree<lazy_segtree_detail::Mo
     using Ops = lazy_segtree_detail::Monoid<Action>;
     using Base = lazy_segtree_detail::Tree<Ops>;
 
+protected:
+    // 派生クラスから葉を直接生成し、初期化専用の配列を省く。
+    template <class Init>
+    LazySegtreeFor(std::in_place_t, std::size_t n, Init init) : Base(n, init) {}
+
 public:
     using S = typename Action::S;
     using F = typename Action::F;

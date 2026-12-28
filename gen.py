@@ -5,7 +5,7 @@ import argparse
 ROOT = Path(__file__).resolve().parent
 MANIFEST = "default_libraries.txt"
 GENERATED = {"all_includes.hpp", "default_includes.hpp"}
-EXCLUDED_DIRS = {"ac-library", "detail", "tests", "benchmarks"}
+EXCLUDED_DIRS = {"detail", "tests", "benchmarks"}
 
 
 def discover_headers():

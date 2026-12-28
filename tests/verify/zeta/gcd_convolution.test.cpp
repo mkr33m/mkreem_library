@@ -1,13 +1,13 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/gcd_convolution
 #include "../../../Math/divisor_transform.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <iostream>
 #include <vector>
 
 int main() {
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
-    using mint = atcoder::modint998244353;
+    using mint = ModInt998244353;
     int n;
     std::cin >> n;
     const int size = n + 1;

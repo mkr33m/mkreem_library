@@ -1,5 +1,5 @@
 #include "../../Math/LinearRecurrence.hpp"
-#include "../../ac-library/atcoder/modint.hpp"
+#include "../../Math/ModInt.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace {
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 using U64 = std::uint64_t;
 using std::vector;
 std::mt19937_64 rng(144229);
@@ -136,7 +136,7 @@ void check_periodic(int d) {
 
 // 短い GF(2) 列の全候補を調べ、推定した次数が最小であることも検証する。
 void check_minimal() {
-    using Bit = atcoder::static_modint<2>;
+    using Bit = StaticModInt<2>;
     for (int n = 0; n <= 8; ++n) {
         for (int bits = 0; bits < (1 << n); ++bits) {
             vector<Bit> a(n);
@@ -190,7 +190,7 @@ int main() {
     const LinearRecurrence<Mint> empty({}, {}), finite({7, 2, 5}, {0, 0, 0});
     CHECK(empty[UINT64_MAX] == 0 && empty.prefix_sum(UINT64_MAX) == 0);
     CHECK(finite[UINT64_MAX] == 0 && finite.prefix_sum(UINT64_MAX) == 14);
-    using Dynamic = atcoder::dynamic_modint<17>;
+    using Dynamic = DynamicModInt<17>;
     for (int mod : {1, 8, 1000000006}) {
         Dynamic::set_mod(mod);
         compare_direct<Dynamic>(15);
@@ -198,17 +198,17 @@ int main() {
     }
     for (int d = 0; d <= 12; ++d) {
         compare_direct<U64>(d);
-        compare_direct<atcoder::modint1000000007>(d);
+        compare_direct<ModInt1000000007>(d);
         compare_direct<Mint>(d);
     }
     for (int d : {31, 64, 127, 128, 129, 255, 256, 257, 513, 769, 1024, 1025})
         compare_direct<Mint>(d);
     for (int d : {1, 2, 7, 63, 128, 257, 1024, 1025}) check_periodic<Mint>(d);
     check_periodic<U64>(19);
-    check_periodic<atcoder::modint1000000007>(97);
-    check_periodic<atcoder::modint1000000007>(513);
-    check_periodic<atcoder::modint1000000007>(1024);
-    check_large_product<atcoder::modint1000000007>(2049);
+    check_periodic<ModInt1000000007>(97);
+    check_periodic<ModInt1000000007>(513);
+    check_periodic<ModInt1000000007>(1024);
+    check_large_product<ModInt1000000007>(2049);
     Dynamic::set_mod(2000000000);
     check_large_product<Dynamic>(1025);
     check_periodic<Dynamic>(1023);

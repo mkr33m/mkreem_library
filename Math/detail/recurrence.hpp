@@ -4,13 +4,20 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "modint_traits.hpp"
 #include "../convolution.hpp"
-#include "../../ac-library/atcoder/modint.hpp"
+#include "../ModInt.hpp"
+
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && \
+        !defined(MKREEM_RECURRENCE_PORTABLE) && !defined(CONVOLUTION_PORTABLE) && !defined(MODINT_PORTABLE)
+#include <immintrin.h>
+#define MKREEM_RECURRENCE_DYNAMIC_AVX2
+#endif
 
 namespace recurrence_detail {
 using std::size_t;
@@ -21,18 +28,18 @@ inline constexpr bool simd = false;
 inline constexpr bool simd = true;
 #endif
 
-// spectral の twist と同じ原始根を使い、z と -z が隣り合う順に変換する。
+// spectral の twist と同じ平方非剰余を使う。外部型の内部表現は仮定しない。
 template<class T>
-using Ntt = convolution_detail::Ntt<T::mod(), atcoder::internal::primitive_root<T::mod()>, T, simd>;
+using Ntt = convolution_detail::Ntt<T::mod(), convolution_detail::generator(T::mod()),
+                                    T, simd && modular::detail::native<T>>;
 
 template<class T> using Poly = std::vector<T>;
-template<class T> inline constexpr bool mint = atcoder::internal::is_modint<T>::value ||
-    modular::detail::fixed<T> || modular::detail::dynamic<T>;
+template<class T> inline constexpr bool mint = modular::detail::fixed<T> || modular::detail::dynamic<T>;
 
 template<class T>
 constexpr size_t ntt_limit() {
-    if constexpr (atcoder::internal::is_static_modint<T>::value || modular::detail::fixed<T>) {
-        if constexpr (atcoder::internal::is_prime<T::mod()>) {
+    if constexpr (modular::detail::fixed<T>) {
+        if constexpr (convolution_detail::prime(T::mod())) {
             constexpr unsigned x = T::mod() - 1;
             return x & -x;
         }
@@ -40,22 +47,56 @@ constexpr size_t ntt_limit() {
     return 0;
 }
 
+#ifdef MKREEM_RECURRENCE_DYNAMIC_AVX2
+// 動的な法 m の内積を 4 レーンで集計する。1 回に 2 積 < F = m·2^32 を加える。
+// 加算後も 2F < 2^64。F の下位 32 bit は 0 なので上位だけの比較で [0,F) に戻せる。
+template<class T>
+__attribute__((target("avx2")))
+T wide_dot(const T* a, const T* b, size_t len) {
+    const auto limit = _mm256_set1_epi64x(U64(T::mod()) << 32);
+    auto sum = _mm256_setzero_si256();
+    while (len >= 8) {
+        __m256i x, y;
+        std::memcpy(&x, a, sizeof(x));
+        std::memcpy(&y, b, sizeof(y));
+        const auto hi = _mm256_mul_epu32(_mm256_srli_epi64(x, 32), _mm256_srli_epi64(y, 32));
+        sum = _mm256_add_epi64(sum, _mm256_add_epi64(_mm256_mul_epu32(x, y), hi));
+        sum = _mm256_min_epu32(sum, _mm256_sub_epi64(sum, limit));
+        a += 8;
+        b += 8;
+        len -= 8;
+    }
+    U64 lane[4];
+    std::memcpy(lane, &sum, sizeof(sum));
+    for (size_t i = 0; i < len; ++i) lane[i & 3] += U64(a[i].val()) * b[i].val();
+    return T(lane[0]) + T(lane[1]) + T(lane[2]) + T(lane[3]);
+}
+#endif
+
 // modint の積を 64 bit に収まる個数だけまとめてから剰余を取る。
 template<class T>
 T dot(const T* a, const T* b, size_t len) {
     if constexpr (mint<T>) {
+#ifdef MKREEM_RECURRENCE_DYNAMIC_AVX2
+        if constexpr (modular::detail::native<T> && modular::detail::dynamic<T> &&
+                      sizeof(T) == 4 && std::is_trivially_copyable_v<T>) {
+            if (len >= 128 && __builtin_cpu_supports("avx2")) return wide_dot(a, b, len);
+        }
+#endif
         const U64 mod = T::mod();
-        const size_t block = mod <= 1000000009 ? 18 : 4;
+        const size_t block = mod <= 65536 ? 1u << 30 : mod <= 1000000009 ? 18 : 4;
         U64 s = 0;
         while (len > block) {
             for (size_t j = 0; j < block; ++j) s += U64(a[j].val()) * b[j].val();
-            s %= mod;
+            if constexpr (modular::detail::native<T>) s = T(s).val();
+            else s %= mod;
             len -= block;
             a += block;
             b += block;
         }
         for (size_t j = 0; j < len; ++j) s += U64(a[j].val()) * b[j].val();
-        return T::raw(int(s % mod));
+        if constexpr (modular::detail::native<T>) return T(s);
+        else return T::raw(int(s % mod));
     } else {
         T s(0);
         for (size_t j = 0; j < len; ++j) s = s + a[j] * b[j];
@@ -63,19 +104,43 @@ T dot(const T* a, const T* b, size_t len) {
     }
 }
 
+#undef MKREEM_RECURRENCE_DYNAMIC_AVX2
+
 // 符号付きの積は 2^22+1 項までに制限し、
 // 絶対値を 3 素数の積の 1/3 未満にして最上位の桁から符号を判定する。
 template<class T>
 struct Garner {
     static constexpr int p = convolution_detail::p, q = convolution_detail::q, r = convolution_detail::r;
-    using Q = atcoder::static_modint<q>;
-    using R = atcoder::static_modint<r>;
+    using Q = StaticModInt<q>;
+    using R = StaticModInt<r>;
     const T pq = T(p) * T(q);
-    T combine(atcoder::static_modint<p> x, Q y, R z, bool centered = false) const {
-        const auto lo = convolution_detail::low(x.val(), y.val());
-        int h = int(convolution_detail::high(lo, z.val()));
-        if (centered && h > r / 2) h -= r;
-        return T(lo) + pq * T(h);
+    const int count;
+    // 各係数の絶対値が使用する法の積の半分未満になる最小個数を使う。
+    explicit Garner(size_t len) : count([&] {
+        const U64 bound = U64(T::mod() - 1) * (T::mod() - 1);
+        if (bound <= (p / 2) / len) return 1;
+        return bound <= (convolution_detail::pq / 2) / len ? 2 : 3;
+    }()) {}
+
+    void restore(Poly<T>& out, size_t first, size_t last, const Poly<StaticModInt<p>>& x,
+                 const Poly<Q>& y, const Poly<R>& z) const {
+        for (size_t i = first; i < last; ++i) {
+            const int a = int(x[i].val());
+            if (count == 1) {
+                out[i] = T(a > p / 2 ? a - p : a);
+                continue;
+            }
+            const auto lo = convolution_detail::low(a, y[i].val());
+            if (count == 2) {
+                constexpr long long mod = convolution_detail::pq;
+                const auto b = static_cast<long long>(lo);
+                out[i] = T(b > mod / 2 ? b - mod : b);
+                continue;
+            }
+            int h = int(convolution_detail::high(lo, z[i].val()));
+            if (h > r / 2) h -= r;
+            out[i] = T(lo) + pq * T(h);
+        }
     }
 };
 
@@ -252,11 +317,11 @@ T quadratic(Poly<T> p, Poly<T> q, U64 n) {
     return p[0];
 }
 
-// 元の法に根が足りない場合、3 法で P(x)Q(-x), Q(x)Q(-x) を同時に計算する。
+// 元の法に根が足りない場合、1〜3 法で P(x)Q(-x), Q(x)Q(-x) を同時に計算する。
 // Q(-x) の変換値は Q(x) の隣の要素。各段で元の法に戻し、次の積の上界を保つ。
 template<int Mod>
 struct CrtStep {
-    using M = atcoder::static_modint<Mod>;
+    using M = StaticModInt<Mod>;
     Ntt<M> ntt;
     Poly<M> a, b;
 
@@ -287,7 +352,7 @@ template<class T>
 T crt_nth(Poly<T> p, Poly<T> q, U64 n) {
     size_t len = 1;
     while (len < 2 * p.size()) len *= 2;
-    const Garner<T> crt;
+    const Garner<T> crt(q.size());
     CrtStep<Garner<T>::p> x;
     CrtStep<Garner<T>::q> y;
     CrtStep<Garner<T>::r> z;
@@ -295,13 +360,12 @@ T crt_nth(Poly<T> p, Poly<T> q, U64 n) {
         while (len >= 4 * p.size()) len /= 2;
         const size_t keep = n / 2 < p.size() ? size_t(n / 2 + 1) : p.size();
         x.run(p, q, len, n & 1, keep);
-        y.run(p, q, len, n & 1, keep);
-        z.run(p, q, len, n & 1, keep);
+        if (crt.count >= 2) y.run(p, q, len, n & 1, keep);
+        if (crt.count >= 3) z.run(p, q, len, n & 1, keep);
         p.resize(keep);
         q.resize(keep + 1);
-        for (size_t i = 0; i < keep; ++i) p[i] = crt.combine(x.a[i], y.a[i], z.a[i], true);
-        for (size_t i = 1; i < std::min(keep + 1, len / 2); ++i)
-            q[i] = crt.combine(x.b[i], y.b[i], z.b[i], true);
+        crt.restore(p, 0, keep, x.a, y.a, z.a);
+        crt.restore(q, 1, std::min(keep + 1, len / 2), x.b, y.b, z.b);
         if (keep == len / 2) q[keep] *= q[keep];
         n >>= 1;
     }
@@ -316,11 +380,12 @@ T spectral(Poly<T> p, Poly<T> q, U64 n) {
     size_t m = 1;
     while (m < d) m *= 2;
     const T inv_m = T(m).inv(), half = T(2).inv();
-    const T root = T(atcoder::internal::primitive_root<T::mod()>).pow((T::mod() - 1) / (2 * m));
-    Poly<T> twist(m), odd(m), scratch(m);
+    const T root = T(convolution_detail::generator(T::mod())).pow((T::mod() - 1) / (2 * m));
+    Poly<T> twist(m), odd(m);
     twist[0] = inv_m;
     for (size_t i = 1; i < m; ++i) twist[i] = twist[i - 1] * root;
-    odd[0] = half;
+    odd[0] = T(1);
+    T scale = inv_m;
     T z = root.inv();
     for (size_t h = m / 2; h; h /= 2) {
         for (size_t i = 0; i < m; i += 2 * h) odd[i + h] = odd[i] * z;
@@ -333,20 +398,23 @@ T spectral(Poly<T> p, Poly<T> q, U64 n) {
     ntt.transform(p);
     ntt.transform(q);
     auto extend = [&](Poly<T>& f, bool denominator) {
-        std::copy_n(f.begin(), m, scratch.begin());
-        ntt.template transform<true>(scratch);
+        // 折り畳んだ後の上半分を作業領域にして、変換結果を直接そこに残す。
+        T* scratch = f.data() + m;
+        std::copy_n(f.data(), m, scratch);
+        ntt.template transform<true>(scratch, int(m));
         // d=m のとき Q' の最高次項が定数項に重なる。奇数番の根では符号が反転する。
         if (denominator && d == m) scratch[0] = T(2 * m) - scratch[0];
         for (size_t i = 0; i < m; ++i) scratch[i] *= twist[i];
-        ntt.transform(scratch);
-        std::copy_n(scratch.begin(), m, f.begin() + m);
+        ntt.transform(scratch, int(m));
     };
     while (true) {
         for (size_t i = 0; i < m; ++i) {
             const T a = p[2 * i] * q[2 * i + 1], b = p[2 * i + 1] * q[2 * i];
-            p[i] = n & 1 ? (a - b) * odd[i] : (a + b) * half;
+            p[i] = n & 1 ? (a - b) * odd[i] : a + b;
             q[i] = q[2 * i] * q[2 * i + 1];
         }
+        // 分子全体に掛かる 1/2 は最後の内積までまとめておく。
+        scale *= half;
         n >>= 1;
         if (n < m) break;
         extend(p, false);
@@ -360,7 +428,7 @@ T spectral(Poly<T> p, Poly<T> q, U64 n) {
     for (size_t i = 1; i <= n; ++i) q[i] *= inv_m;
     auto g = inverse_series(q, n + 1);
     std::reverse(g.begin(), g.end());
-    return dot(p.data(), g.data(), n + 1) * inv_m;
+    return dot(p.data(), g.data(), n + 1) * scale;
 }
 
 template<class T>

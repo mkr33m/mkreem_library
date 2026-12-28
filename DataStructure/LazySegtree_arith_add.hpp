@@ -5,7 +5,7 @@
 #include <cassert>
 #include <vector>
 #include "../Others/macros.hpp"
-#include <atcoder/lazysegtree>
+#include "LazySegtree.hpp"
 
 namespace arith_add {
 
@@ -21,6 +21,7 @@ inline S e() {
 }
 struct F {
     ll a, b;
+    bool operator==(const F& f) const { return a == f.a && b == f.b; }
 };
 inline S mapping(F f, S s) {
     if ((f.a == 0 && f.b == 0) || s.l >= s.r) {
@@ -39,29 +40,26 @@ inline F id() {
     return F{0, 0};
 }
 
-using lazy = atcoder::lazy_segtree<S, op, e, F, mapping, composition, id>;
+using lazy = LazySegtree<S, op, e, F, mapping, composition, id>;
 
 template <typename T>
 struct LazySegtree_arith : lazy {
 private:
-    // ACL の基底を直接構築し、完成した木の複製を避ける。
-    template<class Get>
-    static std::vector<S> leaves(std::size_t n, Get get) {
+    using lazy::clear;  // 葉の端点まで単位元で上書きする操作は使わない。
+    static std::size_t checked_size(std::size_t n) {
         assert(n < INF);
-        std::vector<S> result;
-        result.reserve(n);
-        for (int i = 0; i < static_cast<int>(n); ++i) {
-            const ll x = get(i);
-            result.push_back(S{x, i, i + 1});
-        }
-        return result;
+        return n;
     }
+    static S leaf(int i, ll x) { return S{x, i, i + 1}; }
 
 public:
     using lazy::lazy;
-    LazySegtree_arith(int n) : lazy(leaves(n, [](int) { return 0; })) {}
+    // 葉ごとに異なる端点が必要なので、同じ S を全葉に複製する初期化は禁止する。
+    LazySegtree_arith(int, const S&) = delete;
+    LazySegtree_arith(int n)
+        : lazy(std::in_place, checked_size(n), [](int i) { return leaf(i, 0); }) {}
     LazySegtree_arith(const std::vector<T>& values)
-        : lazy(leaves(values.size(), [&](int i) { return values[i]; })) {}
+        : lazy(std::in_place, checked_size(values.size()), [&](int i) { return leaf(i, values[i]); }) {}
 
     /**
      * @brief b, a+b, ..., (r-l-1)a + b を加算

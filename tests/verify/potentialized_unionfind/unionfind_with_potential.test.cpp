@@ -1,6 +1,6 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/unionfind_with_potential
 #include "../../../DataStructure/Potentialized_UnionFind.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <iostream>
 
 int main() {
@@ -8,7 +8,7 @@ int main() {
     std::cin.tie(nullptr);
     int n, q;
     std::cin >> n >> q;
-    WeightedUnionFind<atcoder::modint998244353> uf(n);
+    WeightedUnionFind<ModInt998244353> uf(n);
     while (q--) {
         int t, u, v;
         std::cin >> t >> u >> v;

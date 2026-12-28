@@ -57,7 +57,7 @@ int main() {
 インクルードパスにライブラリのルートを指定すると、たとえば次のコマンドで単一の提出用ソースを生成できます。
 
 ```bash
-oj-bundle -I /path/to/mkreem_library -I /path/to/mkreem_library/ac-library main.cpp > bundled.cpp
+oj-bundle -I /path/to/mkreem_library main.cpp > bundled.cpp
 ```
 
 既存の bundle コマンドを使う場合も、テンプレートの `all_includes.hpp` を `default_includes.hpp` に置き換えれば同じ方針で利用できます。ただし、実際の展開方法は使用する bundler の設定に従います。

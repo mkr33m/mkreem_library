@@ -1,4 +1,4 @@
-// g++ -std=c++17 -O3 -DNDEBUG -I. -Iac-library benchmarks/convolution.cpp -o bench
+// g++ -std=c++17 -I"$ACL_INCLUDE_DIR" -O3 -DNDEBUG -I. benchmarks/convolution.cpp -o bench
 // ./bench [ケース名]    入出力とデータ生成を除く、ウォームアップ後 5 回の中央値。
 #include "Math/convolution.hpp"
 #include <atcoder/convolution>

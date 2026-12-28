@@ -23,7 +23,6 @@ class IncludeGeneratorTest(unittest.TestCase):
             "DataStructure/UnionFind.hpp",
             "String/RollingHash.hpp",
             "String/detail/private.hpp",
-            "ac-library/atcoder/internal.hpp",
             "tests/helper.hpp",
             "benchmarks/helper.hpp",
             ".hidden/helper.hpp",

@@ -1,4 +1,4 @@
-// g++ -std=c++17 -O3 -DNDEBUG -Iac-library benchmarks/segment_variants.cpp -o bench
+// g++ -std=c++17 -I"$ACL_INCLUDE_DIR" -O3 -DNDEBUG benchmarks/segment_variants.cpp -o bench
 // ./bench [N=200000] [Q=200000] [repeats=3]
 // 初回を除いた中央値。構築・破棄も含めたミリ秒。乱数生成は計測対象外。
 #include "../DataStructure/DynamicSegtree.hpp"

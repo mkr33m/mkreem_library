@@ -4,7 +4,9 @@
 #include "../String/WeightedAhoCorasick.hpp"
 
 #include <cstdlib>
+#include <forward_list>
 #include <functional>
+#include <limits>
 #include <map>
 #include <random>
 #include <tuple>
@@ -159,6 +161,51 @@ void random_dictionaries() {
         }
         for (const auto& row : a) for (auto x : row) check(x == 0);
         for (const auto& row : full) for (int x : row) check(x == 0);
+    }
+}
+
+template<class T>
+void weighted_extremes() {
+    const T lo = std::numeric_limits<T>::min(), hi = std::numeric_limits<T>::max();
+    WeightedAhoCorasick<2, 'a', T> dict;
+    dict.add("a", lo);
+    dict.add("a", hi);
+    dict.build();
+    check(dict.count("ba") == T(lo + hi));
+    dict.disable(1);
+    check(dict.count("ba") == lo);
+    dict.set_weight(0, hi);
+    check(dict.count("ab") == hi);
+    dict.set_weight(0, lo);
+    dict.enable(1);
+    check(dict.count("a") == T(lo + hi));
+}
+
+void weighted_scans() {
+    weighted_extremes<signed char>();
+    weighted_extremes<long long>();
+    weighted_extremes<unsigned long long>();
+#ifdef __SIZEOF_INT128__
+    weighted_extremes<__int128>();
+#endif
+    WeightedAhoCorasick<2, 'a'> dict;
+    dict.add("", -2);
+    dict.add("aa", 3);
+    dict.add(std::string(64, 'a'), 4);
+    for (int i = 0; i < dict.size(); ++i) dict.disable(i);
+    dict.build();
+    std::string text(192, 'a');
+    text[100] = '!';
+    const std::forward_list<char> list(text.begin(), text.end());
+    check(dict.count(text) == 0);
+    // 長さを取得できる列と、1 回だけ走査する列で同じ結果を返す。
+    for (int i = 0; i < dict.size(); ++i) dict.enable(i);
+    for (int x : {4, -7, 0}) {
+        dict.set_weight(2, x);
+        const int expected = -2 * 193 + 3 * 189 + x * 65;
+        check(dict.count(text) == expected);
+        check(dict.count(list) == expected);
+        check(dict.count(std::vector<int>(text.begin(), text.end())) == expected);
     }
 }
 
@@ -511,7 +558,7 @@ void containing_all() {
 }
 
 void split_scan() {
-    for (int n : {1023, 1024, 1025, 1055, 1056, 2051}) {
+    for (int n : {1023, 1024, 1025, 1054, 1055, 1056, 2051}) {
         for (int k : {n / 32, n / 32 + 1}) {
             std::string word(k, '\1');
             word[k - 2] = '\0';
@@ -533,6 +580,37 @@ void split_scan() {
                     ++total;
                 }
             }
+            WeightedAhoCorasick<4, 0> weighted;
+            for (int i = 0; i < int(p.size()); ++i) weighted.add(p[i], i - 3);
+            weighted.build();
+            long long expected = 0;
+            for (int i = 0; i < int(p.size()); ++i) expected += freq[i] * (i - 3);
+            check(weighted.count(text) == expected);
+            weighted.disable(1);
+            check(weighted.count(text) == expected + 2 * freq[1]);
+            // 一括復元の対象外で、根を含む N+1 点の 32 点単位の端数を調べる。
+            for (bool large : {false, true}) {
+                WeightedAhoCorasick<4, 0> sparse;
+                sparse.add("", -2);
+                sparse.add("\1\1", 3);
+                sparse.add("\1\1", -1);
+                long long answer = -2 * freq[0] + 2 * freq.back();
+                if (large) {
+                    sparse.add(word, 7);
+                    answer += 7 * freq[1];
+                    for (int x = 0; x < 4096; ++x) {
+                        std::string padding(6, '\0');
+                        for (int j = 0; j < 6; ++j) padding[j] = char((x >> (2 * j)) & 3);
+                        sparse.add(padding, 0);
+                    }
+                }
+                sparse.build();
+                check(large ? sparse.automaton().size() > 2 * n : sparse.automaton().size() < 32);
+                check(sparse.count(text) == answer);
+                sparse.disable(2);
+                check(sparse.count(text) == answer + freq.back());
+                check(sparse.count(std::vector<int>(text.begin(), text.end())) == answer + freq.back());
+            }
             check(ac.count(text) == total && ac.count_each(text) == freq);
             check(ac.count(std::string_view(text)) == total);
             check(ac.count_distinct(text) == int(p.size()));
@@ -550,6 +628,7 @@ int main() {
     boundaries();
     random_dictionaries();
     updates();
+    weighted_scans();
     deep_chain();
     alphabet_edges<1>();
     alphabet_edges<2>();

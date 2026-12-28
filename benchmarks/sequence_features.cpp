@@ -1,7 +1,7 @@
-// g++ -std=c++17 -Iac-library -O3 -DNDEBUG benchmarks/sequence_features.cpp -o bench && ./bench
+// g++ -std=c++17 -O3 -DNDEBUG benchmarks/sequence_features.cpp -o bench && ./bench
 #include "../DataStructure/ImplicitTreap.hpp"
 #include "../DataStructure/SWAG.hpp"
-#include <atcoder/modint>
+#include "../Math/ModInt.hpp"
 #include <algorithm>
 #include <chrono>
 #include <iostream>
@@ -11,7 +11,7 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 struct Affine { Mint a, b; };
 Mint add(Mint x, Mint y) { return x + y; }
 Mint zero() { return 0; }

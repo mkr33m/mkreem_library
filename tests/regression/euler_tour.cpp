@@ -250,6 +250,25 @@ using LL = long long;
 int calls = 0;
 LL plus_count(LL a, LL b) { ++calls; return a + b; }
 LL zero() { return 0; }
+LL plus_ll(LL a, LL b) { return a + b; }
+LL apply_sum(LL f, LL x, int len) { return x + f * len; }
+
+void test_lazy_length() {
+    Tree<> t(5);
+    t.add_edge(0, 1);
+    t.add_edge(0, 2);
+    t.add_edge(1, 3);
+    t.add_edge(1, 4);
+    EulerTour_Lazy<LL, plus_ll, zero, LL, apply_sum, plus_ll, zero> m(
+        t, std::vector<LL>(5), std::vector<LL>(4));
+    m.apply_subtree_vertex(0, 2);
+    m.apply_subtree_edge(0, 3);
+    m.apply_subtree_vertex(0, 4, 3); // 根を 3 としたときの頂点 0, 2
+    m.apply_subtree_edge(0, 5, 3);
+    CHECK(m.all_prod_vertex() == 18 && m.prod_vertex(1) == 6);
+    CHECK(m.all_prod_edge() == 17 && m.prod_edge(1) == 6);
+    CHECK(m.prod_edge(0, 3) == 8 && m.get_edge(0) == 3);
+}
 LL neg(LL a) { return -a; }
 
 void test_abelian(const Tree<>& t, const std::vector<Oracle>& all) {
@@ -397,6 +416,7 @@ int main() {
         test_lazy(t, all);
         test_abelian(t, all);
     }
+    test_lazy_length();
     test_costs();
     test_bounds();
 }

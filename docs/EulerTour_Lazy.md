@@ -5,7 +5,7 @@ documentation_of: //Graph/EulerTour_Lazy.hpp
 
 ## 概要
 
-根付き木の頂点と辺を DFS の行きがけ順に並べ、ACL の `lazy_segtree` で管理します。部分木、その外側、根を別の頂点に取り替えたときの部分木について、頂点または辺への作用の一括適用と積の取得を $O(\log N)$ で行えます。経路への作用や経路の積はないので、経路の積は [EulerTour_Monoid](https://mkr33m.github.io/mkreem_library/Graph/EulerTour_Monoid.hpp.html) や [EulerTour_Group](https://mkr33m.github.io/mkreem_library/Graph/EulerTour_Group.hpp.html) などを使ってください。`in`、`out`、`lca` などの添字計算は、基底の [EulerTourIndex](https://mkr33m.github.io/mkreem_library/Graph/EulerTourIndex.hpp.html) のものをそのまま呼べます。
+根付き木の頂点と辺を DFS の行きがけ順に並べ、[LazySegtree](https://mkr33m.github.io/mkreem_library/DataStructure/LazySegtree.hpp.html) で管理します。部分木、その外側、根を別の頂点に取り替えたときの部分木について、頂点または辺への作用の一括適用と積の取得を $O(\log N)$ で行えます。経路への作用や経路の積はないので、経路の積は [EulerTour_Monoid](https://mkr33m.github.io/mkreem_library/Graph/EulerTour_Monoid.hpp.html) や [EulerTour_Group](https://mkr33m.github.io/mkreem_library/Graph/EulerTour_Group.hpp.html) などを使ってください。`in`、`out`、`lca` などの添字計算は、基底の [EulerTourIndex](https://mkr33m.github.io/mkreem_library/Graph/EulerTourIndex.hpp.html) のものをそのまま呼べます。
 
 ## 使用例
 
@@ -37,7 +37,7 @@ int main() {
 
 ## 型と構築
 
-- テンプレート引数は `S, op, e, F, mapping, composition, id` の順で、意味と条件は ACL の `lazy_segtree` と同じです。`composition(f, g)` は先に `g`、あとに `f` を作用させる合成です。`mapping(f, x)` は区間の長さを受け取らないので、区間和への加算では `S` に要素数を持たせます。
+- テンプレート引数は `S, op, e, F, mapping, composition, id` の順で、意味と条件は `LazySegtree` と同じですが、自前の `LazySegtree` と違って第 7 引数の `id` は省略できません。`composition(f, g)` は先に `g`、あとに `f` を作用させる合成です。`mapping` は `mapping(f, x)` のほかに、区間の長さを受け取る `mapping(f, x, len)` も使えます。使用例は前者なので、区間和への加算では `S` に要素数を持たせています。
 - コンストラクタは `(tree)`、`(tree, vertex_values)`、`(tree, vertex_values, edge_values)` です。`tree` は `Tree<W>` で、`build()` は不要です。根は `tree.get_root()`、辺 ID は `add_edge` の呼び出し順に $0,\ldots,N-2$ で、辺は子側の頂点に対応します。
 - `vertex_values` は頂点番号順で長さ $N$、`edge_values` は辺 ID 順で長さ $N-1$ です。省略した頂点は `e()` です。省略した辺は、`std::is_constructible_v<S, const W&>` が真なら `tree` のコスト、偽なら `e()` です。辺を使うなら明示するのが確実です。構築は $O(N)$ です。
 
@@ -60,7 +60,7 @@ int main() {
 
 - `max_right_vertex(v, pred)`、`max_right_edge(v, pred)` は、`v` の部分木の列（頂点は $[\mathrm{in}(v), \mathrm{out}(v))$、辺は $[\mathrm{in}(v)+1, \mathrm{out}(v))$）を先頭から伸ばして `pred` が真のままでいられる右端を、行きがけ順の位置で返します。`min_left_vertex`、`min_left_edge` は末尾から伸ばしたときの左端です。
 - `find_first_vertex(v, pred)`、`find_first_edge(v, pred)` は、先頭から伸ばして初めて `pred` が偽になる頂点（辺は辺 ID）を返し、偽にならなければ `-1` です。`find_last_vertex`、`find_last_edge` は末尾から伸ばした場合です。
-- 探索は ACL の `max_right`、`min_left` の結果を部分木の範囲に切り詰めます。`pred` は `bool(S)` で、`pred(e())` が真、かつ部分木の外も含む列全体で単調（区間を伸ばすと真から偽にしか変わらない）にしてください。
+- 探索は `LazySegtree` の `max_right`、`min_left` の結果を部分木の範囲に切り詰めます。`pred` は `bool(S)` で、`pred(e())` が真、かつ部分木の外も含む列全体で単調（区間を伸ばすと真から偽にしか変わらない）にしてください。
 - 積は元の根での行きがけ順に `op` で合成します。根を `r` に替えても順序は変わらず、対象の集合だけが変わります。`op` が非可換のときは注意してください。
 - 全体取得の `all_prod_*` は $O(1)$ です。`op`、`mapping`、`composition`、`pred` を $O(1)$ として、上の表のそれ以外の更新・取得（`get_*` と `add_*` を含む）と探索は $O(\log N)$ です。
-- $N<1$、連結でない木、辺 ID の不整合、配列長の不一致は `std::invalid_argument`、$N>2^{29}$ は `std::length_error` です。範囲外の頂点・辺の番号は `assert` で検査します（`NDEBUG` では未定義動作）。
+- $N<1$、連結でない木、辺 ID の不整合、配列長の不一致は `std::invalid_argument`、$N>\lfloor(2^{31}-1)/2\rfloor=1073741823$（`EulerTourIndex` と同じ上限）は `std::length_error` です。範囲外の頂点・辺の番号は `assert` で検査します（`NDEBUG` では未定義動作）。
