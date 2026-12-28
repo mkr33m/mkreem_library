@@ -136,6 +136,66 @@ void unit_terminals() {
     }
 }
 
+// 頂点番号と辺順に依存せず、二部グラフでの解を元の辺番号で復元できること。
+void bipartite() {
+    std::mt19937 rng(71823);
+    constexpr int k = 32;
+    for (int limit = 0; limit <= k + 1; ++limit) {
+        int l = k + (limit % 3 == 1), r = k + (limit % 3 == 2), n = l + r + 2;
+        vector<int> id(n);
+        for (int i = 0; i < n; ++i) id[i] = i;
+        std::shuffle(id.begin(), id.end(), rng);
+        int s = id[n - 2], t = id[n - 1], u = id[k - 1], v = id[l + k - 1];
+        vector<Arc> arcs;
+        for (int i = 0; i < l; ++i) arcs.push_back({s, id[i], 1});
+        for (int i = 0; i < r; ++i) arcs.push_back({id[l + i], t, 1});
+        // 左右とも先頭 k-1 点だけを結び、対角辺で全てマッチできるようにする。
+        for (int i = 0; i < k - 1; ++i) {
+            arcs.push_back({id[i], id[l + i], 1});
+            arcs.push_back({id[i], id[l + rng() % (k - 1)], 1 + limit});
+        }
+        arcs.push_back({id[0], id[l], 7});
+        std::shuffle(arcs.begin(), arcs.end(), rng);
+        auto fresh = [&] {
+            MaxFlow<int> g(n);
+            for (auto [a, b, c] : arcs) g.add_edge(a, b, c);
+            return g;
+        };
+        auto g = fresh();
+        int a = g.flow(s, t, limit);
+        assert(a == std::min(limit, k - 1));
+        auto partial = g;
+        assert(g.flow(s, t) == k - 1 - a);
+        auto done = g;
+        check(partial, s, t, arcs, a, k - 1);
+        check(done, s, t, arcs, k - 1, k - 1);
+
+        // カットを求める前に孤立点同士を結んで再開する。新規構築でも同じ値になる。
+        arcs.push_back({u, v, 1});
+        g.add_edge(u, v);
+        assert(g.flow(s, t) == 1);
+        check(g, s, t, arcs, k, k);
+        auto full = fresh();
+        assert(full.flow(s, t) == k);
+        check(full, s, t, arcs, k, k);
+
+        // まだ探索していなくても、change_edge で与えた初期流は二重に数えない。
+        auto preset = fresh();
+        for (int i = 0; i < preset.edge_count(); ++i) {
+            auto e = preset.get_edge(i);
+            if (e.to == u || e.from == u || e.from == v) preset.change_edge(i, 1, 1);
+        }
+        assert(preset.flow(s, t) == k - 1);
+        check(preset, s, t, arcs, k, k);
+
+        // 最後の 1 辺だけで左右の頂点集合が重なる。長さ 2 の増加路を見落とさない。
+        arcs.back() = {u, t, 1};
+        auto mixed = fresh();
+        assert(mixed.flow(s, t) == k);
+        check(mixed, s, t, arcs, k, k);
+    }
+}
+
 template<class Cap>
 void limits() {
     const Cap hi = std::numeric_limits<Cap>::max();
@@ -165,6 +225,7 @@ int main() {
     assert(single.get_edge(0).flow == 3 && single.get_edge(2).cap == 1);
     randomized();
     unit_terminals();
+    bipartite();
     limits<long long>();
     limits<unsigned long long>();
 
