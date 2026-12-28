@@ -22,7 +22,7 @@ documentation_of: //Math/FractionCompare.hpp
 | 目的 | 使うもの |
 | --- | --- |
 | 整数 4 つで表した 2 つの分数を 1 回比べる | `compare_fraction`（3 値）、`fraction_less`（真偽） |
-| `std::sort`、`std::set`、`std::map` などの比較関数 | `FractionLess`。`set` / `map` ではキー型を `pair` か `Fraction` のどちらかに決める。`pair` と `Fraction` の混在は、`FractionLess` を直接呼ぶ場合だけ |
+| `std::sort`、`std::set`、`std::map` などの比較関数 | `FractionLess`。左右の引数は `pair` と `Fraction` が混在してもよい。`set` / `map` ではキー型をどちらかに決める。 |
 | 並べ替え後の元の添字が欲しい。同値は入力順に保ちたい | `fraction_argsort` |
 | 組または `Fraction` そのものを並べ替えたい。同値は入力順に保ちたい | `sort_fractions` |
 
