@@ -156,6 +156,52 @@ static void shared_path() {
     }
 }
 
+// 葉同士の禁止だけで高次数の中心を固定した場合と、単位節で固定した場合を比較する。
+static void forced_star() {
+    constexpr int n = 4099;
+    TwoSAT star(n + 1);
+    for (int i = 1; i < n; ++i) {
+        if (i % 2) star.add_xor(0, i);
+        else star.add_equal(0, i);
+    }
+    for (bool f : {false, true}) {
+        auto a = star, b = star;
+        a.forbid(1, f, 2, !f);
+        b.set_value(0, f);
+        b.add_clause(1, !f, 1, !f);
+        check(a.satisfiable() && b.satisfiable());
+        for (int i = 0; i < n; ++i) {
+            check(a.value(i) == (i % 2 ? !f : f));
+            check(b.value(i) == a.value(i));
+        }
+        // 判定後に加えた辺にも、以前の単位節を再び伝播する。
+        bool old = b.value(n);
+        b.add_implication(0, f, n, !old);
+        check(b.satisfiable() && b.value(n) != old);
+        b.set_value(n, old);
+        check(!b.satisfiable());
+    }
+}
+
+// 先頭 256 個の伝播先を残し、後ろの組は y、x の順に 2 周で確定する。
+static void sparse_layers() {
+    TwoSAT sat(1280);
+    for (int i = 0; i < 256; ++i) sat.add_xor(i, i + 256);
+    for (int x = 512; x < 768; x += 2) {
+        int y = x + 1;
+        sat.add_implication(x, false, y, true);
+        sat.add_implication(x, true, y, true);
+        sat.add_implication(y, true, 768, true);
+    }
+    sat.add_equal(769, 770);
+    check(sat.satisfiable() && sat.value(768));
+    for (int i = 0; i < 256; ++i) check(sat.value(i) != sat.value(i + 256));
+    for (int y = 513; y < 768; y += 2) check(sat.value(y));
+    check(sat.value(769) == sat.value(770));
+    sat.add_xor(769, 770);
+    check(!sat.satisfiable());
+}
+
 static void long_chain() {
     constexpr int n = 200000;
     TwoSAT sat(n);
@@ -190,6 +236,8 @@ int main() {
     randomized();
     differential();
     shared_path();
+    forced_star();
+    sparse_layers();
     long_chain();
     at_most_one();
 }
