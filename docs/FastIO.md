@@ -5,7 +5,7 @@ documentation_of: //Others/FastIO.hpp
 
 ## 概要
 
-空白区切りの十進整数と文字列を大量に読み書きするための、バッファ付きの入出力クラスです。読み込みは `read` を使い、整数、`std::string`、それらの `std::vector`・`std::array`・配列をまとめて渡せます。1 文字ずつ読むなら `read_char` です。出力は `write`（区切り文字を変えるなら第 2 引数、文字だけなら `put`）のほか、1 行に複数の値を出す `writeln`、配列を区切って出す `write_range` があります。C++17 以降が必要です。
+空白区切りの十進整数と文字列を大量に読み書きするための、バッファ付きの入出力クラスです。読み込みは `read` を使い、整数、`std::string`、それらの `std::vector`・`std::array`・配列をまとめて渡せます。1 文字ずつ読むなら `read_char` です。空白や NUL を含む生のバイト列は `read_bytes` で読み、`write_bytes` で区切りなしに書けます。出力は `write`（区切り文字を変えるなら第 2 引数、文字だけなら `put`）のほか、1 行に複数の値を出す `writeln`、配列を区切って出す `write_range` があります。C++17 以降が必要です。
 
 [Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) と `default_includes` には変更がありません。`FastIO` は必要なときに自分で include してください。浮動小数点数は扱えません。[Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) と [Tree](https://mkr33m.github.io/mkreem_library/Graph/Tree.hpp.html) の辺の読み込み（`read_*`）には、`FastIO` を渡せます。
 
@@ -97,6 +97,29 @@ int main() {
 }
 ```
 
+長さが分かっているバイト列を、そのまま読み書きする例です。
+
+```cpp
+#include "Others/FastIO.hpp"
+#include <string>
+
+int main() {
+    // 入力例（2 行目は空白を含む 5 バイト）
+    // 5
+    // a b c
+    FastIO io;
+    int n;
+    io.read(n);                        // 直後の改行も 1 バイト消費する
+    std::string s(n, '\0');
+    std::size_t got = io.read_bytes(s.data(), s.size());   // s == "a b c"、got == 5
+    s.resize(got);
+    io.write_bytes(s);                 // 区切りなし
+    io.put('\n');
+    // 出力例
+    // a b c
+}
+```
+
 `Graph` の辺を `FastIO` で読む例です。第 1 引数に `io` を渡します。
 
 ```cpp
@@ -131,6 +154,7 @@ explicit FastIO(std::FILE* in = stdin, std::FILE* out = stdout);
 template <class... Args>
 bool read(Args&... xs);
 bool read_char(char& c);
+std::size_t read_bytes(char* dst, std::size_t n);
 
 template <class T>
 void write(T x, char sep = '\n');                      // T は bool を除く整数型
@@ -139,6 +163,7 @@ template <class Range>
 void write_range(const Range& a, char sep = ' ', char last = '\n');
 template <class... Args>
 void writeln(const Args&... xs);
+void write_bytes(std::string_view s);
 void put(char c);
 void flush();
 ```
@@ -148,6 +173,8 @@ void flush();
 | `FastIO(in, out)` | 入力元と出力先を指定します。既定は `stdin`、`stdout` です。コピーはできません。 |
 | `read(xs...)` | 空白区切りの整数と文字列を左から順に読みます。整数、`std::string`、それらの `std::vector`・`std::array`・配列を渡せます。全て読めたら `true` です。 |
 | `read_char(c)` | 空白を飛ばして 1 バイトを `c` に読みます。読めなければ `false` で、`c` は変わりません。 |
+| `read_bytes(dst, n)` | 現在位置から空白や NUL も含めて最大 `n` バイトを `dst` に読み、実際に読んだバイト数を返します。NUL 終端は付けません。 |
+| `write_bytes(s)` | `s` を区切りなしでそのまま書きます。 |
 | `write(x, sep)` | 整数は十進で、文字列はそのまま書き、続けて `sep` を 1 文字書きます。`sep` の既定は改行です。`char` も十進の数値で書きます。 |
 | `write_range(a, sep, last)` | `a` の要素を `sep` で区切って書き、最後に `last` を書きます。`a` が空なら `last` だけです。 |
 | `writeln(xs...)` | 値を空白区切りで書き、改行で終えます。引数がなければ改行だけです。 |
@@ -196,9 +223,18 @@ bool ok = io.read(xs);
 
 `read(char&)` は他の整数型と同じく、`65` のような数値を読んで `char` に入れます。文字そのものを読むときは `read_char(c)` を使います。区切りの空白は飛ばし、続けて 1 バイトを読むので、`AB` のように空白なしで並んだ文字も 1 つずつ読めます。`read_char` が読むのは 1 バイトだけで、UTF-8 の多バイト文字は途中で切れます。この場合は `std::string` で読んでください。
 
+### バイト列
+
+`read_bytes(dst, n)` は、区切りを飛ばさず現在位置から最大 `n` バイトを読みます。空白、改行、NUL もデータとして `dst` に入ります。先読み済みの分を先にコピーし、足りない分は入力元から `fread` で `dst` へ直接読みます。
+
+- `dst` には `n` バイト以上書き込める領域を渡します。
+- 戻り値は実際に読んだバイト数で、EOF なら `n` より小さくなります。`n` が 0 なら何もせず 0 を返します。
+- NUL 終端は付けません。`dst` の先頭 `戻り値` バイトより後ろは変わりません。
+- 整数や文字列を `read` した直後に区切りが 1 バイトあれば、`read` がそれを読み終えているので、`read_bytes` は区切りの次から始まります。`read_char` は区切りを飛ばしてから 1 バイト読むのに対し、`read_bytes` は何も飛ばしません。
+
 ## 出力
 
-`write` は `bool` を除く標準の整数型（64 bit まで）と、文字列（`std::string`、`std::string_view`、`const char*`、文字列リテラル）を受け取ります。数と区切りは内部の 64 KiB のバッファに溜まります。整数の `write` は書き込む前にバッファの残りが 22 バイト未満なら、それまでの分を `out` へ書き出します。文字列はバッファがいっぱいになるたびに書き出します。`put` は、バッファが満杯のときに書き出してから 1 文字を追加します。
+`write` は `bool` を除く標準の整数型（64 bit まで）と、文字列（`std::string`、`std::string_view`、`const char*`、文字列リテラル）を受け取ります。数と区切りは内部の 64 KiB のバッファに溜まります。整数の `write` は書き込む前にバッファの残りが 22 バイト未満なら、それまでの分を `out` へ書き出します。文字列は `write_bytes` で書いたあとに `sep` を 1 文字出力します。`put` は、バッファが満杯のときに書き出してから 1 文字を追加します。
 
 ```cpp
 io.write(x);        // "x\n"
@@ -214,6 +250,14 @@ io.put('\n');       // "\n"
 | 32 bit の符号なし整数 | 11 バイト（10 桁と区切り） |
 | 32 bit の符号付き整数 | 12 バイト（符号、10 桁、区切り） |
 | 64 bit の整数 | 21 バイト |
+
+`write_bytes(s)` は区切りを付けずに `s` だけを書きます。`s` が空なら何もしません。バッファに入りきらなければ先に溜まった分を書き出してから `s` を溜めます。64 KiB（65536 バイト）以上の `s` は、溜まった分を先に書き出したうえで、バッファを経由せず直接 `fwrite` します。`write(s, sep)` は `write_bytes(s)` に続けて `sep` を出力します。出力の順序は常に呼び出し順です。
+
+```cpp
+io.write_bytes("ab");                  // "ab"
+io.write_bytes(std::string_view{});    // 何も書かない
+io.write("cd", '!');                   // "cd!"
+```
 
 `writeln` は渡した値を空白で区切り、最後に改行を書きます。`write_range` は配列や `std::vector` の要素を `sep` で区切って並べ、最後に `last` を書きます。どちらも要素に整数と文字列を使えます。
 
@@ -268,7 +312,7 @@ bool ok3 = t.read_weighted_undirected(io);       // n - 1 本の辺 "u v w"
 
 ## 計算量
 
-`read` と `write` は 1 回あたり数値の桁数（文字列なら長さ）に比例し、全体では入出力の総バイト数 $B$ に対して $O(B)$ です。`write_range` と `writeln` は、各要素の `write` の合計です。`fread`、`fwrite` の呼び出しは約 64 KiB ごとです。追加の領域は、`FastIO` 1 個あたりの入出力バッファ（約 128 KiB）と、条件を満たす環境で全 `FastIO` が共有する定数表だけです。主な共有表は次の 2 つで、使う経路によって必要になるものが異なります。
+`read` と `write` は 1 回あたり数値の桁数（文字列なら長さ）に比例し、全体では入出力の総バイト数 $B$ に対して $O(B)$ です。`read_bytes` と `write_bytes` は、バイト数 $n$ に対して $O(n)$ 時間、追加の領域は定数です。`write_range` と `writeln` は、各要素の `write` の合計です。`FILE*` のモード（バッファリングなど）は変更しません。`fread`、`fwrite` の呼び出しは約 64 KiB ごとです。追加の領域は、`FastIO` 1 個あたりの入出力バッファ（約 128 KiB）と、条件を満たす環境で全 `FastIO` が共有する定数表だけです。主な共有表は次の 2 つで、使う経路によって必要になるものが異なります。
 
 - リトルエンディアンの 32 bit `int` 向けの出力表: 約 40000 + 256 バイト
 - 64 bit 整数の 17〜20 桁の出力で、先頭 1〜4 桁に使う表: 14760 バイト
