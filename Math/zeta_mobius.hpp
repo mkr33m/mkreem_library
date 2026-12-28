@@ -13,9 +13,7 @@
 #define MKREEM_ZETA_AVX2
 #endif
 
-namespace atcoder {
-template <int m, std::enable_if_t<(1 <= m)>*> struct static_modint;
-}
+#include "detail/modint_traits.hpp"
 
 namespace zeta_detail {
 using std::size_t;
@@ -24,9 +22,7 @@ inline void check_size(size_t n) {
     if (!n || (n & (n - 1))) throw std::invalid_argument("expected a power-of-two length");
 }
 
-template <typename T> inline constexpr bool is_mint = false;
-template <int m, std::enable_if_t<(1 <= m)>* p>
-inline constexpr bool is_mint<atcoder::static_modint<m, p>> = true;
+template <typename T> inline constexpr bool is_mint = modular::detail::fixed<T>;
 
 enum class Kind { Subset, Superset, Hadamard };
 
@@ -59,7 +55,7 @@ void portable(std::vector<T>& f, Op op) {
 }
 
 #ifdef MKREEM_ZETA_AVX2
-// ACL は公開された val / raw 経由で入出力する。クラスの内部表現には依存しない。
+// modint は公開された val / raw 経由で入出力する。クラスの内部表現には依存しない。
 template <typename T>
 struct Avx {
     static constexpr size_t lanes = 32 / sizeof(T);

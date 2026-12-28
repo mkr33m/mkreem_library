@@ -8,17 +8,19 @@
 #include <utility>
 #include <vector>
 
+#include "modint_traits.hpp"
 #include "recurrence_ntt.hpp"
 
 namespace recurrence_detail {
 using std::size_t;
 using U64 = std::uint64_t;
 template<class T> using Poly = std::vector<T>;
-template<class T> inline constexpr bool mint = atcoder::internal::is_modint<T>::value;
+template<class T> inline constexpr bool mint = atcoder::internal::is_modint<T>::value ||
+    modular::detail::fixed<T> || modular::detail::dynamic<T>;
 
 template<class T>
 constexpr size_t ntt_limit() {
-    if constexpr (atcoder::internal::is_static_modint<T>::value) {
+    if constexpr (atcoder::internal::is_static_modint<T>::value || modular::detail::fixed<T>) {
         if constexpr (atcoder::internal::is_prime<T::mod()>) {
             constexpr unsigned x = T::mod() - 1;
             return x & -x;
@@ -95,8 +97,16 @@ Poly<T> mul(const Poly<T>& a, const Poly<T>& b) {
     const size_t len = a.size() + b.size() - 1;
     if constexpr (mint<T>) {
         if constexpr (ntt_limit<T>() >= 128) {
-            if (len <= ntt_limit<T>() && std::min(a.size(), b.size()) > 60)
-                return atcoder::convolution(a, b);
+            if (len <= ntt_limit<T>() && std::min(a.size(), b.size()) > 60) {
+                if constexpr (atcoder::internal::is_static_modint<T>::value) {
+                    return atcoder::convolution(a, b);
+                } else {
+                    const auto c = converted_product<T::mod()>(a, b);
+                    Poly<T> v(len);
+                    for (size_t i = 0; i < len; ++i) v[i] = T::raw(c[i].val());
+                    return v;
+                }
+            }
         }
         if (len <= (1u << 24) && std::min(a.size(), b.size()) > 256)
             return crt_product(a, b);

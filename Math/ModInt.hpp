@@ -1,0 +1,277 @@
+#ifndef ModInt_HPP
+#define ModInt_HPP
+
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <istream>
+#include <optional>
+#include <ostream>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+namespace modular {
+namespace detail {
+using U64 = std::uint64_t;
+using U128 = __uint128_t;
+
+template<class T>
+constexpr bool integer = std::is_integral_v<T> || std::is_same_v<T, __int128_t> ||
+                         std::is_same_v<T, U128>;
+template<class T>
+constexpr bool is_signed = std::is_signed_v<T> || std::is_same_v<T, __int128_t>;
+
+template<int M>
+struct Fixed {
+    static_assert(M > 0, "modulus must be positive");
+    static constexpr int mod() { return M; }
+protected:
+    static constexpr U64 reciprocal = ~U64(0) / M;
+    static constexpr unsigned reduce(U64 x) { return unsigned(x % M); }
+    template<class T>
+    static constexpr unsigned normalize(T x) {
+        if constexpr (is_signed<T>) {
+            auto r = x % M;
+            return unsigned(r < 0 ? r + M : r);
+        } else {
+            return unsigned(x % unsigned(M));
+        }
+    }
+};
+
+template<int Id>
+class Runtime {
+    inline static unsigned m = 998244353;
+protected:
+    inline static U64 reciprocal = ~U64(0) / 998244353;
+    // 逆数を下側に丸める。全ての 64 bit 入力で商の誤差は 0 か -1。
+    // 補正前の剰余は 2m 未満なので下位 32 bit のみで計算できる。
+    static unsigned reduce(U64 x) {
+        const unsigned q = unsigned(U128(x) * reciprocal >> 64);
+        const unsigned r = unsigned(x) - q * m;
+        const unsigned t = r - m; // 数学的には -m <= t < m なので最上位ビットで判定
+        return t + ((t >> 31) ? m : 0);
+    }
+    template<class T>
+    static unsigned normalize(T x) {
+        if constexpr (sizeof(T) > 8) {
+            if constexpr (is_signed<T>) {
+                auto r = x % __int128_t(m);
+                return unsigned(r < 0 ? r + m : r);
+            } else {
+                return unsigned(x % m);
+            }
+        } else if constexpr (!is_signed<T>) {
+            return reduce(U64(x));
+        } else if constexpr (sizeof(T) <= 4) {
+            // m の倍数を足して符号付き除算と符号による分岐を避ける。
+            return reduce(U64(x) + (U64(m) << 32));
+        } else {
+            const unsigned r = reduce(x < 0 ? -U64(x) : U64(x));
+            return x < 0 && r ? m - r : r;
+        }
+    }
+public:
+    static int mod() { return int(m); }
+    static void set_mod(int modulus) {
+        assert(modulus > 0);
+        m = unsigned(modulus);
+        reciprocal = ~U64(0) / m;
+    }
+};
+
+// a ≡ -u*x, b ≡ v*x (mod m)。係数の絶対値は m 以下。逆元がなければ m。
+constexpr unsigned inverse(unsigned x, unsigned m) {
+    if (!x) return m == 1 ? 0 : m;
+    unsigned a = m, b = x, u = 0, v = 1;
+    while (b > 1) {
+        u += a / b * v;
+        a %= b;
+        if (a <= 1) return a ? m - u : m;
+        v += b / a * u;
+        b %= a;
+    }
+    return b ? v : m;
+}
+
+template<class Policy>
+class Number : public Policy {
+    unsigned v = 0;
+    static constexpr unsigned modulus() { return unsigned(Policy::mod()); }
+
+public:
+    using mint = Number;
+    constexpr Number() = default;
+    template<class T, std::enable_if_t<integer<T>, int> = 0>
+    constexpr Number(T x) : v(Policy::normalize(x)) {}
+
+    // 0 <= x < mod() が保証されている場合だけ使う。
+    static constexpr Number raw(int x) {
+        Number a;
+        a.v = unsigned(x);
+        return a;
+    }
+    constexpr unsigned val() const { return v; }
+
+    constexpr Number& operator++() {
+        if (++v == modulus()) v = 0;
+        return *this;
+    }
+    constexpr Number& operator--() {
+        if (!v) v = modulus();
+        --v;
+        return *this;
+    }
+    constexpr Number operator++(int) { auto x = *this; ++*this; return x; }
+    constexpr Number operator--(int) { auto x = *this; --*this; return x; }
+    constexpr Number& operator+=(const Number& b) {
+        v += b.v;
+        if (v >= modulus()) v -= modulus();
+        return *this;
+    }
+    constexpr Number& operator-=(const Number& b) {
+        v -= b.v;
+        if (v >= modulus()) v += modulus();
+        return *this;
+    }
+    constexpr Number& operator*=(const Number& b) {
+        v = Policy::reduce(U64(v) * b.v);
+        return *this;
+    }
+    constexpr Number& operator/=(const Number& b) { return *this *= b.inv(); }
+    constexpr Number operator+() const { return *this; }
+    constexpr Number operator-() const { return raw(v ? modulus() - v : 0); }
+    friend constexpr Number operator+(Number a, const Number& b) { return a += b; }
+    friend constexpr Number operator-(Number a, const Number& b) { return a -= b; }
+    friend constexpr Number operator*(Number a, const Number& b) { return a *= b; }
+    friend constexpr Number operator/(Number a, const Number& b) { return a /= b; }
+    friend constexpr bool operator==(Number a, Number b) { return a.v == b.v; }
+    friend constexpr bool operator!=(Number a, Number b) { return a.v != b.v; }
+
+    constexpr std::optional<Number> try_inv() const {
+        const unsigned r = inverse(v, modulus());
+        if (r == modulus()) return std::nullopt;
+        return raw(r);
+    }
+    constexpr Number inv() const {
+        const unsigned r = inverse(v, modulus());
+        assert(r != modulus());
+        return raw(r);
+    }
+    template<class T, std::enable_if_t<integer<T>, int> = 0>
+    constexpr Number pow(T n) const {
+        using U = std::conditional_t<(sizeof(T) > 8), U128, U64>;
+        U e = U(n);
+        unsigned x = v, result = 1;
+        if constexpr (is_signed<T>) {
+            if (n < 0) {
+                x = inv().v;
+                e = -e;
+            }
+        }
+        // [0, 2m) 同士の積も 64 bit に収まるので補正は最後に 1 回だけ。
+        const unsigned m = modulus();
+        const U64 im = Policy::reciprocal;
+        const auto mul = [=](U64 a, unsigned b) {
+            const U64 z = a * b;
+            return unsigned(z) - unsigned(U128(z) * im >> 64) * m;
+        };
+        while (e) {
+            const unsigned y = mul(x, result);
+            result = (e & 1) ? y : result;
+            x = mul(x, x);
+            e >>= 1;
+        }
+        return raw(result >= m ? result - m : result);
+    }
+
+    friend std::ostream& operator<<(std::ostream& os, Number a) { return os << a.v; }
+    friend std::istream& operator>>(std::istream& is, Number& a) {
+        std::string s;
+        if (!(is >> s)) return is;
+        const bool neg = s[0] == '-';
+        std::size_t i = neg || s[0] == '+';
+        if (i == s.size()) {
+            is.setstate(std::ios::failbit);
+            return is;
+        }
+        // 9 桁ずつまとめれば mod() が最大でも 64 bit 以内。
+        U64 r = 0;
+        for (std::size_t left = (s.size() - i - 1) % 9 + 1; i < s.size(); ++i) {
+            const unsigned digit = unsigned(s[i] - '0');
+            if (digit > 9) {
+                is.setstate(std::ios::failbit);
+                return is;
+            }
+            r = r * 10 + digit;
+            if (!--left) {
+                r = Policy::reduce(r);
+                left = 9;
+            }
+        }
+        a = raw(neg && r ? modulus() - r : r);
+        return is;
+    }
+};
+} // namespace detail
+
+template<int M> using static_modint = detail::Number<detail::Fixed<M>>;
+template<int Id> using dynamic_modint = detail::Number<detail::Runtime<Id>>;
+using modint998244353 = static_modint<998244353>;
+using modint1000000007 = static_modint<1000000007>;
+using modint = dynamic_modint<-1>;
+} // namespace modular
+
+template<int M> using StaticModInt = modular::static_modint<M>;
+template<int Id = -1> using DynamicModInt = modular::dynamic_modint<Id>;
+using ModInt998244353 = modular::modint998244353;
+using ModInt1000000007 = modular::modint1000000007;
+using ModInt = modular::modint;
+
+// 全要素が可逆な列を、逆元計算 1 回と O(n) 回の乗算で処理する。
+template<class Mint>
+std::vector<Mint> batch_inv(const std::vector<Mint>& a) {
+    const std::size_t n = a.size();
+    if (!n) return {};
+    std::vector<Mint> b(n);
+    // 6 本の累積積を独立に進め、長い乗算の依存を切る。端数は先頭の列に足す。
+    constexpr std::size_t width = 6;
+    const std::size_t k = n < width ? n : width;
+    Mint p[width], q[width];
+    for (std::size_t j = 0; j < k; ++j) p[j] = a[j];
+    std::size_t i = k;
+    for (; i + width <= n; i += width) {
+        for (std::size_t j = 0; j < width; ++j) {
+            b[i + j] = p[j];
+            p[j] *= a[i + j];
+        }
+    }
+    for (std::size_t j = i; j < n; ++j) {
+        b[j] = p[0];
+        p[0] *= a[j];
+    }
+    // 各列の総積の逆元をまとめて求める。
+    q[0] = 1;
+    for (std::size_t j = 1; j < k; ++j) q[j] = q[j - 1] * p[j - 1];
+    Mint inv = (q[k - 1] * p[k - 1]).inv();
+    for (std::size_t j = k; j-- > 0;) {
+        q[j] *= inv;
+        inv *= p[j];
+    }
+    for (std::size_t j = n; j-- > i;) {
+        b[j] *= q[0];
+        q[0] *= a[j];
+    }
+    while (i > k) {
+        i -= width;
+        for (std::size_t j = 0; j < width; ++j) {
+            b[i + j] *= q[j];
+            q[j] *= a[i + j];
+        }
+    }
+    for (std::size_t j = 0; j < k; ++j) b[j] = q[j];
+    return b;
+}
+
+#endif // ModInt_HPP

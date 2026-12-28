@@ -146,8 +146,18 @@ public:
             return;
         }
 #endif
-        if constexpr (Inv) atcoder::internal::butterfly_inv(a);
-        else atcoder::internal::butterfly(a);
+        if constexpr (atcoder::internal::is_static_modint<Mint>::value) {
+            if constexpr (Inv) atcoder::internal::butterfly_inv(a);
+            else atcoder::internal::butterfly(a);
+        } else {
+            // ACL のバタフライは ACL 固有の型だけを受理する。
+            using A = atcoder::static_modint<mod>;
+            std::vector<A> b(a.size());
+            for (std::size_t i = 0; i < a.size(); ++i) b[i] = A::raw(a[i].val());
+            if constexpr (Inv) atcoder::internal::butterfly_inv(b);
+            else atcoder::internal::butterfly(b);
+            for (std::size_t i = 0; i < a.size(); ++i) a[i] = Mint::raw(b[i].val());
+        }
     }
 };
 
