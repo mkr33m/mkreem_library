@@ -26,6 +26,8 @@ documentation_of: //Graph/MinCostBFlow.hpp
 
 始点に $F$ の供給、終点に $F$ の需要を置けば、$s$-$t$ 流も `MinCostBFlow` で表せます。ただし、負閉路も下限もなく、流量と費用の関係が欲しい、あるいは流せるだけ流したいだけなら `MinCostFlow` を選んでください。
 
+割当問題（行と列を 1 対 1 に結ぶ）で費用行列が密なときは、[Assignment](https://mkr33m.github.io/mkreem_library/Graph/Assignment.hpp.html) の `min_cost_assignment` が向いています。疎な辺集合や容量制約がある割当は `MinCostFlow` で、供給・需要や下限も必要なら `MinCostBFlow` で表せます。
+
 ## 使用例
 
 ```cpp
@@ -146,7 +148,7 @@ infeasible
 
 ## 計算量
 
-ネットワーク単体法で解きます。基底を取り替える回数（ピボット回数）を $P$ として、時間は $O((P+1)(n+m))$ です。$P$ は最悪で指数的に増え、多項式では抑えられません。補助空間は $O(n+m)$ です。`solve()` は毎回最初から解くので、呼ぶたびにこの時間がかかります。`add_*`、`get_edge`、`cost`、`potential` は $O(1)$、`edges()` は $O(m)$ です。
+ネットワーク単体法で解きます。基底を取り替える回数（ピボット回数）を $P$ として、時間は $O((P+1)(n+m))$ です。$P$ は最悪で指数的に増え、多項式では抑えられません。補助空間は $O(n+m)$ です。`solve()` は毎回最初から解くので、呼ぶたびにこの時間がかかります。`add_edge` は償却 $O(1)$、`add_supply`、`add_demand`、`get_edge`、`cost`、`potential` は $O(1)$、`edges()` は $O(m)$ です。
 
 ## 検証
 

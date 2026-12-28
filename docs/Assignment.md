@@ -1,0 +1,91 @@
+---
+title: Assignment
+documentation_of: //Graph/Assignment.hpp
+---
+
+## 概要
+
+費用行列 $a$（$n$ 行 $m$ 列、$n \le m$）が与えられたとき、各行 $i$ に相異なる列 $p_i$ を割り当てて、総費用 $\sum_i a_{i,p_i}$ を最小にします（割当問題）。`min_cost_assignment(a)` は、最小の総費用と、各行に割り当てた列の番号 $p$ を `std::pair<long long, std::vector<int>>` で返します。
+
+- 行と列が同数の $n \times n$ に限らず、列が余ってもかまいません。余った列は使われません。
+- 費用は負でもかまいません。
+- 辺が一部しかない疎なグラフ、列を複数回使える、行を割り当てなくてよいなど、容量や選択の自由度がある問題は [MinCostFlow](https://mkr33m.github.io/mkreem_library/Graph/MinCostFlow.hpp.html) を使います。
+
+## 使用例
+
+$2 \times 3$ の行列で、総費用と復元した列を確かめます。最小は、行 $0$ に列 $1$（費用 $-2$）、行 $1$ に列 $0$（費用 $-1$）を割り当てた $-3$ です。
+
+```cpp
+#include <cassert>
+#include <stdexcept>
+#include <vector>
+#include "Graph/Assignment.hpp"
+
+int main() {
+    std::vector<std::vector<int>> a = {
+        { 3, -2, 5 },
+        { -1, 0, 4 },
+    };
+    auto [cost, cols] = min_cost_assignment(a);
+    assert(cost == -3);
+    assert((cols == std::vector<int>{ 1, 0 }));  // 行 i は列 cols[i] に割り当てる
+
+    // 行数が列数より多いと std::invalid_argument
+    std::vector<std::vector<int>> bad = { { 1 }, { 2 } };
+    bool threw = false;
+    try {
+        (void)min_cost_assignment(bad);
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    assert(threw);
+}
+```
+
+## 関数
+
+| 関数 | 返り値 | 内容 |
+| --- | --- | --- |
+| `min_cost_assignment(a)` | `std::pair<long long, std::vector<int>>` | （最小の総費用, 各行に割り当てた列）。`a` は `std::vector<std::vector<T>>` |
+
+- `T` は 64 bit 以下の符号付き整数型です。それ以外は `static_assert` で弾かれます。
+- 返す列は長さ $n$ で、`cols[i]` が行 $i$ の割当先です。値は相異なり、$0 \le \mathrm{cols}[i] < m$ です。
+- 最大化したいときは、費用の符号を反転して呼び、返った費用の符号を戻します。`long long` の最小値は符号を反転できないので注意します。
+- `a` は変更されません。
+
+## 仕様と注意
+
+- **空**: `a` が空（$n = 0$）なら `(0, {})` を返します。
+- **形状エラー**: 行数が列数より多い場合（列が 0 個の行だけの `{ {} }` も含む）と、行ごとに長さが違う場合は `std::invalid_argument` を投げます。
+- **桁あふれ**: 総費用は 128 bit で求め、`long long` に収まらなければ `std::overflow_error` を投げます。
+- **最適解が複数あるとき**: どの最適解を返すかは決まっていません。割当そのものではなく、費用と、割当が条件を満たすかどうかで確かめます。
+- `T` が 32 bit 以下でも、返す費用は `long long` です。
+
+## 計算量
+
+$n$ を行数、$m$ を列数とします。
+
+- 最悪 $O(n^2 m)$ 時間です。
+- 補助空間は $O(n + m)$ です（入力と、返す長さ $n$ の列を除く）。
+- $n = m$ で行列が Monge 行列または逆 Monge 行列なら、確認に $O(nm)$ かかり、そのまま解が決まります。確認で外れても、無駄になるのは $O(nm)$ だけです。
+
+## アルゴリズム
+
+1. $n = m$ のときは、隣り合う 2 行の差 $a_{i,j} - a_{i-1,j}$ が $j$ について単調に減る（Monge）か増える（逆 Monge）かを調べます。Monge なら対角 $p_i = i$、逆 Monge なら逆対角 $p_i = n - 1 - i$ が最適です。両方に当てはまるときは対角を返します。
+2. 一般の場合は、列にポテンシャル $\pi_j$ を持たせ、割当済みの行 $i$ について $a_{i,p_i} - \pi_{p_i}$ が、その行の $\min_j (a_{i,j} - \pi_j)$ になるように保ちます。最初に、各行の最安と次点の差だけ列のポテンシャルを下げる貪欲な割当を、回数に上限を付けて試します。この段階で決まった行は、次の段階が不要になります。
+3. 残った行は、密グラフ用の最短増加路法で 1 行ずつ決めます。優先度付きキューを使わず、未確定の列を配列で走査するので、1 本の増加路が $O(nm)$、全体で $O(n^2 m)$ です。
+
+## 使い分け
+
+| 状況 | 使うもの |
+| --- | --- |
+| 密な費用行列（$n \le m$）の割当 | `min_cost_assignment` |
+| 一部の組にしか辺がない、疎である | [MinCostFlow](https://mkr33m.github.io/mkreem_library/Graph/MinCostFlow.hpp.html) |
+| 同じ列を複数回使える、容量がある、流量ごとの費用が欲しい | `MinCostFlow` |
+| 供給・需要・流量の下限がある | [MinCostBFlow](https://mkr33m.github.io/mkreem_library/Graph/MinCostBFlow.hpp.html) |
+
+## Verify
+
+- [`tests/verify/min_cost_flow/dense_assignment.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/min_cost_flow/dense_assignment.test.cpp.html): [Library Checker Assignment problem](https://judge.yosupo.jp/problem/assignment)。$n \times n$ の `int` 行列を読み、`min_cost_assignment` の費用と、各行の列 $p$ を出力します。
+
+回帰テスト `tests/assignment_regression.cpp` は、空と形状エラー、`signed char` / `short` / `long long` の行列、`long long` の端の値と桁あふれ、小さな行列での全探索、`MinCostFlow` の費用との比較、Monge / 逆 Monge の行列、大きな行列を確かめます。
