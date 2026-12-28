@@ -10,6 +10,9 @@
 #include <utility>
 #include <vector>
 
+template<class T>
+class Fraction;
+
 namespace fraction_detail {
 template<class T>
 constexpr bool signed_word = std::is_integral_v<T> && std::is_signed_v<T> && sizeof(T) <= 8;
@@ -57,6 +60,19 @@ struct FractionLess {
     constexpr bool operator()(const std::pair<A, B>& x, const std::pair<C, D>& y) const {
         return fraction_less(x.first, x.second, y.first, y.second);
     }
+    template<class T, class U>
+    constexpr bool operator()(const Fraction<T>& x, const Fraction<U>& y) const {
+        if constexpr (std::is_same_v<T, U>) return x < y;
+        else return fraction_less(x.num(), x.den(), y.num(), y.den());
+    }
+    template<class T, class A, class B>
+    constexpr bool operator()(const Fraction<T>& x, const std::pair<A, B>& y) const {
+        return fraction_less(x.num(), x.den(), y.first, y.second);
+    }
+    template<class A, class B, class T>
+    constexpr bool operator()(const std::pair<A, B>& x, const Fraction<T>& y) const {
+        return fraction_less(x.first, x.second, y.num(), y.den());
+    }
 };
 
 namespace fraction_detail {
@@ -96,23 +112,32 @@ inline unsigned shifted_key(T a, T b, T u, T v) {
     unsigned k = (e << 13) + ((m >> (1 - adjust)) & 8191) + 1;
     return (z < 0) != ((b < 0) != (v < 0)) ? center - k : center + k;
 }
-} // namespace fraction_detail
+
+// 必要な要素の分子・分母だけを読む。配列の変換や再約分は行わない。
+template<class T>
+constexpr const std::pair<T, T>& parts(const std::pair<T, T>& x) { return x; }
+
+template<class T>
+constexpr std::pair<T, T> parts(const Fraction<T>& x) { return {x.num(), x.den()}; }
 
 // 同じ値なら元の添字が小さい方を先にする。
-template<class T>
-std::vector<int> fraction_argsort(const std::vector<std::pair<T, T>>& values, bool descending = false) {
+template<class Vector>
+std::vector<int> argsort_impl(const Vector& values, bool descending) {
     if (values.size() > std::size_t(std::numeric_limits<int>::max()))
         throw std::length_error("fraction_argsort: too many elements");
     const int n = int(values.size());
     auto before = [&](int i, int j) {
-        const auto &x = values[i], &y = values[j];
-        int cmp = compare_fraction(x.first, x.second, y.first, y.second);
+        const auto [a, b] = parts(values[i]);
+        const auto [c, d] = parts(values[j]);
+        int cmp = compare_fraction(a, b, c, d);
         return cmp == 0 ? i < j : (descending ? cmp > 0 : cmp < 0);
     };
     std::vector<int> order(n);
     if (n < 256) {
-        if (n == 1 && !values[0].first && !values[0].second)
-            throw std::domain_error("fraction: 0/0");
+        if (n == 1) {
+            const auto [a, b] = parts(values[0]);
+            if (!a && !b) throw std::domain_error("fraction: 0/0");
+        }
         std::iota(order.begin(), order.end(), 0);
         std::sort(order.begin(), order.end(), before);
         return order;
@@ -123,15 +148,15 @@ std::vector<int> fraction_argsort(const std::vector<std::pair<T, T>>& values, bo
     int lo[radix] = {}, hi[radix] = {};
     struct Entry { unsigned key; int id; };
     std::vector<Entry> a(n), tmp(n);
-    const auto [u, v] = values[0];
+    const auto [u, v] = parts(values[0]);
     bool shift = v != 0;
     const unsigned first = fraction_detail::order_key(u, v);
     for (int i = 1; shift && i < 16; ++i) {
-        auto [x, y] = values[i];
+        auto [x, y] = parts(values[i]);
         shift = fraction_detail::order_key(x, y) == first;
     }
     for (int i = 0; i < n; ++i) {
-        auto [x, y] = values[i];
+        auto [x, y] = parts(values[i]);
         unsigned key = shift ? fraction_detail::shifted_key(x, y, u, v)
                              : fraction_detail::order_key(x, y);
         if (descending) key ^= 2 * fraction_detail::center - 1;
@@ -160,14 +185,36 @@ std::vector<int> fraction_argsort(const std::vector<std::pair<T, T>>& values, bo
     return order;
 }
 
-// 分子・分母は変更しない。同値な分数の順序を保つ。
-template<class T>
-void sort_fractions(std::vector<std::pair<T, T>>& values, bool descending = false) {
-    auto order = fraction_argsort(values, descending);
-    std::vector<std::pair<T, T>> out;
+template<class Vector>
+void sort_impl(Vector& values, bool descending) {
+    auto order = argsort_impl(values, descending);
+    Vector out(values.get_allocator());
     out.reserve(values.size());
     for (int i : order) out.push_back(values[i]);
     values.swap(out);
+}
+} // namespace fraction_detail
+
+template<class T>
+std::vector<int> fraction_argsort(const std::vector<std::pair<T, T>>& values, bool descending = false) {
+    return fraction_detail::argsort_impl(values, descending);
+}
+
+// Alloc も推論させ、従来の fraction_argsort<int>({{1, 2}}) と区別する。
+template<class T, class Alloc>
+std::vector<int> fraction_argsort(const std::vector<Fraction<T>, Alloc>& values, bool descending = false) {
+    return fraction_detail::argsort_impl(values, descending);
+}
+
+// 分子・分母は変更しない。同値な分数の順序を保つ。
+template<class T>
+void sort_fractions(std::vector<std::pair<T, T>>& values, bool descending = false) {
+    fraction_detail::sort_impl(values, descending);
+}
+
+template<class T, class Alloc>
+void sort_fractions(std::vector<Fraction<T>, Alloc>& values, bool descending = false) {
+    fraction_detail::sort_impl(values, descending);
 }
 
 #endif // FractionCompare_HPP
