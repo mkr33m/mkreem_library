@@ -129,6 +129,10 @@ void sort_case(std::mt19937_64& rng, const char* data, Pattern pattern = Pattern
     for (int i = 1; !repeated && i < n; ++i) {
         if (!cross(sorted[i - 1], sorted[i])) std::abort();
     }
+    // 既約分数を持っている場合は、構築・約分を除いて比較する。
+    std::vector<F> fractions;
+    fractions.reserve(n);
+    for (auto [a, b] : reduced) fractions.push_back(F::raw(a, b));
     std::sort(reduced.begin(), reduced.end(), cross);
     auto raw_time = [&](auto sort) {
         auto v = raw;
@@ -156,6 +160,42 @@ void sort_case(std::mt19937_64& rng, const char* data, Pattern pattern = Pattern
             verify(v, reduced);
             return ms;
         }}
+    });
+
+    auto fraction_time = [&](auto sort) {
+        auto v = fractions;
+        double ms = elapsed([&] { sort(v); });
+        verify(v, reduced);
+        return ms;
+    };
+    bench(data, "fraction_sort", {
+        {"stable_sort", [&] {
+            return fraction_time([](auto& v) { std::stable_sort(v.begin(), v.end()); });
+        }},
+        {"sort_fractions", [&] {
+            return fraction_time([](auto& v) { sort_fractions(v); });
+        }}
+    });
+
+    std::vector<int> expected(n);
+    std::iota(expected.begin(), expected.end(), 0);
+    std::stable_sort(expected.begin(), expected.end(), [&](int i, int j) { return cross(raw[i], raw[j]); });
+    auto index_time = [&](auto make_order) {
+        std::vector<int> order;
+        double ms = elapsed([&] { order = make_order(); });
+        if (order != expected) std::abort();
+        return ms;
+    };
+    bench(data, "fraction_argsort", {
+        {"stable_sort_indices", [&] {
+            return index_time([&] {
+                std::vector<int> ids(n);
+                std::iota(ids.begin(), ids.end(), 0);
+                std::stable_sort(ids.begin(), ids.end(), [&](int i, int j) { return fractions[i] < fractions[j]; });
+                return ids;
+            });
+        }},
+        {"fraction_argsort", [&] { return index_time([&] { return fraction_argsort(fractions); }); }}
     });
 }
 
