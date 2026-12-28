@@ -64,6 +64,14 @@ void check_numbers(std::mt19937_64& gen) {
             io.write(y, '|');
         }
     });
+    if constexpr (sizeof(T) == 8) {
+        check_stream(input, "", [&](FastIO& io) {
+            std::vector<T> actual(values.size() + 2, 42);
+            assert(!io.read(actual) && actual.back() == 42 && actual[values.size()] == 42);
+            actual.resize(values.size());
+            assert(actual == values);
+        });
+    }
     expected.back() = '!';
     check_stream("", expected, [&](FastIO& io) { io.write_range(values, '|', '!'); });
 }
@@ -156,6 +164,30 @@ void check_signed_pairs() {
     });
 }
 
+template<class T>
+void check_wide_pairs() {
+    constexpr T hi = std::numeric_limits<T>::max(), p = 1000000000000000000LL;
+    std::vector<T> values{hi, std::numeric_limits<T>::min(), 0, p - 1, p, p + 1};
+    for (T x = hi / 10; x; x /= 10) {
+        values.push_back(x);
+        if constexpr (std::is_signed_v<T>) values.push_back(-x);
+    }
+    // 最初の最大値同士の組は 64 KiB 境界をまたぎ、その後は全桁数を組み合わせる。
+    std::string input = std::string((1 << 16) - 34, ' ') + "0 ";
+    for (T x : values) for (T y : values)
+        input += std::to_string(x) + ' ' + std::to_string(y) + '\n';
+    input += "+" + std::string(80, '0') + "17\t\r\n +0003 1 2 " + std::to_string(hi);
+    check_stream(input, "", [&](FastIO& io) {
+        T a = 0, b = 0;
+        assert(io.read(a) && a == 0);
+        for (T x : values) for (T y : values)
+            assert(io.read(a, b) && a == x && b == y);
+        assert(io.read(a, b) && a == 17 && b == 3);
+        assert(io.read(a, a) && a == 2);
+        assert(!io.read(a, b) && a == hi && b == 3);
+    });
+}
+
 void check_dense_unsigned(std::mt19937_64& gen) {
     // 8 個を 1 組とし、7・8・9 桁の並び 3^8 通りを連結して読む。
     std::string input;
@@ -192,7 +224,21 @@ int main() {
     check_unsigned_batch(gen);
     check_signed_batch(gen);
     check_signed_pairs();
+    check_wide_pairs<std::int64_t>();
+    check_wide_pairs<std::uint64_t>();
     check_dense_unsigned(gen);
+
+    // 先頭に 32 バイト以上消費し、符号の異なる組と同じ変数への読み込みを試す。
+    check_stream(std::string(32, ' ') + "0 18446744073709551615 -9223372036854775808 1 2 "
+                 + std::string(48, ' '), "", [](FastIO& io) {
+        int dummy;
+        unsigned long long a;
+        long long b;
+        assert(io.read(dummy) && io.read(a, b));
+        assert(a == std::numeric_limits<unsigned long long>::max());
+        assert(b == std::numeric_limits<long long>::min());
+        assert(io.read(b, b) && b == 2);
+    });
 
     // 実際の高速経路を通るように先に 1 個読み、末尾にも 32 バイト以上残す。
     check_stream("0 3 7 +4294967295 0 -2147483648 +2147483647 1 2 " + std::string(32, ' '),
