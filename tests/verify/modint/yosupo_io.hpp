@@ -165,8 +165,88 @@ struct Output {
         buf[pos++] = sep;
     }
 
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(MODINT_PORTABLE)
+    // x < 10^9。4 桁の組を 2 桁ずつに分解して ASCII に変換する。
+    __attribute__((target("avx2"), always_inline))
+    static inline __m256i eight(__m256i x) {
+        // 0 <= x < 10^9。q = x / 10^4、h = x / 10^8。
+        auto q = _mm256_srli_epi64(_mm256_mul_epu32(x, _mm256_set1_epi32(3518437209U)), 45);
+        auto h = _mm256_srli_epi64(_mm256_mul_epu32(x, _mm256_set1_epi32(1441151881)), 57);
+        auto u = _mm256_or_si256(_mm256_slli_epi64(x, 32), q);
+        auto v = _mm256_or_si256(_mm256_slli_epi64(q, 32), h);
+        auto g = _mm256_sub_epi32(u, _mm256_mullo_epi32(v, _mm256_set1_epi32(10000)));
+        // 各 4 桁の値から /100 と %100、その後 /10 と %10 を取り出す。
+        auto a = _mm256_srli_epi16(_mm256_mulhi_epu16(g, _mm256_set1_epi16(5243)), 3);
+        auto b = _mm256_sub_epi16(g, _mm256_mullo_epi16(a, _mm256_set1_epi16(100)));
+        auto c = _mm256_or_si256(a, _mm256_slli_epi32(b, 16));
+        auto t = _mm256_mulhi_epu16(c, _mm256_set1_epi16(6554));
+        return _mm256_add_epi16(_mm256_set1_epi16(0x3030),
+            _mm256_add_epi16(_mm256_slli_epi16(c, 8), _mm256_mullo_epi16(t, _mm256_set1_epi16(-2559))));
+    }
+
+    template<class Mint>
+    __attribute__((target("avx2")))
+    void write_spaces(const std::vector<Mint>& a) {
+        const int n = int(a.size());
+        for (int i = 0; i < n;) {
+            const int end = i + std::min(1024, n - i);
+            if (pos + 11 * (end - i) > int(sizeof(buf))) flush();
+            char* p = buf + pos;
+            for (; end - i >= 4; i += 4) {
+                unsigned v[4];
+                for (int j = 0; j < 4; ++j) v[j] = a[i + j].val();
+                __m128i x;
+                std::memcpy(&x, v, 16);
+                if (_mm_testz_si128(x, x)) {
+                    std::memcpy(p, "0 0 0 0 ", 8);
+                    p += 8;
+                    continue;
+                }
+                const auto bytes = eight(_mm256_cvtepu32_epi64(x));
+                unsigned long long packed[4];
+                std::memcpy(packed, &bytes, 32);
+                #pragma GCC unroll 4
+                for (int j = 0; j < 4; ++j) {
+                    const unsigned y = v[j];
+                    if (y < 10000000) {
+                        if (y == 0) {
+                            std::memcpy(p, "0 ", 2);
+                            p += 2;
+                            continue;
+                        }
+                        // 下位 8 桁は変換済み。先頭の '0' だけを取り除く。
+                        const auto w = packed[j];
+                        const int skip = __builtin_ctzll(w ^ 0x3030303030303030ULL) / 8;
+                        const auto part = w >> (8 * skip);
+                        std::memcpy(p, &part, 8);
+                        p += 8 - skip;
+                        *p++ = ' ';
+                    } else {
+                        const unsigned h = y / 100000000;
+                        *p = char('0' + h);
+                        p += h != 0;
+                        std::memcpy(p, packed + j, 8);
+                        p[8] = ' ';
+                        p += 9;
+                    }
+                }
+            }
+            pos = int(p - buf);
+            for (; i < end; ++i) write(a[i].val(), ' ');
+        }
+        if (n) buf[pos - 1] = '\n';
+    }
+#endif
+
     template<class Mint>
     void write_many(const std::vector<Mint>& a, char sep = '\n') {
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(MODINT_PORTABLE)
+        if (sep == ' ' && 100000000 <= Mint::mod() && Mint::mod() <= 1000000000 &&
+            a.size() >= 256 && __builtin_cpu_supports("avx2")) {
+            write_spaces(a);
+            return;
+        }
+#endif
         const int n = int(a.size());
         for (int i = 0; i < n;) {
             const int end = i + std::min(1024, n - i);
@@ -179,7 +259,7 @@ struct Output {
                 continue;
             }
             if (sep == ' ') {
-                for (; i + 16 <= end; i += 16) {
+                for (; end - i >= 16; i += 16) {
                     unsigned any = 0;
                     for (int j = 0; j < 16; ++j) any |= a[i + j].val();
                     if (!any) {
