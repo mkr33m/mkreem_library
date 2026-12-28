@@ -1,37 +1,46 @@
 #ifndef floor_sum_HPP
 #define floor_sum_HPP
 
-#include <array>
 #include <cassert>
 #include <cstdint>
+#include <numeric>
 
 namespace math::detail {
 
-    // H(n) = 2F(n) - q(n-1) + n。m が小さくなったら、残りを周期 m で一括計算する。
-    // q = floor((an+b)/m)、r = (an+b) mod m とすると
-    // H(n+m) - H(n) = r + 2F(m) - a(m-1) + m-b。r は周期ごとに同じ。
-    inline constexpr int floor_table_limit = 12;
-    inline constexpr auto floor_table = [] {
-        constexpr int side = floor_table_limit * (floor_table_limit + 1) / 2;
-        std::array<std::uint16_t, side * side> table{};
-        int pos = 0;
-        for (int m = 1; m <= floor_table_limit; ++m) {
-            for (int a = 0; a < m; ++a) for (int b = 0; b < m; ++b) {
-                int f = 0;
-                for (int d = 0; d < m; ++d) {
-                    const int q = (a * d + b) / m;
-                    const int h = 2 * f - q * (d - 1) + d;
-                    assert(0 <= h && h < 256);
-                    table[pos++] = h;
-                    f += q;
+    // 余り x -> z = (x+a) mod m の各巡回で、g = gcd(a,m), c = x mod g とする。
+    // D(z)-D(x) = x+z-2c+g-m の右辺は一周で累積 0。D と C(x) = 2(x-c)+g を格納。
+    struct FloorTable {
+        static constexpr int limit = 32;
+        // 反転後は 1 <= a <= m/2。法 m ごとに m*floor(m/2) 要素。
+        std::uint64_t reciprocal[limit + 1]{};
+        std::uint16_t offset[limit + 1]{};
+        std::uint16_t data[limit * (limit + 1) * (2 * limit + 1) / 12]{};
+
+        constexpr FloorTable() {
+            int pos = 0;
+            for (int m = 2; m <= limit; ++m) {
+                offset[m] = pos;
+                reciprocal[m] = UINT64_MAX / m + 1;
+                for (int a = 1; 2 * a <= m; ++a) {
+                    const int g = std::gcd(m, a);
+                    for (int c = 0; c < g; ++c) {
+                        int x = c, d = 512;
+                        do {
+                            const int z = (x + a) % m;
+                            const int coef = 2 * (x - c) + g;
+                            assert(0 <= d && d < 1024 && coef < 64);
+                            data[pos + x] = (coef << 10) | d;
+                            d += x + z - 2 * c + g - m;
+                            x = z;
+                        } while (x != c);
+                        assert(d == 512);
+                    }
+                    pos += m;
                 }
-                const int step = 2 * f - a * (m - 1) + m - b;
-                assert(0 <= step && step < 256);
-                for (int d = 0; d < m; ++d) table[pos - m + d] |= step << 8;
             }
         }
-        return table;
-    }();
+    };
+    inline constexpr FloorTable floor_table{};
 
     // 0 <= a, b < m。両端 i = 0, n の余り b, r を持ち、反復内の除算を
     // 互いに独立な 32 bit の 3 組にする。2 * F <= n * (n - 1) < 2^64。
@@ -43,34 +52,40 @@ namespace math::detail {
         if (y < m) return 0;
         U q = y / m, r = y % m;
         W twice = W(q) * (n - 1) - n;
-        do {
-            if (m <= floor_table_limit) {
-                // 法が m 未満のブロックは合計 1^3 + ... + (m-1)^3 個。
-                const U side = (m - 1) * m / 2;
-                const U entry = floor_table[side * side + (a * m + b) * m + n % m];
-                return (twice + (entry & 255) + W(n / m) * (r + (entry >> 8))) / 2;
+        U reversed = 0;
+        for (;;) {
+            // H = 2F - q(n-1) + n は添字 1..n-1 を逆順にしても不変。
+            // 初回から a <= m/2 にする。反転時は商を n-q にし、両端の交換を遅延する。
+            const U mask = 0u - (a > m - a);
+            reversed ^= mask;
+            q = (q ^ mask) + ((n + 1) & mask);
+            a = a > m - a ? m - a : a;
+            if (!q) return (twice + n) / 2;
+            if (m <= FloorTable::limit) {
+                // D の差を足すと mH = n(C(b)+C(r))/2 + D(b)-D(r)。
+                const U pos = floor_table.offset[m] + (a - 1) * m;
+                const U x = floor_table.data[pos + b], z = floor_table.data[pos + r];
+                const U coef = ((x >> 10) + (z >> 10)) / 2;
+                const W mh = W(n) * coef + ((x ^ reversed) & 1023) - ((z ^ reversed) & 1023);
+                // mh < 2^64 かつ m で割り切れるため、切り上げた逆数の誤差は 1 未満。
+                const W h = (__uint128_t(mh) * floor_table.reciprocal[m]) >> 64;
+                return (twice + h) / 2;
             }
             const U k = m / a, u = m % a;
             const U t = r / a, right = r % a;
             const U v = b / a, left = b % a;
-
-            // 床和 F を転置すると F(q, a, m, r) = kq(q-1)/2 + tq + F(q, a, u, right)。
-            // H = 2F - q(n-1) + n と置くと H - H' = (q-1)v + (q+1)t。
-            // u > a/2 なら内部の添字 1..q-1 を反転しても H は同じ。
-            twice += (W(q) - 1) * v + (W(q) + 1) * t;
-            const U next = n - k * q + v - t;
-            const U mask = 0u - (u > a - u);
-            const U flip = (left ^ right) & mask;
-            // 反転時は次の商が q - next、両端の余りも入れ替わる。
+            // 転置で H の差は q(v+t) + (t-v)。逆向きなら t-v の符号だけが変わる。
+            // ~t - ~v = v - t を利用し、twice の更新は 64 bit で行う。
+            const U x = t ^ reversed, z = v ^ reversed;
+            twice += W(q) * (W(v) + t) + x - z;
+            const U next = n - k * q + z - x;
             n = q;
-            q = (next ^ mask) + ((q + 1) & mask);
+            q = next;
             m = a;
-            a = u > a - u ? a - u : u;
-            b = right ^ flip;
-            r = left ^ flip;
-        } while (q);
-        // 終端では F = 0, H = n。下位 64 bit に復元した 2F を割る。
-        return (twice + n) / 2;
+            a = u;
+            b = right;
+            r = left;
+        }
     }
 
     template<class T>
