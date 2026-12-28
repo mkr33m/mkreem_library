@@ -4,40 +4,42 @@
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace {
-int get_char() {
-    static char buffer[1 << 16];
-    static std::size_t pos = 0, len = 0;
-    if (pos == len) {
-        pos = 0;
-        len = std::fread(buffer, 1, sizeof(buffer), stdin);
-        if (len == 0) return EOF;
-    }
-    return buffer[pos++];
+// 1 行がバッファの境界をまたぐ場合だけ未処理部分を移動する。
+char buf[1 << 16];
+char* p = buf;
+char* last = buf;
+
+void refill() {
+    const auto rest = last - p;
+    std::memmove(buf, p, rest);
+    p = buf;
+    last = buf + rest + std::fread(buf + rest, 1, sizeof(buf) - 1 - rest, stdin);
+    *last = 0;
 }
 
 int read_int() {
-    int c = get_char();
-    while (c != EOF && c != '-' && (c < '0' || c > '9')) c = get_char();
-    const bool negative = c == '-';
-    if (negative) c = get_char();
-    int x = 0;
-    while ('0' <= c && c <= '9') {
-        x = 10 * x + (c - '0');
-        c = get_char();
-    }
-    return negative ? -x : x;
+    while (*p == ' ' || *p == '\n' || *p == '\r') ++p;
+    const bool neg = *p == '-';
+    p += neg;
+    int x = *p++ - '0';
+    while (*p >= '0' && *p <= '9') x = x * 10 + (*p++ - '0');
+    return neg ? -x : x;
 }
 }
 
 int main() {
+    refill();
+    p += 5; // "p cnf"
     int n = read_int(), m = read_int();
     TwoSAT ts(n);
     ts.reserve(m);
     while (m--) {
+        if (last - p < 32) refill();
         int a = read_int(), b = read_int();
-        read_int();
+        read_int(); // 行末の 0
         ts.add_clause(std::abs(a) - 1, a > 0, std::abs(b) - 1, b > 0);
     }
     if (!ts.satisfiable()) {
@@ -45,15 +47,19 @@ int main() {
         return 0;
     }
     std::puts("s SATISFIABLE");
-    std::vector<char> out(12 * n + 4);
-    char* p = out.data();
-    *p++ = 'v';
+    // 入力をすべて読み終えたので、出力にも同じバッファを使う。
+    char* dest = buf;
+    *dest++ = 'v';
     for (int i = 0; i < n; ++i) {
-        *p++ = ' ';
-        p = std::to_chars(p, out.data() + out.size(), ts.value(i) ? i + 1 : -i - 1).ptr;
+        if (buf + sizeof(buf) - dest < 16) {
+            std::fwrite(buf, 1, dest - buf, stdout);
+            dest = buf;
+        }
+        *dest++ = ' ';
+        dest = std::to_chars(dest, buf + sizeof(buf), ts.value(i) ? i + 1 : -i - 1).ptr;
     }
-    *p++ = ' ';
-    *p++ = '0';
-    *p++ = '\n';
-    std::fwrite(out.data(), 1, p - out.data(), stdout);
+    *dest++ = ' ';
+    *dest++ = '0';
+    *dest++ = '\n';
+    std::fwrite(buf, 1, dest - buf, stdout);
 }

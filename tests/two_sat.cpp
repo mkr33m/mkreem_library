@@ -1,5 +1,5 @@
 #include "../Graph/TwoSAT.hpp"
-#include "../ac-library/atcoder/twosat.hpp"
+#include "../Graph/Graph.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <random>
@@ -47,7 +47,6 @@ static bool bit(int mask, int i) {
 static void exhaustive() {
     for (int subset = 0; subset < (1 << 10); ++subset) {
         TwoSAT sat(2);
-        atcoder::two_sat acl(2);
         Oracle oracle(2);
         int k = 0;
         for (int x = 0; x < 4; ++x) for (int y = x; y < 4; ++y) {
@@ -55,11 +54,9 @@ static void exhaustive() {
             int i = x / 2, j = y / 2;
             bool f = x % 2, g = y % 2;
             sat.add_clause(i, f, j, g);
-            acl.add_clause(i, f, j, g);
             oracle.require([&](int m) { return bit(m, i) == f || bit(m, j) == g; });
         }
         oracle.verify(sat);
-        check(sat.satisfiable() == acl.satisfiable());
     }
 }
 
@@ -116,24 +113,46 @@ static void randomized() {
     }
 }
 
-// 伝播を複数回中断する規模で、閾値付近のランダム式も ACL と照合する。
+// 伝播を複数回中断する規模で、閾値付近のランダム式も汎用 SCC と照合する。
 static void differential() {
     std::mt19937 rng(7401);
     for (int t = 0; t < 500; ++t) {
         int n = 30 + rng() % 300, m = n * (80 + rng() % 51) / 100;
         TwoSAT sat(n);
-        atcoder::two_sat acl(n);
+        Graph<int> g(2 * n);
         std::vector<std::pair<int, int>> edges;
         for (int j = 0; j < m; ++j) {
             int a = rng() % (2 * n), b = rng() % (2 * n);
             sat.add_clause(a / 2, a % 2, b / 2, b % 2);
-            acl.add_clause(a / 2, a % 2, b / 2, b % 2);
+            g.add_directed_edge(a ^ 1, b);
+            g.add_directed_edge(b ^ 1, a);
             edges.emplace_back(a, b);
         }
-        check(sat.satisfiable() == acl.satisfiable());
+        const auto id = g.scc_ids().second;
+        bool ok = true;
+        for (int i = 0; i < n; ++i) if (id[2 * i] == id[2 * i + 1]) ok = false;
+        check(sat.satisfiable() == ok);
         if (!sat.satisfiable()) continue;
         auto holds = [&](int v) { return sat.value(v / 2) == v % 2; };
         for (auto [a, b] : edges) check(holds(a) || holds(b));
+    }
+}
+
+// 両方の試行が同じ経路に合流する。保留した節を含むコピーと再求解も検査。
+static void shared_path() {
+    for (int n : {31, 32, 33, 63, 64, 65, 1000}) {
+        TwoSAT a(n);
+        a.add_implication(0, false, 1, true);
+        a.add_implication(0, true, 1, true);
+        for (int i = 1; i + 1 < n; ++i) a.add_implication(i, true, i + 1, true);
+        a.add_implication(n - 1, true, 1, true);
+        auto b = a;
+        check(a.satisfiable());
+        for (int i = 1; i < n; ++i) check(a.value(i));
+        b.set_value(n - 1, false);
+        check(!b.satisfiable());
+        a.set_value(0, !a.value(0));
+        check(a.satisfiable());
     }
 }
 
@@ -170,6 +189,7 @@ int main() {
     exhaustive();
     randomized();
     differential();
+    shared_path();
     long_chain();
     at_most_one();
 }

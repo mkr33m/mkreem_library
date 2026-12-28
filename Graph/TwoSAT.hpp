@@ -1,6 +1,7 @@
 #ifndef TwoSAT_HPP
 #define TwoSAT_HPP
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <limits>
@@ -9,10 +10,12 @@
 #include <vector>
 
 class TwoSAT {
+    // to は先頭の行先。next は -1 で終端、非負なら 2 本目の行先、
+    // -2 以下なら残りを格納した edges_ の添字を -2 - index で表す。
     struct Edge { int to, next; };
     static constexpr int limit = std::numeric_limits<int>::max();
     int n_ = 0;
-    std::vector<int> head_;
+    std::vector<Edge> head_;
     std::vector<Edge> edges_;
     std::vector<unsigned char> mark_;
     enum State { pending, sat, unsat } state_ = pending;
@@ -23,28 +26,50 @@ class TwoSAT {
     }
 
     void link(int u, int v) {
-        // 出辺 1 本なら行先を直接持ち、2 本目から負の添字で連結する。
-        if (head_[u] == -1) {
-            head_[u] = v;
+        Edge& row = head_[u];
+        if (row.next == -1) {
+            row = {v, row.to};
         } else {
-            edges_.push_back({v, head_[u]});
-            head_[u] = -1 - int(edges_.size());
+            edges_.push_back(row);
+            row = {v, -1 - int(edges_.size())};
         }
+    }
+
+    static constexpr int batch = 32;
+    std::pair<int, int> buf_[batch]{};
+    int count_ = 0;
+
+    void insert(int a, int b) {
+        link(a ^ 1, b);
+        if (a != b) link(b ^ 1, a);
+    }
+
+    void finish() {
+        for (int i = 0; i < std::min(count_, batch); ++i) insert(buf_[i].first, buf_[i].second);
+        count_ = 0;
     }
 
     void clause(int a, int b) {
         if (a == (b ^ 1) || state_ == unsat) return;
-        if (edges_.size() > limit - 2) throw std::length_error("TwoSAT: too many edges");
+        if (edges_.size() > limit - 2 * (batch + 1))
+            throw std::length_error("TwoSAT: too many edges");
         state_ = pending;
-        link(a ^ 1, b);
-        if (a != b) link(b ^ 1, a);
+        // 書き込み先を先読みし、直近 batch 個の節はリングバッファに保留する。
+#if defined(__GNUC__) || defined(__clang__)
+        __builtin_prefetch(&head_[a ^ 1], 1);
+        __builtin_prefetch(&head_[b ^ 1], 1);
+#endif
+        auto& x = buf_[count_ % batch];
+        if (count_ >= batch) insert(x.first, x.second);
+        x = {a, b};
+        if (++count_ == 2 * batch) count_ = batch;
     }
 
     // 各リテラルの下位 2 ビットを試行ごとに使う。確定済みの真は 3。
     struct Trial {
         std::vector<int> queue;
         std::size_t pos;
-        int edge;
+        Edge edge;
         unsigned char bit;
     };
 
@@ -60,13 +85,16 @@ class TwoSAT {
     // 高次数の頂点でも一方の試行が走り過ぎないよう辺単位で中断する。
     State advance(Trial& t, std::size_t budget) {
         while (true) {
-            while (t.edge != -1) {
+            while (t.edge.to != -1) {
                 if (budget == 0) return pending;
                 --budget;
-                const auto [to, next] = t.edge >= 0 ? Edge{t.edge, -1} : edges_[-2 - t.edge];
-                t.edge = next;
+                const auto [to, next] = t.edge;
+                t.edge = next < -1 ? edges_[-2 - next] : Edge{next, -1};
                 if (mark_[to ^ 1] & t.bit) return unsat;
                 if (!(mark_[to] & t.bit)) {
+#if defined(__GNUC__) || defined(__clang__)
+                    __builtin_prefetch(&head_[to]);
+#endif
                     mark_[to] |= t.bit;
                     t.queue.push_back(to);
                 }
@@ -76,22 +104,27 @@ class TwoSAT {
         }
     }
 
+    bool done(Edge e) const {
+        assert(e.to != -1);
+        return e.next >= -1 && mark_[e.to] && (e.next == -1 || mark_[e.next]);
+    }
+
     bool solve() {
         Trial a, b;
         // 出辺なしのリテラルを先に真にする。孤立変数は false にする。
         for (int x = 0; x < int(head_.size()); x += 2) {
-            mark_[x] = (head_[x] == -1) * 3;
-            mark_[x + 1] = (head_[x] != -1) * (head_[x + 1] == -1) * 3;
+            mark_[x] = (head_[x].to == -1) * 3;
+            mark_[x + 1] = (head_[x].to != -1) * (head_[x + 1].to == -1) * 3;
         }
         for (int x = 0; x < int(head_.size()); x += 2) {
             if (mark_[x] | mark_[x + 1]) continue;
-            int u = x + (head_[x] < 0 && head_[x + 1] >= 0);
-            // 出辺が 1 本で行先が確定済みの真なら、伝播はもう不要。
-            if (head_[u] >= 0 && mark_[head_[u]]) {
+            int u = x + (head_[x].next != -1 && head_[x + 1].next == -1);
+            // 出辺が 2 本以下で行先がすべて真なら、伝播はもう不要。
+            if (done(head_[u])) {
                 mark_[u] = 3;
                 continue;
             }
-            if (head_[u ^ 1] >= 0 && mark_[head_[u ^ 1]]) {
+            if (done(head_[u ^ 1])) {
                 mark_[u ^ 1] = 3;
                 continue;
             }
@@ -107,7 +140,7 @@ class TwoSAT {
                     continue;
                 }
                 if (s == unsat) {
-                    if (advance(b, head_.size() + edges_.size()) == unsat) return false;
+                    if (advance(b, std::numeric_limits<std::size_t>::max()) == unsat) return false;
                     std::swap(a, b);
                 }
                 // 両試行が同じ頂点を訪れることもある。敗者を先に消す。
@@ -123,7 +156,7 @@ public:
     TwoSAT() = default;
     explicit TwoSAT(int n) : n_(n) {
         if (n < 0 || n > limit / 2) throw std::length_error("TwoSAT: invalid size");
-        head_.assign(2 * n, -1);
+        head_.assign(2 * n, Edge{-1, -1});
     }
 
     int size() const { return n_; }
@@ -159,6 +192,7 @@ public:
 
     // 同じリテラルの重複も別々に数える。補助変数は外から見えない。
     void add_at_most_one(const std::vector<std::pair<int, bool>>& literals) {
+        if (state_ == unsat) return;
         const auto k = literals.size();
         auto lit = [&](std::size_t i) { return literal(literals[i].first, literals[i].second); };
         if (k <= 4) {
@@ -168,7 +202,7 @@ public:
         }
         if (k - 3 > (limit - head_.size()) / 2) throw std::length_error("TwoSAT: too many variables");
         int next = int(head_.size());
-        head_.resize(head_.size() + 2 * (k - 3), -1);
+        head_.resize(head_.size() + 2 * (k - 3), Edge{-1, -1});
         int prefix = lit(0);
         for (std::size_t i = 1; i + 2 < k; ++i) {
             const int v = lit(i);
@@ -186,6 +220,7 @@ public:
 
     bool satisfiable() {
         if (state_ == pending) {
+            finish();
             mark_.resize(head_.size());
             state_ = solve() ? sat : unsat;
         }
