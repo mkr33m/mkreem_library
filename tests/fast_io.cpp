@@ -55,6 +55,34 @@ void check_numbers(std::mt19937_64& gen) {
     });
 }
 
+void check_unsigned_batch(std::mt19937_64& gen) {
+    std::vector<unsigned> a{0, std::numeric_limits<unsigned>::max()};
+    for (std::uint64_t p = 1; p <= 1000000000; p *= 10)
+        a.insert(a.end(), {unsigned(p) - 1, unsigned(p), unsigned(p) + 1});
+    for (int i = 0; i < 30001; ++i) a.push_back(unsigned(gen()));
+    std::string input, expected;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        auto digits = std::to_string(a[i]);
+        if (i) input += (i % 37 ? " " : "\t\r\n ");
+        if (i % 41 == 0) input += '+';
+        if (i % 113 == 0) input.append(12, '0');
+        input += digits;
+        expected += digits + '|';
+    }
+    expected.back() = '\n';
+    check_stream(input, expected, [&](FastIO& io) {
+        std::vector<unsigned> b(a.size());
+        assert(io.read(b) && b == a);
+        io.write_range(b, '|');
+    });
+    check_stream(input, "", [&](FastIO& io) {
+        std::vector<unsigned> b(a.size() + 2, 42);
+        assert(!io.read(b) && b.back() == 42 && b[a.size()] == 42);
+        b.resize(a.size());
+        assert(b == a);
+    });
+}
+
 int main() {
     std::mt19937_64 gen(20261226);
     check_numbers<std::int8_t>(gen);
@@ -65,6 +93,7 @@ int main() {
     check_numbers<std::uint32_t>(gen);
     check_numbers<std::int64_t>(gen);
     check_numbers<std::uint64_t>(gen);
+    check_unsigned_batch(gen);
 
     constexpr int cap = 1 << 16;
     check_stream("", "", [](FastIO&) {});
