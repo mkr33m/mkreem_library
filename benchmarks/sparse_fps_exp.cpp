@@ -145,6 +145,22 @@ struct Trial : sparse_fps_detail::Block16 {
             pack(right[h],b);
         }
     }
+    template<bool Fast, bool Four, bool Delay, class Mint>
+    __attribute__((target("avx2")))
+    void next(Mint* dst, int n, const Mint* inv) const {
+        alignas(32) Mint state[16]{};
+        state[15]=1;
+        for(int i=0;i<n;i+=16) {
+            transform<false,Fast>(state,state+16,inv+i,16);
+            if constexpr (Delay) __builtin_memcpy(dst+i, state, 64);
+            else if constexpr (Four) transform<true,Fast>(dst+i,state,inv+i,16);
+            else apply<false>(dst+i,state,inv+i,16);
+        }
+        if constexpr(Delay) for(int i=0;i<n;i+=16) {
+            if constexpr(Four) transform<true,Fast>(dst+i,dst+i,inv+i,16);
+            else apply<false>(dst+i,dst+i,inv+i,16);
+        }
+    }
 
 };
 struct Print : io::Output {
@@ -259,6 +275,59 @@ struct Print : io::Output {
         }
         if (n) buf[pos-1]='\n';
     }
+    template<int Kind, class Mint>
+    __attribute__((target("avx2")))
+    void fast(const std::vector<Mint>& a) {
+        const int n = int(a.size());
+        for (int i = 0; i < n;) {
+            const int end = i + std::min(1024, n - i);
+            if (pos + 11 * (end - i) > int(sizeof(buf))) flush();
+            char* p = buf + pos;
+            for (; i + 4 <= end; i += 4) {
+                __m128i v;
+                __builtin_memcpy(&v,a.data()+i,16);
+                if (_mm_movemask_epi8(_mm_cmplt_epi32(v,_mm_set1_epi32(10000000)))) {
+                    if(_mm_testz_si128(v,v)) {
+                        std::memcpy(p,"0 0 0 0 ",8);
+                        p+=8;
+                    } else {
+                        pos=int(p-buf);
+                        for(int j=0;j<4;++j) write(a[i+j].val(),' ');
+                        p=buf+pos;
+                    }
+                    continue;
+                }
+                auto x = _mm256_cvtepu32_epi64(v);
+                auto bytes = eight(x);
+                auto h = _mm256_srli_epi64(_mm256_mul_epu32(x, _mm256_set1_epi32(1441151881)), 57);
+                unsigned long long d[4], hi[4];
+                __builtin_memcpy(d,&bytes,32);
+                __builtin_memcpy(hi,&h,32);
+                #pragma GCC unroll 4
+                for(int j=0;j<4;++j) {
+                    if constexpr (Kind == 0) {
+                        *p=char('0'+hi[j]);
+                        p+=hi[j]!=0;
+                    } else if constexpr (Kind==1) {
+                        *p=char('0'+hi[j]);
+                        p+=a[i+j].val()>=100000000;
+                    } else if constexpr (Kind==2) {
+                        *p=char('0'+a[i+j].val()/100000000);
+                        p+=a[i+j].val()>=100000000;
+                    } else {
+                        *p=char('0'+hi[j]);
+                        p+=(hi[j]+15)>>4;
+                    }
+                    std::memcpy(p,d+j,8);
+                    p[8]=' ';
+                    p+=9;
+                }
+            }
+            pos=int(p-buf);
+            for (;i<end;++i) write(a[i].val(),' ');
+        }
+        if(n) buf[pos-1]='\n';
+    }
 
 };
 const int n = 1000000;
@@ -287,6 +356,10 @@ int main() {
         direct.prepare(b);
         t.prepare(b);
         t.compose<M>(d);
+        Trial plain=t;
+        for(int j=0;j<8;++j) std::swap(plain.left[j],plain.left[15-j]);
+        Trial four=plain;
+        four.rearrange();
         Trial a3=direct;
         a3.rearrange();
         for(int j=d;j<16;++j) a3.left[j]=Trial::Column{};
@@ -295,7 +368,7 @@ int main() {
         int len = (n-1)/16*16;
         std::vector<int> order={0,1,2,3,4,5,6,7,8,9,10,11,12,13};
         Bench table[14];
-        const char* names[]={"total","inverse","blocks","4row","4rowMul","fixed","fixedMul","memory","output","tri","quad","simd","simd2","quad64"};
+        const char* names[]={"total","inverse","blocks","directT","divideT","4rowT","4rowDivT","delay","output","top","cmp","scalar","plus","simd"};
         for(int r=0;r<rep;++r) {
             std::shuffle(order.begin(),order.end(),gen);
             for(int v : order) {
@@ -320,25 +393,17 @@ int main() {
                         direct.apply<false>(g.data()+i, tmp, inv.data()+i-1,16);
                     }
                 }
-                if(v==3) a3.cube<false,0>(g.data()+1,len,inv.data(),d);
-                if(v==4) a3.cube<true,0>(g.data()+1,len,inv.data(),d);
-                if(v==5) {
-                    if(d==10) a3.cube<false,10>(g.data()+1,len,inv.data(),d);
-                    else if(d==4) a3.cube<false,4>(g.data()+1,len,inv.data(),d);
-                    else a3.cube<false,16>(g.data()+1,len,inv.data(),d);
-                }
-                if(v==6) {
-                    if(d==10) a3.cube<true,10>(g.data()+1,len,inv.data(),d);
-                    else if(d==4) a3.cube<true,4>(g.data()+1,len,inv.data(),d);
-                    else a3.cube<true,16>(g.data()+1,len,inv.data(),d);
-                }
-                if(v==7) t.chain<true,false>(g.data()+1,len,inv.data(),state);
+                if(v==3) plain.next<false,false,false>(g.data()+1,len,inv.data());
+                if(v==4) plain.next<true,false,false>(g.data()+1,len,inv.data());
+                if(v==5) four.next<false,true,false>(g.data()+1,len,inv.data());
+                if(v==6) four.next<true,true,false>(g.data()+1,len,inv.data());
+                if(v==7) four.next<true,true,true>(g.data()+1,len,inv.data());
                 if(v==8) printer.write_many(want,' ');
-                if(v==9) printer.format<0>(want);
-                if(v==10) printer.format<1>(want);
-                if(v==11) printer.format<2>(want);
-                if(v==12) printer.format<3>(want);
-                if(v==13) printer.format<4>(want);
+                if(v==9) printer.fast<0>(want);
+                if(v==10) printer.fast<1>(want);
+                if(v==11) printer.fast<2>(want);
+                if(v==12) printer.fast<3>(want);
+                if(v==13) printer.format<3>(want);
                 if(v>=8) printer.flush();
                 auto stop=Clock::now();
                 table[v].a[r]=std::chrono::duration<double,std::milli>(stop-start).count();
