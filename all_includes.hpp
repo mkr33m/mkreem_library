@@ -134,6 +134,7 @@
 #include "Math/SternBrocot.hpp"
 #include "Math/XorBasis.hpp"
 #include "Math/bitwise_convolution.hpp"
+#include "Math/convolution.hpp"
 #include "Math/divisor_transform.hpp"
 #include "Math/enum_divisors.hpp"
 #include "Math/extended_gcd.hpp"
