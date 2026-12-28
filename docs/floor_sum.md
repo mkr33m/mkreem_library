@@ -78,7 +78,7 @@ constexpr unsigned long long mod_sum(long long n, long long m, long long a, long
 - `floor_sum` は、厳密値の下位 64 bit を符号付きの `long long` として読んだ値です。厳密値が `long long` に収まれば、それがそのまま返ります。$0\le a,b<m$ なら厳密値は 0 以上 $n(n-1)/2$ 以下で、必ず収まります。$a$ が大きい、または負のときは収まらないことがあり、その場合は $2^{64}$ を法とした値です。収まるか分からないときは `floor_sum_128` を使います。
 - `floor_sum_128` は、入力範囲のすべてで厳密な値を返します。厳密値の絶対値は $2^{127}$ 未満です。`__int128_t` は GCC / Clang の拡張型です。
 - `mod_sum` の和は $n(m-1)$ 以下で $2^{64}$ 未満なので、`unsigned long long` に必ず収まり、常に厳密です。内部では $a\,n(n-1)/2+bn-m\cdot(\text{床和の下位 64 bit})$ を $2^{64}$ を法として計算します。
-- 区間 $i=l,\dots,r-1$ の和は `floor_sum(r - l, m, a, a * l + b)` で求められます。$r-l<2^{32}$ と、$al+b$ が `long long` に収まることが必要です。$i=1,\dots,n$ なら $l=1$ とみなして `floor_sum(n, m, a, a + b)` です。
+- 区間 $i=l,\dots,r-1$ の和は `floor_sum(r - l, m, a, b')`（$b'=al+b$）で求められます。$r-l<2^{32}$ と、$b'$ が `long long` に収まることが必要です。$al+b$ が収まっても、`a * l` 単独が `long long` をあふれることがあります。`__int128_t(a) * l + b` で計算し、`LLONG_MIN` 以上 `LLONG_MAX` 以下であることを確かめてから `long long` に変換してください。$i=1,\dots,n$ なら $l=1$ で、$b'=a+b$ も同じ注意が必要です。
 - 3 つとも `constexpr` で、`static_assert` の中でも使えます。$m\ge2^{32}$ や $n<0$ は扱えません。
 
 時間は $O(1+\log m)$ で、追加空間は $O(1)$ です。反復は高々 $\lfloor\log_2 m\rfloor+1$ 回で、1 回あたり 32 bit の除算 3 回と数回の乗算です。$n=0$ や、正規化後の端点の値 $an+b$ が $m$ 未満のときは、反復せずに終わります。
@@ -105,11 +105,11 @@ $$F(q,a,m,r)=k\frac{q(q-1)}{2}+tq+F(q,a,u,r')$$
 
 **両端の余り。** 新しい問題の始点側の余りは $r'$ で、終点 $j=q$ 側の余りは元の $b$ を $a$ で割った余り $b\bmod a$ です。終点の商も $n-kq-t+\lfloor b/a\rfloor$ と求まります。次の反復の $q$ を、$an+b$ のような 64 bit の値から計算し直す必要はありません。反復内の除算は $m/a$、$r/a$、$b/a$ の 3 つで、すべて 32 bit で互いに独立です。
 
-**折り返し。** $u>a-u$ のときは、添字を $j\mapsto q-j$ と逆順にして、傾きを $u$ から $a-u$ に置き換えます。和の差は、$q$ と元の終点の商だけで決まる式になるので、加算で補正できます。このとき始点側と終点側の余りが入れ替わり、終点の商は $q$ から元の終点の商を引いた値になります。次の傾きは $\min(u,a-u)\le a/2$ なので、傾きは反復ごとに半分以下になり、反復は高々 $\lfloor\log_2 m\rfloor+1$ 回で終わります。
+**折り返し。** $u>a-u$ のときは、添字 $j=1,\dots,q-1$ を $j\mapsto q-j$ と逆順にして、傾きを $u$ から $a-u$ に置き換えます。$j=0$ の項の寄与は 0 なので、折り返す対象に含めません。実装が持つ $H=2F-q(n-1)+n$ は、折り返しの前後で変わりません。補正は反復ごとの加算だけで済みます。このとき始点側と終点側の余りが入れ替わり、終点の商は $q$ から元の終点の商を引いた値になります。次の傾きは $\min(u,a-u)\le a/2$ なので、傾きは反復ごとに半分以下になり、反復は高々 $\lfloor\log_2 m\rfloor+1$ 回で終わります。
 
 **値の保持。** 補正式に $1/2$ が現れるので、反復中は $2F$ を $2^{64}$ を法として足し、最後に 2 で割ります。$0\le a,b<m$ なら $2F\le n(n-1)<2^{64}$ なので、法を取っても $2F$ は厳密に復元できます。正規化で足す項は、`floor_sum` と `mod_sum` では $2^{64}$ を法として、`floor_sum_128` では `__int128_t` で足します。
 
 ## 検証
 
-- [tests/acl_math.cpp](https://mkr33m.github.io/mkreem_library/tests/acl_math.cpp.html) は、$n\le64$ では愚直な和と、それより大きい $n$ では正規化した係数の `atcoder::floor_sum` と比べます。$a,b$ は `LLONG_MIN`、`LLONG_MAX` などの境界値と乱数、$m$ は 1 から `UINT32_MAX`、$n$ は 0 から $2^{32}-1$ までです。`floor_sum_128` と `mod_sum` の値、`floor_sum` と `atcoder::floor_sum` の一致を確かめます。
+- [tests/acl_math.cpp](https://github.com/mkr33m/mkreem_library/blob/main/tests/acl_math.cpp)（通常の回帰テストで、公開 HTML には含まれません）は、$n\le64$ では愚直な和と、それより大きい $n$ では正規化した係数の `atcoder::floor_sum` と比べます。$a,b$ は `LLONG_MIN`、`LLONG_MAX` などの境界値と乱数、$m$ は 1 から `UINT32_MAX`、$n$ は 0 から $2^{32}-1$ までです。`floor_sum_128` と `mod_sum` の値、`floor_sum` と `atcoder::floor_sum` の一致を確かめます。
 - Library Checker の [Sum of Floor of Linear](https://judge.yosupo.jp/problem/sum_of_floor_of_linear) を、[sum_of_floor_of_linear.test.cpp](https://mkr33m.github.io/mkreem_library/tests/verify/math/sum_of_floor_of_linear.test.cpp.html) で `math::floor_sum` を使って検証しています。
