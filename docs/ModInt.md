@@ -225,27 +225,25 @@ ACL の `atcoder::modint` 系は、名前を次のように置き換えます。
 
 置き換えるときの注意です。
 
-- ACL の型とは別の型です。ACL の `modint` を要求する関数（`atcoder::convolution` の `modint` 版など）や、ACL の内部の型判定には直接渡せません。`val()` で整数に直して渡し、結果を `T` に戻します。
+- ACL の型とは別の型です。ACL の `modint` を要求する関数（`atcoder::convolution` の `modint` 版など）や、ACL の内部の型判定には直接渡せません。畳み込みは、下のようにこのライブラリの `::convolution` を使います。
 - 自分で定義した `operator<<`・`operator>>` が置き換え後の型に一致すると、曖昧になりコンパイルエラーです。その定義は削除してください。
 - `ModInt` と `atcoder::modint` はどちらも `Id` が $-1$ ですが、法は別々に管理されます。法を変えるなら、それぞれに `set_mod` が必要です。どちらも既定の法 $998244353$ のままなら、`set_mod` は不要です。
 - `using namespace atcoder;` と `using namespace modular;` を同時に書くと、`modint` などの名前が曖昧になります。
 
-NTT で畳み込む例です。`M = 998244353` なら次のように ACL の整数版の `convolution` に渡せます。
+畳み込みの例です。[Math/convolution.hpp](https://mkr33m.github.io/mkreem_library/Math/convolution.hpp.html) の `::convolution(a, b)` には、固定法・動的法の `std::vector<T>` をそのまま渡せ、整数への変換は要りません。動的法では、呼ぶ時点の `T::mod()` で計算します。
 
 ```cpp
-#include <atcoder/convolution>
-#include <cstddef>
+#include <cassert>
 #include <vector>
 #include "Math/ModInt.hpp"
+#include "Math/convolution.hpp"
 
-using mint = ModInt998244353;
-
-std::vector<mint> convolve(const std::vector<mint>& a, const std::vector<mint>& b) {
-    std::vector<unsigned> x(a.size()), y(b.size());
-    for (std::size_t i = 0; i < a.size(); ++i) x[i] = a[i].val();
-    for (std::size_t i = 0; i < b.size(); ++i) y[i] = b[i].val();
-    const std::vector<unsigned> z = atcoder::convolution<998244353>(x, y);
-    return std::vector<mint>(z.begin(), z.end());
+int main() {
+    using mint = ModInt998244353;
+    const std::vector<mint> a{1, 2, 3}, b{4, 5};
+    const std::vector<mint> c = ::convolution(a, b);   // (1+2x+3x^2)(4+5x)
+    assert(c.size() == 4);
+    assert(c[0] == 4 && c[1] == 13 && c[2] == 22 && c[3] == 15);
 }
 ```
 
@@ -255,7 +253,7 @@ std::vector<mint> convolve(const std::vector<mint>& a, const std::vector<mint>& 
 
 - [Matrix](https://mkr33m.github.io/mkreem_library/Math/Matrix.hpp.html)、[MatrixProduct](https://mkr33m.github.io/mkreem_library/Math/MatrixProduct.hpp.html)、[SparseMatrix](https://mkr33m.github.io/mkreem_library/Math/SparseMatrix.hpp.html)、[LinearAlgebra](https://mkr33m.github.io/mkreem_library/Math/LinearAlgebra.hpp.html): 行列積の専用処理は、演算が既定の `AddMulOps` で、法が固定で、行列の寸法などの条件を満たすときに使われます（条件は MatrixProduct のページを参照）。行列式・逆行列などの消去は素数の法が前提で、固定法ではコンパイル時に、動的法では実行時に素数かを検査します（動的法で素数でなければ `std::domain_error`）。
 - [zeta_mobius](https://mkr33m.github.io/mkreem_library/Math/zeta_mobius.hpp.html): 固定法の `StaticModInt` が高速な経路の対象です（条件はそのページを参照）。動的法は汎用の経路で動きます。
-- [LinearRecurrence](https://mkr33m.github.io/mkreem_library/Math/LinearRecurrence.hpp.html): 固定法・動的法のどちらも使えます。このライブラリの型から ACL の型への変換は、同じ法で ACL の `convolution` を呼ぶ分岐と、AVX2 を使わずに ACL のバタフライを使う NTT（`MKREEM_RECURRENCE_PORTABLE` を定義したときなど）で行われます。`mul` の小さいサイズの直接積では変換しません。漸化式のコード自体は ACL に依存するため、使う提出には ACL が必要です。`ModInt.hpp` 単体が ACL に依存しないことは変わりません。
+- [LinearRecurrence](https://mkr33m.github.io/mkreem_library/Math/LinearRecurrence.hpp.html): 固定法・動的法のどちらも使えます。畳み込みには、[convolution](https://mkr33m.github.io/mkreem_library/Math/convolution.hpp.html) と共通の NTT を使います。`LinearRecurrence` のコード自体は ACL の `modint` ヘッダーに依存するため、使う提出には ACL が必要です。`ModInt.hpp` 単体が ACL に依存しないことは変わりません。
 - [Binom](https://mkr33m.github.io/mkreem_library/Math/Binom.hpp.html): `BinomMod<ModInt998244353>` のように渡せます。動的法の `BinomMod` は、法を変えたら作り直してください。
 
 ## Verify
