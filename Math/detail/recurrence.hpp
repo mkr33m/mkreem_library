@@ -9,11 +9,22 @@
 #include <vector>
 
 #include "modint_traits.hpp"
-#include "recurrence_ntt.hpp"
+#include "../convolution.hpp"
+#include "../../ac-library/atcoder/modint.hpp"
 
 namespace recurrence_detail {
 using std::size_t;
 using U64 = std::uint64_t;
+#ifdef MKREEM_RECURRENCE_PORTABLE
+inline constexpr bool simd = false;
+#else
+inline constexpr bool simd = true;
+#endif
+
+// spectral の twist と同じ原始根を使い、z と -z が隣り合う順に変換する。
+template<class T>
+using Ntt = convolution_detail::Ntt<T::mod(), atcoder::internal::primitive_root<T::mod()>, T, simd>;
+
 template<class T> using Poly = std::vector<T>;
 template<class T> inline constexpr bool mint = atcoder::internal::is_modint<T>::value ||
     modular::detail::fixed<T> || modular::detail::dynamic<T>;
@@ -52,64 +63,31 @@ T dot(const T* a, const T* b, size_t len) {
     }
 }
 
-template<int P, class T>
-auto converted_product(const Poly<T>& a, const Poly<T>& b) {
-    using M = atcoder::static_modint<P>;
-    Poly<M> x(a.size()), y(b.size());
-    for (size_t i = 0; i < a.size(); ++i) x[i] = a[i].val();
-    for (size_t i = 0; i < b.size(); ++i) y[i] = b[i].val();
-    return atcoder::convolution(std::move(x), std::move(y));
-}
-
-// 通常の積は 2^23 (2^31-1)^2 未満。符号付きの積は 2^22+1 項までに制限し、
+// 符号付きの積は 2^22+1 項までに制限し、
 // 絶対値を 3 素数の積の 1/3 未満にして最上位の桁から符号を判定する。
 template<class T>
 struct Garner {
-    static constexpr int p = 167772161, q = 469762049, r = 754974721;
+    static constexpr int p = convolution_detail::p, q = convolution_detail::q, r = convolution_detail::r;
     using Q = atcoder::static_modint<q>;
     using R = atcoder::static_modint<r>;
-    const Q ip = Q(p).inv();
-    const R ipq = (R(p) * q).inv();
     const T pq = T(p) * T(q);
     T combine(atcoder::static_modint<p> x, Q y, R z, bool centered = false) const {
-        const auto u = x.val();
-        const auto w = ((y - u) * ip).val();
-        int h = int(((z - u - R(p) * w) * ipq).val());
+        const auto lo = convolution_detail::low(x.val(), y.val());
+        int h = int(convolution_detail::high(lo, z.val()));
         if (centered && h > r / 2) h -= r;
-        return T(u + U64(p) * w) + pq * T(h);
+        return T(lo) + pq * T(h);
     }
 };
-
-template<class T>
-Poly<T> crt_product(const Poly<T>& a, const Poly<T>& b) {
-    const Garner<T> crt;
-    const auto x = converted_product<Garner<T>::p>(a, b);
-    const auto y = converted_product<Garner<T>::q>(a, b);
-    const auto z = converted_product<Garner<T>::r>(a, b);
-    Poly<T> v(x.size());
-    for (size_t i = 0; i < x.size(); ++i) v[i] = crt.combine(x[i], y[i], z[i]);
-    return v;
-}
 
 template<class T>
 Poly<T> mul(const Poly<T>& a, const Poly<T>& b) {
     if (a.empty() || b.empty()) return {};
     const size_t len = a.size() + b.size() - 1;
     if constexpr (mint<T>) {
-        if constexpr (ntt_limit<T>() >= 128) {
-            if (len <= ntt_limit<T>() && std::min(a.size(), b.size()) > 60) {
-                if constexpr (atcoder::internal::is_static_modint<T>::value) {
-                    return atcoder::convolution(a, b);
-                } else {
-                    const auto c = converted_product<T::mod()>(a, b);
-                    Poly<T> v(len);
-                    for (size_t i = 0; i < len; ++i) v[i] = T::raw(c[i].val());
-                    return v;
-                }
-            }
+        if (len <= (1u << 24) || len <= ntt_limit<T>()) {
+            constexpr auto mod = convolution_detail::FixedMod<T>::value;
+            return convolution_detail::modular<mod, simd>(a, b, T::mod());
         }
-        if (len <= (1u << 24) && std::min(a.size(), b.size()) > 256)
-            return crt_product(a, b);
     }
     Poly<T> v(len, T(0));
     for (size_t i = 0; i < a.size(); ++i)
@@ -154,7 +132,7 @@ Poly<T> ntt_weights(Poly<T> w, const Poly<T>& c, U64 n, int bits) {
     const size_t d = w.size();
     size_t len = 1;
     while (len < 2 * d) len *= 2;
-    Ntt<T> ntt(static_cast<int>(len));
+    Ntt<T> ntt;
     auto q = denominator(c);
     auto inv = inverse_series(q, d);
     std::reverse(q.begin(), q.end());
@@ -281,7 +259,6 @@ struct CrtStep {
     using M = atcoder::static_modint<Mod>;
     Ntt<M> ntt;
     Poly<M> a, b;
-    explicit CrtStep(int len) : ntt(len) {}
 
     template<class T>
     void run(const Poly<T>& p, const Poly<T>& q, size_t len, size_t bit, size_t keep) {
@@ -311,9 +288,9 @@ T crt_nth(Poly<T> p, Poly<T> q, U64 n) {
     size_t len = 1;
     while (len < 2 * p.size()) len *= 2;
     const Garner<T> crt;
-    CrtStep<Garner<T>::p> x{int(len)};
-    CrtStep<Garner<T>::q> y{int(len)};
-    CrtStep<Garner<T>::r> z{int(len)};
+    CrtStep<Garner<T>::p> x;
+    CrtStep<Garner<T>::q> y;
+    CrtStep<Garner<T>::r> z;
     while (p.size() > 512 && n) {
         while (len >= 4 * p.size()) len /= 2;
         const size_t keep = n / 2 < p.size() ? size_t(n / 2 + 1) : p.size();
@@ -331,7 +308,7 @@ T crt_nth(Poly<T> p, Poly<T> q, U64 n) {
     return quadratic(std::move(p), std::move(q), n);
 }
 
-// 変換領域の Bostan–Mori 法。ACL の出力はビット反転順で、z と -z が隣り合う。
+// 変換領域の Bostan–Mori 法。NTT の出力はビット反転順で、z と -z が隣り合う。
 // 偶数番の根の値を残し、半分の長さの逆変換と正変換で奇数番だけを補う。
 template<class T>
 T spectral(Poly<T> p, Poly<T> q, U64 n) {
@@ -352,7 +329,7 @@ T spectral(Poly<T> p, Poly<T> q, U64 n) {
 
     p.resize(2 * m);
     q.resize(2 * m);
-    Ntt<T> ntt(int(2 * m));
+    Ntt<T> ntt;
     ntt.transform(p);
     ntt.transform(q);
     auto extend = [&](Poly<T>& f, bool denominator) {
