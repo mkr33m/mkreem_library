@@ -1,10 +1,3 @@
-if grep -qw avx2 /proc/cpuinfo; then
-    grep -m1 'model name' /proc/cpuinfo
-    g++ --version
-    g++ -std=c++20 -O3 -mavx2 -DNDEBUG -I. benchmarks/sparse_fps_exp.cpp -o "$RUNNER_TEMP/sparse-exp"
-    "$RUNNER_TEMP/sparse-exp" >/dev/null
-fi
-
 g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -I. -Iac-library \
     -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/modint.cpp -o "$RUNNER_TEMP/modint"

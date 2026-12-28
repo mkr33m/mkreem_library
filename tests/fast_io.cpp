@@ -36,6 +36,16 @@ void check_numbers(std::mt19937_64& gen) {
     constexpr auto lo = std::numeric_limits<T>::min(), hi = std::numeric_limits<T>::max();
     std::uniform_int_distribution<Wide> dist(lo, hi);
     std::vector<T> values{lo, hi, 0, 1, 9, 10, 99, 100};
+    if constexpr (sizeof(T) >= 4) {
+        // 4 桁ごとの境目を含め、十進の桁数が変わる前後を調べる。
+        for (Wide p = 1000;; p *= 10) {
+            for (Wide x : {p - 1, p, p + 1}) {
+                values.push_back(T(x));
+                if constexpr (std::is_signed_v<T>) values.push_back(T(-x));
+            }
+            if (p > hi / 10) break;
+        }
+    }
     for (int i = 0; i < 12000; ++i) values.push_back(T(dist(gen)));
     std::string input, expected;
     for (T x : values) {
@@ -54,6 +64,8 @@ void check_numbers(std::mt19937_64& gen) {
             io.write(y, '|');
         }
     });
+    expected.back() = '!';
+    check_stream("", expected, [&](FastIO& io) { io.write_range(values, '|', '!'); });
 }
 
 void check_unsigned_batch(std::mt19937_64& gen) {
@@ -110,6 +122,40 @@ void check_signed_batch(std::mt19937_64& gen) {
     });
 }
 
+void check_signed_pairs() {
+    // 1〜10 桁と符号の組を、2 個ずつ読む場合とまとめて読む場合で比較する。
+    std::string input;
+    std::vector<int> values;
+    auto add = [&](int k) {
+        std::string s("1234567890", k % 10 + 1);
+        if (k >= 10) s.insert(s.begin(), k < 20 ? '-' : '+');
+        input += s;
+        values.push_back(std::stoi(s));
+    };
+    for (int i = 0; i < 30; ++i) {
+        for (int j = 0; j < 30; ++j) {
+            add(i);
+            input += ' ';
+            add(j);
+            input += j == 29 ? "\r\n\t " : "\n";
+        }
+    }
+    input += "-0000000000000000000000000000017";
+    check_stream(input, "", [&](FastIO& io) {
+        int a = 0, b = 0;
+        for (std::size_t i = 0; i < values.size(); i += 2) {
+            assert(io.read(a, b) && a == values[i] && b == values[i + 1]);
+        }
+        b = 42;
+        assert(!io.read(a, b) && a == -17 && b == 42);
+    });
+    check_stream(input, "", [&](FastIO& io) {
+        std::vector<int> a(values.size());
+        int last = 0;
+        assert(io.read(a, last) && a == values && last == -17);
+    });
+}
+
 void check_dense_unsigned(std::mt19937_64& gen) {
     // 8 個を 1 組とし、7・8・9 桁の並び 3^8 通りを連結して読む。
     std::string input;
@@ -145,7 +191,20 @@ int main() {
     check_numbers<std::uint64_t>(gen);
     check_unsigned_batch(gen);
     check_signed_batch(gen);
+    check_signed_pairs();
     check_dense_unsigned(gen);
+
+    // 実際の高速経路を通るように先に 1 個読み、末尾にも 32 バイト以上残す。
+    check_stream("0 3 7 +4294967295 0 -2147483648 +2147483647 1 2 " + std::string(32, ' '),
+                 "", [](FastIO& io) {
+        unsigned u = 0, v = 0;
+        int a = 0, b = 0;
+        assert(io.read(u) && u == 0);
+        assert(io.read(u, v) && u == 3 && v == 7);
+        assert(io.read(u, v) && u == UINT32_MAX && v == 0);
+        assert(io.read(a, b) && a == INT32_MIN && b == INT32_MAX);
+        assert(io.read(a, a) && a == 2);
+    });
 
     constexpr int cap = 1 << 16;
     check_stream("", "", [](FastIO&) {});

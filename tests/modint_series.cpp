@@ -1,6 +1,8 @@
 #include "Math/BinomPrimeBatch.hpp"
 #include "Math/SparseFPSExp.hpp"
+#include "verify/modint/yosupo_io.hpp"
 #include <atcoder/modint>
+#include <string>
 #include <cassert>
 #include <climits>
 #include <random>
@@ -104,7 +106,25 @@ void check_low_degree() {
     }
 }
 
+// 4 要素の組の途中に短い値がある場合、桁境界、ゼロだけの組、バッファの端数を確認。
+void check_output() {
+    std::vector<M> a{0, 0, 0, 0, 9999999, 10000000, 99999999, 100000000,
+                     10000001, 998244352, 10000999, 900000000};
+    std::mt19937 random(693);
+    for (int i = 0; i < 4096; ++i) a.emplace_back(random());
+    for (int tail = 0; tail < 4; ++tail) {
+        std::string expected;
+        for (M x : a) expected += std::to_string(x.val()) + ' ';
+        expected.back() = '\n';
+        io::out.write_many(a, ' ');
+        assert(std::string(io::out.buf, io::out.pos) == expected);
+        io::out.pos = 0;
+        a.pop_back();
+    }
+}
+
 int main() {
+    check_output();
     check_low_degree<M>();
     check_low_degree<StaticModInt<1073741789>>();
     expect_throw<std::invalid_argument>([] { (void)BinomPrimeBatch<M>{-1}; });
