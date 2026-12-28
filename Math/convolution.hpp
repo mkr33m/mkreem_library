@@ -393,9 +393,10 @@ std::vector<T> convolution(const std::vector<T>& a, const std::vector<T>& b) {
 }
 
 // 両方が移動可能で、前もって変換長分の容量があれば入力領域をそのまま使う。
-template<unsigned Mod = 998244353, class T,
-         std::enable_if_t<std::is_same_v<T, std::uint32_t>, int> = 0>
-std::vector<T> convolution(std::vector<T>&& a, std::vector<T>&& b) {
+template<unsigned Mod = 998244353>
+std::vector<std::uint32_t> convolution(std::vector<std::uint32_t>&& a,
+                                       std::vector<std::uint32_t>&& b) {
+    static_assert(1 <= Mod && Mod <= 2147483647);
     constexpr unsigned cap = convolution_detail::capacity<Mod>;
     if constexpr (cap && Mod < (1u << 30)) {
         using F = convolution_detail::Ntt<Mod>;

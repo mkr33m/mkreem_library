@@ -67,6 +67,8 @@ template<int Mod>
 void check_move(int n, int m) {
     auto a = values<unsigned>(n), b = values<unsigned>(m);
     const auto expected = naive(a, b, Mod);
+    auto product = &::convolution<Mod, unsigned>;
+    assert(product(a, b) == expected);
     const auto square = naive(a, a, Mod);
     a.reserve(2048);
     b.reserve(2048);
