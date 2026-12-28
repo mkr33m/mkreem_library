@@ -104,6 +104,38 @@ void randomized() {
     }
 }
 
+// 両端だけ単位容量の網。中央には左右をまたがない辺や中継頂点も含める。
+void unit_terminals() {
+    std::mt19937 rng(17421);
+    constexpr int k = 12, s = 2 * k + 1, t = s + 1;
+    for (int trial = 0; trial < 1000; ++trial) {
+        MaxFlow<int> g(t + 1);
+        vector<Arc> arcs;
+        auto add = [&](int u, int v, int c) {
+            g.add_edge(u, v, c);
+            arcs.push_back({u, v, c});
+        };
+        for (int i = 0; i < k; ++i) {
+            add(s, i, 1);
+            add(i + k, t, 1);
+        }
+        for (int i = 0; i < 24; ++i) add(rng() % k, k + rng() % k, rng() % 4);
+        for (int i = 0; i < 32; ++i) add(rng() % s, rng() % s, rng() % 4);
+        const int limit = trial % (k + 1);
+        int a = g.flow(s, t, limit);
+        auto partial = g;
+        int b = g.flow(s, t);
+        int opt = a + b;
+        // 容量、保存則、カットとの一致で最適性を検証する。
+        assert(a == std::min(opt, limit));
+        check(partial, s, t, arcs, a, opt);
+        check(g, s, t, arcs, opt, opt);
+        g.reset();
+        assert(g.flow(s, t) == opt);
+        check(g, s, t, arcs, opt, opt);
+    }
+}
+
 template<class Cap>
 void limits() {
     const Cap hi = std::numeric_limits<Cap>::max();
@@ -132,6 +164,7 @@ int main() {
     single.min_cut(0);
     assert(single.get_edge(0).flow == 3 && single.get_edge(2).cap == 1);
     randomized();
+    unit_terminals();
     limits<long long>();
     limits<unsigned long long>();
 

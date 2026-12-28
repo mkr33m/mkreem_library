@@ -70,9 +70,10 @@ private:
             int v = q[f.first];
             for (unsigned i = start_[v]; i < start_[v + 1]; ++i) {
                 const Arc& e = arcs_[i];
+                if (step == 1 && !e.cap) continue;
                 int d = level[e.to];
                 if (step == 1 ? d > 0 : d < 0) continue;
-                if (!(step == 1 ? e.cap : arcs_[e.rev].cap)) continue;
+                if (step == -1 && !arcs_[e.rev].cap) continue;
                 if (d) return true;
                 level[e.to] = f.depth + step;
                 q[f.last] = e.to;
@@ -81,6 +82,101 @@ private:
         }
         f.depth += step;
         return false;
+    }
+
+    // 始点側と終点側の隣接頂点が重複せず、端の残余容量が全て 1 の場合。
+    // s→左→右→t の部分だけで初期フローを作る。他の辺は後段の Dinic で扱う。
+    Cap seed(int s, int t, Cap limit, int* label, unsigned* port, int* q) {
+        if (start_[s + 1] - start_[s] < 8 || start_[t + 1] - start_[t] < 8) return 0;
+        // label は左側が -1、右側が正、その他が 0。
+        for (int v : {s, t}) {
+            for (unsigned i = start_[v]; i < start_[v + 1]; ++i) {
+                unsigned j = v == s ? i : arcs_[i].rev;
+                int u = arcs_[i].to;
+                if (arcs_[j].cap != 1 || u == s || u == t || label[u]) return 0;
+                label[u] = v == s ? -1 : 1;
+                if (v == t) port[u] = j;
+            }
+        }
+        constexpr unsigned none = ~0u;
+        int n = size();
+        std::vector<unsigned> mate(n, none);
+        Cap sent = 0;
+        std::vector<int> unmatched;
+        for (unsigned i = start_[s]; i < start_[s + 1]; ++i) {
+            int u = arcs_[i].to;
+            for (unsigned j = start_[u]; j < start_[u + 1]; ++j) {
+                int v = arcs_[j].to;
+                if (label[v] == 1 && mate[v] == none && arcs_[j].cap) {
+                    mate[u] = mate[v] = j;
+                    ++sent;
+                    break;
+                }
+            }
+            if (sent == limit) break;
+            if (mate[u] == none && start_[u + 1] - start_[u] > 1) unmatched.push_back(u);
+        }
+        // 右側の空きまでの交互路の長さを再計算。走査量を制限し、全体で O(n+m) に抑える。
+        for (int phase = 0; phase < 16 && !unmatched.empty() && sent < limit; ++phase) {
+            int tail = 0;
+            for (unsigned i = start_[t]; i < start_[t + 1]; ++i) {
+                int v = arcs_[i].to;
+                label[v] = mate[v] == none ? 1 : n;
+                if (mate[v] == none && start_[v + 1] - start_[v] > 1) q[tail++] = v;
+            }
+            for (int p = 0; p < tail; ++p) {
+                int v = q[p];
+                for (unsigned i = start_[v]; i < start_[v + 1]; ++i) {
+                    int u = arcs_[i].to;
+                    if (label[u] != -1 || mate[u] == none || !arcs_[arcs_[i].rev].cap) continue;
+                    int w = arcs_[mate[u]].to;
+                    if (label[w] == n) {
+                        label[w] = label[v] + 1;
+                        q[tail++] = w;
+                    }
+                }
+            }
+            if (!tail) break;
+            long long budget = edge_count() / 2;
+            while (budget > 0 && !unmatched.empty() && sent < limit) {
+                int u = unmatched.back();
+                unmatched.pop_back();
+                // 最も近い候補に割り当て、その相手を次に処理。次点から距離を更新する。
+                int best = n, second = n;
+                unsigned edge_id = none;
+                for (unsigned i = start_[u]; i < start_[u + 1]; ++i) {
+                    int d = label[arcs_[i].to];
+                    if (d <= 0 || !arcs_[i].cap) continue;
+                    if (d < best) {
+                        second = best;
+                        best = d;
+                        edge_id = i;
+                    } else if (d < second) second = d;
+                }
+                budget -= start_[u + 1] - start_[u];
+                if (edge_id == none) continue;
+                int v = arcs_[edge_id].to;
+                if (mate[v] == none) {
+                    ++sent;
+                } else {
+                    int w = arcs_[arcs_[mate[v]].rev].to;
+                    mate[w] = none;
+                    unmatched.push_back(w);
+                }
+                mate[u] = mate[v] = edge_id;
+                label[v] = second == n ? n : second + 1;
+            }
+        }
+        // 探索の打ち切り時も、実際に組になった経路だけを残余グラフに反映する。
+        for (unsigned i = start_[s]; i < start_[s + 1]; ++i) {
+            unsigned j = mate[arcs_[i].to];
+            if (j == none) continue;
+            for (unsigned k : {i, j, port[arcs_[j].to]}) {
+                --arcs_[k].cap;
+                ++arcs_[arcs_[k].rev].cap;
+            }
+        }
+        return sent;
     }
 
     struct Frame {
@@ -203,9 +299,9 @@ public:
         build();
         int n = size();
         std::vector<int> level(n), q(n);
-        std::vector<unsigned> cur;
+        std::vector<unsigned> cur(start_.size());
         std::vector<Frame> stack;
-        Cap total = 0;
+        Cap total = seed(s, t, limit, level.data(), cur.data(), q.data());
         while (total < limit) {
             std::fill(level.begin(), level.end(), 0);
             level[s] = 1;
