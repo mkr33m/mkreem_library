@@ -177,8 +177,9 @@ struct Output {
         auto g = _mm256_sub_epi32(u, _mm256_mullo_epi32(v, _mm256_set1_epi32(10000)));
         // 各 4 桁の値から /100 と %100、その後 /10 と %10 を取り出す。
         auto a = _mm256_srli_epi16(_mm256_mulhi_epu16(g, _mm256_set1_epi16(5243)), 3);
-        auto b = _mm256_sub_epi16(g, _mm256_mullo_epi16(a, _mm256_set1_epi16(100)));
-        auto c = _mm256_or_si256(a, _mm256_slli_epi32(b, 16));
+        // a + ((g - 100a) << 16) を 32 bit の乗算と加算でまとめて作る。
+        auto c = _mm256_add_epi32(_mm256_slli_epi32(g, 16),
+            _mm256_mullo_epi32(a, _mm256_set1_epi32(1 - (100 << 16))));
         auto t = _mm256_mulhi_epu16(c, _mm256_set1_epi16(6554));
         return _mm256_add_epi16(_mm256_set1_epi16(0x3030),
             _mm256_add_epi16(_mm256_slli_epi16(c, 8), _mm256_mullo_epi16(t, _mm256_set1_epi16(-2559))));

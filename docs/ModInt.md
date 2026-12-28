@@ -304,7 +304,7 @@ int main() {
 - [LinearRecurrence](https://mkr33m.github.io/mkreem_library/Math/LinearRecurrence.hpp.html): 固定法・動的法のどちらも使えます。畳み込みには、[convolution](https://mkr33m.github.io/mkreem_library/Math/convolution.hpp.html) と共通の NTT を使います。`LinearRecurrence` のコード自体は ACL の `modint` ヘッダーに依存するため、使う提出には ACL が必要です。`ModInt.hpp` 単体が ACL に依存しないことは変わりません。
 - [Binom](https://mkr33m.github.io/mkreem_library/Math/Binom.hpp.html): `BinomMod<ModInt998244353>` のように渡せます。動的法の `BinomMod` は、法を変えたら作り直してください。
 - [BinomPrimeBatch](https://mkr33m.github.io/mkreem_library/Math/BinomPrimeBatch.hpp.html): 素数の法で、多数の二項係数をまとめて求めます。`batch_inv` を使うのは AVX2 経路の分母だけで、通常経路は階乗と逆階乗の表から求めます。
-- [SparseFPSExp](https://mkr33m.github.io/mkreem_library/Math/SparseFPSExp.hpp.html): 疎な形式的冪級数の `exp` です。素数の法が前提です。AVX2 の直接計算（条件と、圧縮後の最大次数が 8 以下であることはそのページを参照）だけは、`inverse_table` と同じ内部処理で連続整数の逆元表を出力の配列に作り、計算済みの逆元を係数で順に上書きします。他の経路は `batch_inv` を内部で使います。公開 API、入出力、計算量は変わりません。
+- [SparseFPSExp](https://mkr33m.github.io/mkreem_library/Math/SparseFPSExp.hpp.html): 疎な形式的冪級数の `exp` です。素数の法が前提です。AVX2 の全経路（条件はそのページを参照）は、`inverse_table` と同じ内部処理で連続整数の逆元表を出力の配列に作り、計算済みの逆元を係数で順に上書きします。AVX2 以外のスカラー経路は `batch_inv` を内部で使います。公開 API、入出力、計算量は変わりません。
 
 ## Verify
 
