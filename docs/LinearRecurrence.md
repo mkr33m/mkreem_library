@@ -258,8 +258,8 @@ x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれ�
 
 自前の `StaticModInt<M>` を NTT に使うとき、AVX2 を使う変換は値をそのまま扱います。次の場合は、変換の前後で ACL の `static_modint<M>` に値を写します。
 
-- 通常の畳み込み（`mul`）。ACL の `convolution` を呼ぶため、常に変換します。
-- AVX2 を使わない変換。`MKREEM_RECURRENCE_PORTABLE` を定義したとき、CPU が AVX2 に対応しないとき、$m\ge2^{30}$ のとき、長さが 16 未満のときです。
+- 通常の畳み込み（`mul`）のうち、同じ法で ACL の `convolution` を呼ぶ分岐（法が NTT 向きで、積の長さが上限以下、かつ両方の長さが 60 を超えるとき）。この分岐では常に変換します。小さいサイズの直接積では変換しません。
+- AVX2 を使わない変換で、ACL のバタフライを呼ぶとき。`MKREEM_RECURRENCE_PORTABLE` を定義したとき、CPU が AVX2 に対応しないとき、$m\ge2^{30}$ のとき、長さが 16 未満のときです。
 
 3 素数 CRT は、法の種類にかかわらず ACL の型で畳み込みます。答えは変わりません。回帰テストの CI 用スクリプトは、通常の設定（GCC）と `-DMKREEM_RECURRENCE_PORTABLE`（Clang）の両方でビルドして実行する構成です。
 

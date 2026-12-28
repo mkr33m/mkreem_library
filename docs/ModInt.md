@@ -110,13 +110,14 @@ int main() {
 | `val()` | `unsigned`。値 $[0,M)$ |
 | `T::mod()` | `int`。法 |
 | `T::set_mod(int m)` | 動的な法のみ。`void`。$1\le m\le$ `INT_MAX` |
-| `+`、`-`、`*`、`/`、`+=`、`-=`、`*=`、`/=` | 片方が整数でもよい（`T(x)` に補正してから計算）。`/` は右辺が可逆であること |
+| `+`、`-`、`*`、`/` | 片方が整数でもよい（`T(x)` に補正してから計算）。`/` は右辺が可逆であること |
+| `+=`、`-=`、`*=`、`/=` | 左辺は `T` に限る（右辺は整数でもよい）。`/=` は右辺が可逆であること |
 | 単項 `+`、`-`、前置・後置の `++`、`--` | `++` は $M-1$ の次が 0、`--` は 0 の前が $M-1$ |
 | `==`、`!=` | 整数との比較は、整数を補正してから比べる（`ModInt998244353(5) == 998244358` は真）。`<` などの大小比較はない |
 | `pow(n)` | $x^n$。`n` は 128 bit までの整数型。負なら $x$ が可逆であること |
 | `inv()` | 逆元。可逆であること |
 | `try_inv()` | `std::optional<T>`。可逆なら逆元、不可逆なら `std::nullopt` |
-| `os << x` | `x.val()` を十進で出力 |
+| `os << x` | `os << x.val()` と同じ。既定は十進で、ストリームの設定（`std::hex` など）に従う |
 | `is >> x` | 十進トークンを 1 つ読む |
 | `batch_inv(a)` | `std::vector<T>`。`a` の各要素の逆元。グローバル関数（後述） |
 
@@ -165,7 +166,7 @@ int main() {
 | --- | --- |
 | `T(x)`、`pow(n)` の指数 | `bool`、`char` 系を含む整数型。`__int128` と `unsigned __int128` まで |
 | `val()` | 32 bit の `unsigned` |
-| `os << x` | `val()` の十進出力。128 bit 整数の出力ではない |
+| `os << x` | `val()` の出力（既定は十進）。128 bit 整数の出力ではない |
 | `is >> x` | 空白区切りの十進トークン 1 つ。先頭に `+` か `-` を 1 つ付けてよい。桁数に上限がなく、128 bit を超えても法で補正して読む |
 
 `is >> x` は、空のトークン、符号だけ、数字以外の文字を含むトークンを不正とみなし、`failbit` を設定して `x` を変えません。トークンは読み捨てられます。入力が尽きたときも `x` は変わりません。
@@ -184,9 +185,13 @@ std::vector<Mint> batch_inv(const std::vector<Mint>& a);
 `b[i] = a[i]` の逆元となる配列を返します。`a` は変更しません。
 
 - 空の `a` には空の配列を返します。
+- 空の `a` では逆元を計算しません。
 - 全要素が可逆であることが前提です。1 つでも不可逆なら、内部で逆元を求める 1 回の `inv()` が失敗します（`NDEBUG` では結果が不定）。
-- 累積積を作り、全体の逆元を 1 回だけ求めて、後ろから各逆元を復元します。累積積は 6 本に分けて並べて進め、乗算の依存を短くします。結果は 1 本で行った場合と同じです。
-- `Mint` に必要なのは、既定構築、整数からの代入、`*`、`*=`、`inv()` です。`StaticModInt`・`DynamicModInt` 以外でも、これを満たす型なら使えます。
+- 累積積を作り、全体の逆元を 1 回だけ求めて、後ろから各逆元を復元します。乗算の依存を短くするため、累積積を複数の系列に分けて進めます。可逆性の前提、結果、計算量はどの経路でも同じです。
+  - 既定（スカラー）: 最大 6 系列。
+  - このライブラリの `StaticModInt`・`DynamicModInt` で、x86-64 の GCC / Clang、実行 CPU が AVX2 対応、法が奇数、要素数が 512 以上のとき: 自動的に、8 要素ずつ 4 系列の Montgomery 積を使います。
+  - `MODINT_PORTABLE` を定義すると、AVX2 の経路を使わずスカラーに固定します。`ModInt.hpp` の include より前に定義してください。
+- 別の型を渡すには、`Mint` が次を満たす必要があります。コピー・代入ができ、既定構築できる。整数 `1` を代入すると単位元になる。`*`、`*=` が可換な積である。`inv()` がある。ACL の `modint` はこれを満たしますが、AVX2 の経路は使いません。
 
 ## 計算量
 
@@ -194,7 +199,7 @@ std::vector<Mint> batch_inv(const std::vector<Mint>& a);
 | --- | --- |
 | 構築、`+`、`-`、`*`、`++`、`--`、比較、`val`、`raw`、`set_mod` | $O(1)$ |
 | `inv`、`try_inv`、`/` | $O(\log M)$（素数の法でも拡張 Euclid 法） |
-| `pow(n)` | $O(\log\lvert n\rvert)$ 回の乗算。負の指数は逆元 1 回を追加 |
+| `pow(n)` | $O(\log(1+\lvert n\rvert))$ 回の乗算（`n = 0` を含む）。負の指数は逆元 1 回を追加 |
 | `batch_inv(a)`（$n$ 要素） | 逆元 1 回と $O(n)$ 回の乗算。$O(n+\log M)$ 時間、追加空間は結果の $O(n)$ |
 | `is >> x`（トークン長 $L$） | $O(L)$ 時間、$O(L)$ 空間 |
 
@@ -215,13 +220,14 @@ ACL の `atcoder::modint` 系は、名前を次のように置き換えます。
 `mod()`、`val()`、`raw()`、`pow`、`inv`、`set_mod`、四則演算、`++`、`--`、整数からの構築、既定の法 $998244353$ は ACL と同じ使い方です。次の点が増えます。
 
 - `pow` の指数は任意の整数型で、負でもよい（ACL は `long long` で $n\ge0$）。
-- `try_inv`、`batch_inv`、`std::istream`・`std::ostream` との入出力、128 bit 整数の構築。
+- `try_inv`、`batch_inv`、`std::istream`・`std::ostream` との入出力。
+- 128 bit の指数と、桁数に上限のない十進入力。（128 bit 整数からの構築は同梱の ACL でも可能です。）
 
 置き換えるときの注意です。
 
 - ACL の型とは別の型です。ACL の `modint` を要求する関数（`atcoder::convolution` の `modint` 版など）や、ACL の内部の型判定には直接渡せません。`val()` で整数に直して渡し、結果を `T` に戻します。
 - 自分で定義した `operator<<`・`operator>>` が置き換え後の型に一致すると、曖昧になりコンパイルエラーです。その定義は削除してください。
-- `ModInt` と `atcoder::modint` はどちらも `Id` が $-1$ ですが、法は別々に管理されます。両方を使うなら、それぞれに `set_mod` が必要です。
+- `ModInt` と `atcoder::modint` はどちらも `Id` が $-1$ ですが、法は別々に管理されます。法を変えるなら、それぞれに `set_mod` が必要です。どちらも既定の法 $998244353$ のままなら、`set_mod` は不要です。
 - `using namespace atcoder;` と `using namespace modular;` を同時に書くと、`modint` などの名前が曖昧になります。
 
 NTT で畳み込む例です。`M = 998244353` なら次のように ACL の整数版の `convolution` に渡せます。
@@ -245,15 +251,15 @@ std::vector<mint> convolve(const std::vector<mint>& a, const std::vector<mint>& 
 
 ## 他のページとの関係
 
-内部ヘッダー `Math/detail/modint_traits.hpp` が、このライブラリの型と ACL の型を区別します。直接 include する必要はありません。
+内部ヘッダー `Math/detail/modint_traits.hpp` が、このライブラリの型と ACL の型の両方について、法が固定か動的かを判別します。直接 include する必要はありません。
 
-- [Matrix](https://mkr33m.github.io/mkreem_library/Math/Matrix.hpp.html)、[MatrixProduct](https://mkr33m.github.io/mkreem_library/Math/MatrixProduct.hpp.html)、[SparseMatrix](https://mkr33m.github.io/mkreem_library/Math/SparseMatrix.hpp.html)、[LinearAlgebra](https://mkr33m.github.io/mkreem_library/Math/LinearAlgebra.hpp.html): 固定法は行列の積と累乗が専用の経路を使います。行列式・逆行列などの消去は素数の法が前提で、固定法ではコンパイル時に、動的法では実行時に素数かを検査します（動的法で素数でなければ `std::domain_error`）。
+- [Matrix](https://mkr33m.github.io/mkreem_library/Math/Matrix.hpp.html)、[MatrixProduct](https://mkr33m.github.io/mkreem_library/Math/MatrixProduct.hpp.html)、[SparseMatrix](https://mkr33m.github.io/mkreem_library/Math/SparseMatrix.hpp.html)、[LinearAlgebra](https://mkr33m.github.io/mkreem_library/Math/LinearAlgebra.hpp.html): 行列積の専用処理は、演算が既定の `AddMulOps` で、法が固定で、行列の寸法などの条件を満たすときに使われます（条件は MatrixProduct のページを参照）。行列式・逆行列などの消去は素数の法が前提で、固定法ではコンパイル時に、動的法では実行時に素数かを検査します（動的法で素数でなければ `std::domain_error`）。
 - [zeta_mobius](https://mkr33m.github.io/mkreem_library/Math/zeta_mobius.hpp.html): 固定法の `StaticModInt` が高速な経路の対象です（条件はそのページを参照）。動的法は汎用の経路で動きます。
-- [LinearRecurrence](https://mkr33m.github.io/mkreem_library/Math/LinearRecurrence.hpp.html): 固定法・動的法のどちらも使えます。固定法の通常の畳み込みや、AVX2 を使わない NTT（`MKREEM_RECURRENCE_PORTABLE` を定義したときなど）では、内部で値を ACL の型に変換して計算します。漸化式のコード自体は ACL に依存するため、使う提出には ACL が必要です。`ModInt.hpp` 単体が ACL に依存しないことは変わりません。
+- [LinearRecurrence](https://mkr33m.github.io/mkreem_library/Math/LinearRecurrence.hpp.html): 固定法・動的法のどちらも使えます。このライブラリの型から ACL の型への変換は、同じ法で ACL の `convolution` を呼ぶ分岐と、AVX2 を使わずに ACL のバタフライを使う NTT（`MKREEM_RECURRENCE_PORTABLE` を定義したときなど）で行われます。`mul` の小さいサイズの直接積では変換しません。漸化式のコード自体は ACL に依存するため、使う提出には ACL が必要です。`ModInt.hpp` 単体が ACL に依存しないことは変わりません。
 - [Binom](https://mkr33m.github.io/mkreem_library/Math/Binom.hpp.html): `BinomMod<ModInt998244353>` のように渡せます。動的法の `BinomMod` は、法を変えたら作り直してください。
 
 ## Verify
 
-- [`tests/verify/modint/binomial_coefficient_prime_mod.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/modint/binomial_coefficient_prime_mod.test.cpp.html): [Library Checker `binomial_coefficient_prime_mod`](https://judge.yosupo.jp/problem/binomial_coefficient_prime_mod)。`DynamicModInt<>` に `set_mod` で法を設定し、階乗の表を `raw` で伸ばします。各クエリの分母 $k!(n-k)!$ を `batch_inv` でまとめて逆元にします。
-- [`tests/verify/modint/exp_of_formal_power_series_sparse.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/modint/exp_of_formal_power_series_sparse.test.cpp.html): [Library Checker `exp_of_formal_power_series_sparse`](https://judge.yosupo.jp/problem/exp_of_formal_power_series_sparse)。`StaticModInt<998244353>` と `std::iota`（`++` を使う）で $1,\dots,n-1$ を作り、`batch_inv` で逆元表にします。$g'=f'g$ の漸化式の総和は `unsigned long long` で足し、`Mint(sum)` で 1 回だけ補正します。
+- [`tests/verify/modint/binomial_coefficient_prime_mod.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/modint/binomial_coefficient_prime_mod.test.cpp.html): [Library Checker `binomial_coefficient_prime_mod`](https://judge.yosupo.jp/problem/binomial_coefficient_prime_mod)。`DynamicModInt<>` に `set_mod` で法を設定し、階乗の表を `raw` で伸ばします。クエリは 3072 件ずつ処理し、各クエリの分母 $k!(n-k)!$ をそのブロックごとに `batch_inv` で逆元にします。階乗は 4 項ずつ、先に作った積を前の階乗に掛けて伸ばします。
+- [`tests/verify/modint/exp_of_formal_power_series_sparse.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/modint/exp_of_formal_power_series_sparse.test.cpp.html): [Library Checker `exp_of_formal_power_series_sparse`](https://judge.yosupo.jp/problem/exp_of_formal_power_series_sparse)。`StaticModInt<998244353>` を使い、次数を 4096 項ずつのブロックで求めます。$g'=f'g$ の漸化式の総和は `unsigned long long` で足し、`Mint(sum)` で 1 回だけ補正します。非零項の最小次数が 4096 以上なら、ブロック内で総和が非零の添字だけを `batch_inv` で反転します。そうでなければ `std::iota`（`++` を使う）で作った連続する添字のブロックを反転します。
 - [`tests/verify/modint/montmort_number_mod.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/modint/montmort_number_mod.test.cpp.html): [Library Checker `montmort_number_mod`](https://judge.yosupo.jp/problem/montmort_number_mod)。`DynamicModInt<>` で $D_k=kD_{k-1}+(-1)^k$ を求めます。$\pm1$ は `++`、`--` で加減します。$n<M$ なら `raw(k)` を掛け、$n\ge M$ なら `++` で $M$ を法として数えた値を $k$ の代わりに掛けます。

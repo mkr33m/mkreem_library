@@ -85,7 +85,7 @@ int main() {
 - 型ごとの目安です。`AddMulOps<整数型>` は積・途中の和が型の範囲に収まることが条件で、消去法は使えません。`AddMulOps<double>` は体として扱い、消去法には `eps` があります。素数法の固定法 modint（ACL の `static_modint`、自前の `StaticModInt<M>`）は体で、積と消去法に専用の経路があります。動的法 modint（ACL の `dynamic_modint`、自前の `DynamicModInt<Id>`・`ModInt`）は専用の積を使わず通常の積です。消去法では、法が素数でなければ `std::domain_error` です。`MinPlusOps`, `MaxPlusOps` は `sub` がなく、`-` や消去法は使えません。有限値の和が範囲を超えると `Ops::mul` が `std::overflow_error` を投げます。$\mathbb{F}_2$ は `XorAndOps<bool>` で表せますが、大きな行列では、ビットパックで保持する [BinaryMatrix](https://mkr33m.github.io/mkreem_library/Math/BinaryMatrix.hpp.html) を使います。
 - [MatrixProduct](https://mkr33m.github.io/mkreem_library/Math/MatrixProduct.hpp.html) は型と密度による高速化を説明します。小さい固定次元は [StaticMatrix](https://mkr33m.github.io/mkreem_library/Math/StaticMatrix.hpp.html)、非零項だけを保存する場合は [SparseMatrix](https://mkr33m.github.io/mkreem_library/Math/SparseMatrix.hpp.html) を使えます。
 - 寸法は非負の `int`、添字は 0 始まりです。空の行リストは $0\times0$、寸法指定なら $0\times M$ や $N\times0$ も区別します。不揃いの行は `std::invalid_argument` です。添字、形、ベクトル長の条件は呼び出し側で満たしてください。`assert` で検査するだけなので、`NDEBUG` ではこの検査が消え、前提に反すると未定義動作になり得ます。$N\times0$ と $0\times M$ は `==` で別の行列として扱います。
-- 通常の整数演算では積・途中の和も型の範囲内に収めます。浮動小数点は有限な値を使い、丸め誤差に注意してください。ACL の modint は `long long` から入力し、`val()` を出力します。自前の modint を使うときは `Math/ModInt.hpp` を自分でインクルードしてください（`Math/Matrix.hpp` は `ModInt.hpp` を読み込みません）。行列本体は $O(1+NM)$ 空間です。
+- 通常の整数演算では積・途中の和も型の範囲内に収めます。浮動小数点は有限な値を使い、丸め誤差に注意してください。`in >> A` は、ACL の modint も自前の modint も `long long` として読んでから要素を構築し、`out << A` は `val()` を出力します。自前の modint を使うときは `Math/ModInt.hpp` を自分でインクルードしてください（`Math/Matrix.hpp` は `ModInt.hpp` を読み込みません）。行列本体は $O(1+NM)$ 空間です。
 
 ## アフィン変換
 
