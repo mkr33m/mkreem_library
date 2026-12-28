@@ -558,7 +558,7 @@ void containing_all() {
 }
 
 void split_scan() {
-    for (int n : {1023, 1024, 1025, 1055, 1056, 2051}) {
+    for (int n : {1023, 1024, 1025, 1054, 1055, 1056, 2051}) {
         for (int k : {n / 32, n / 32 + 1}) {
             std::string word(k, '\1');
             word[k - 2] = '\0';
@@ -588,6 +588,29 @@ void split_scan() {
             check(weighted.count(text) == expected);
             weighted.disable(1);
             check(weighted.count(text) == expected + 2 * freq[1]);
+            // 一括復元の対象外で、根を含む N+1 点の 32 点単位の端数を調べる。
+            for (bool large : {false, true}) {
+                WeightedAhoCorasick<4, 0> sparse;
+                sparse.add("", -2);
+                sparse.add("\1\1", 3);
+                sparse.add("\1\1", -1);
+                long long answer = -2 * freq[0] + 2 * freq.back();
+                if (large) {
+                    sparse.add(word, 7);
+                    answer += 7 * freq[1];
+                    for (int x = 0; x < 4096; ++x) {
+                        std::string padding(6, '\0');
+                        for (int j = 0; j < 6; ++j) padding[j] = char((x >> (2 * j)) & 3);
+                        sparse.add(padding, 0);
+                    }
+                }
+                sparse.build();
+                check(large ? sparse.automaton().size() > 2 * n : sparse.automaton().size() < 32);
+                check(sparse.count(text) == answer);
+                sparse.disable(2);
+                check(sparse.count(text) == answer + freq.back());
+                check(sparse.count(std::vector<int>(text.begin(), text.end())) == answer + freq.back());
+            }
             check(ac.count(text) == total && ac.count_each(text) == freq);
             check(ac.count(std::string_view(text)) == total);
             check(ac.count_distinct(text) == int(p.size()));

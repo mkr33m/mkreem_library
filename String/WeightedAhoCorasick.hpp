@@ -118,6 +118,24 @@ public:
                 ac.tally(text, [&](int v) { result += sums[ac.in[v] + 1]; });
                 return T(result);
             }
+            // 全状態の復元が割に合わないときも、分割走査と木の照会を分ける。
+            // 根を含む N+1 点を 32 点ずつ集め、最後の端数も加算する。
+            if (n >= 1024) {
+                U result = U(0);
+                int pos[32], used = 0;
+                auto flush = [&] {
+                    for (int j = 0; j < used; ++j) {
+                        for (int i = pos[j]; i; i &= i - 1) result += delta[i - 1];
+                    }
+                    used = 0;
+                };
+                ac.tally(text, [&](int v) {
+                    pos[used++] = ac.in[v] + 1;
+                    if (used == 32) flush();
+                });
+                flush();
+                return T(result);
+            }
         }
         int v = 0;
         U result = U(score(0));
