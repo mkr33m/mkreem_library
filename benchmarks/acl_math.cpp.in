@@ -1,0 +1,84 @@
+// g++ -std=c++17 -O2 -DNDEBUG -I. -x c++ benchmarks/acl_math.cpp.in -o bench
+#include "Math/crt.hpp"
+#include "Math/floor_sum.hpp"
+#include "Math/math.hpp"
+#include "ac-library/atcoder/math.hpp"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+#include <vector>
+
+namespace {
+struct Query {
+    long long x, n, m, a, b;
+    std::vector<long long> r, moduli;
+};
+
+template<class Ref, class Fast>
+void compare(const std::vector<Query>& data, const char* label, Ref ref, Fast fast) {
+    using Clock = std::chrono::steady_clock;
+    auto time = [&](auto f) {
+        const auto start = Clock::now();
+        std::uint64_t sum = 0;
+        for (const auto& q : data) sum += f(q);
+        const auto dt = std::chrono::duration<double, std::nano>(Clock::now() - start);
+        return std::make_pair(sum, dt.count() / data.size());
+    };
+    std::array<double, 7> before, after;
+    for (int i = 0; i < 8; ++i) {
+        const auto x = (i & 1) ? time(ref) : time(fast);
+        const auto y = (i & 1) ? time(fast) : time(ref);
+        if (x.first != y.first) std::abort();
+        if (i) {
+            before[i-1] = (i & 1) ? x.second : y.second;
+            after[i-1] = (i & 1) ? y.second : x.second;
+        }
+    }
+    std::sort(before.begin(), before.end());
+    std::sort(after.begin(), after.end());
+    std::printf("%-22s %7.1f -> %7.1f ns  %5.2fx\n", label, before[3], after[3], before[3]/after[3]);
+}
+} // namespace
+
+int main() {
+    std::mt19937_64 rng(20261228);
+    std::vector<Query> data(100000);
+    for (auto& q : data) {
+        q.x = static_cast<long long>(rng());
+        if (q.x % ((1LL << 61) - 1) == 0) ++q.x;
+        q.n = rng() >> 1;
+        q.m = 1 + rng() % INT_MAX;
+        q.a = rng() % q.m;
+        if (q.a == INT_MAX - 1) --q.a;
+        q.b = rng() % q.m;
+        q.r = {q.a, q.b};
+        q.moduli = {q.m, 1 + static_cast<long long>(rng() % INT_MAX)};
+    }
+    compare(data, "pow_mod random",
+        [](const Query& q) { return atcoder::pow_mod(q.x, q.n, q.m); },
+        [](const Query& q) { return math::pow_mod(q.x, q.n, int(q.m)); });
+    compare(data, "pow_mod 998244353",
+        [](const Query& q) { return atcoder::pow_mod(q.x, q.n, 998244353); },
+        [](const Query& q) { return math::pow_mod(q.x, q.n, 998244353); });
+    compare(data, "pow_mod 2^30",
+        [](const Query& q) { return atcoder::pow_mod(q.x, q.n, 1 << 30); },
+        [](const Query& q) { return math::pow_mod(q.x, q.n, 1 << 30); });
+    compare(data, "inv_mod 32-bit",
+        [](const Query& q) { return atcoder::inv_mod(q.a + 1, 2147483647); },
+        [](const Query& q) { return math::inv_mod(q.a + 1, 2147483647); });
+    compare(data, "inv_mod 61-bit",
+        [](const Query& q) { return atcoder::inv_mod(q.x, (1LL << 61) - 1); },
+        [](const Query& q) { return math::inv_mod(q.x, (1LL << 61) - 1); });
+    compare(data, "crt (vectors)",
+        [](const Query& q) { return atcoder::crt(q.r, q.moduli).first; },
+        [](const Query& q) { return math::crt(q.r, q.moduli).first; });
+    compare(data, "floor_sum reduced",
+        [](const Query& q) { return atcoder::floor_sum(std::uint32_t(q.n), q.m, q.a, q.b); },
+        [](const Query& q) { return math::floor_sum(std::uint32_t(q.n), q.m, q.a, q.b); });
+    compare(data, "floor_sum signed",
+        [](const Query& q) { return atcoder::floor_sum(std::uint32_t(q.n), q.m, q.x, -q.n); },
+        [](const Query& q) { return math::floor_sum(std::uint32_t(q.n), q.m, q.x, -q.n); });
+}
