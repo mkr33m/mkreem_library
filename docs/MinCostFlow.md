@@ -182,7 +182,7 @@ long long answer = sent == F ? cost : -1;
 
 頂点数を $n$、辺数を $m$、その呼び出しで流す流量を $F$ とします。
 
-- `add_edge`: 償却 $O(1)$。`get_edge`: $O(1)$。`edges`: $O(m)$。`reset`: 全辺を見るので $O(m)$ が上限です。割り当て用に辺を内部で圧縮する場合（後述）も、辺番号と流量の見え方、これらの計算量は変わりません。
+- `add_edge`: 償却 $O(1)$。`get_edge`: $O(1)$。`edges`: $O(m)$。`reset`: 圧縮された行列内の辺は走査せず、記録した割当先を消します。圧縮していない辺だけを走査するので、$O(m)$ が上限です。割り当て用に辺を内部で圧縮する場合（後述）も、辺番号と流量の見え方、これらの計算量は変わりません。
 - 通常の経路では、`flow`、`slope` の 1 回の呼び出しは内部のグラフを作り直すところから始まります（ポテンシャルは呼び出しをまたいで残りません）。作り直しは $O(n+m)$ です。圧縮した辺を元の辺列に戻す必要があるときも $O(m)$ で、この作り直しに含まれます。割り当てを自動で使う場合（後述）は、この残余グラフを作りません。
 - 残余グラフに負の単価の辺があるときだけ、最初にポテンシャルを初期化します。容量が残っている辺だけの残余グラフが DAG なら $O(n+m)$、一般には $O(n(n+m))$ です。流した後の残余グラフには、単価が正で流量も正の辺の逆辺（単価が負）があるので、分けて呼ぶとそのたびに初期化が走りえます。
 - 送流は最悪でも $O((F+1)(n+m)\log(n+m+2))$ です。最短路の探索は 1 回が $O((n+m)\log(n+m+2))$ で、増加路が見つからず終わる最後の 1 回を含めて高々 $F+1$ 回です（増加路 1 本に 1 単位以上流れるため）。これは上界で、同じ単価の増加路をまとめて流すので、実際の探索回数はこれより少なくなりえます。
@@ -211,10 +211,10 @@ long long answer = sent == F ? cost : -1;
 
 **1. `add_edge` の時点で行列に圧縮する経路。** 左右の間の辺が、次の条件で連続して追加されている間は、辺を 1 本ずつ保持せず、`int` の費用行列として保持します。左の頂点数を $L$、右の頂点数を $R$ とします。
 
-- 左右の間の辺は、辺番号 $0$ か、始点・終点を除く頂点数 $L + R$ の直後の番号から始まり、途切れずに並ぶ。
+- 左右の間の辺は、辺番号 $0$ または $L + R$（0-indexed で、端点辺を $L + R$ 本先に追加した場合）から始まり、途切れずに並ぶ。
 - 左の頂点 $u_0, u_0 + 1, \dots$ と右の頂点 $v_0, v_0 + 1, \dots$ が、それぞれ連番で、重ならない。$L \le R$。
 - 行 $i$（左 $u_0 + i$）ごとに、列 $j = 0, 1, \dots, R - 1$（右 $v_0 + j$）の順に、容量 $1$ の辺を 1 本ずつ追加する行優先。費用はすべて `int` に収まる。
-- 頂点数が小さいときは圧縮しません。
+- 今回の実装では $L \ge 4$、$L \le R$、$L + R \ge 16$ が必要です。満たさないときは圧縮しません。
 
 並びが崩れた時点で圧縮は止まり、以降の辺は通常どおり保持します。圧縮した辺も辺番号、`get_edge`、`edges()` の中身は通常の辺と同じで、`get_edge` は $O(1)$、`add_edge` は償却 $O(1)$ のままです。
 
@@ -296,9 +296,9 @@ int main() {
 
 ## Verify
 
-- [`tests/verify/min_cost_flow/assignment.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/min_cost_flow/assignment.test.cpp.html): [Library Checker Assignment problem](https://judge.yosupo.jp/problem/assignment)。`MinCostFlow<int, long long>` に、左右 $n$ 頂点の間の $n^2$ 本を先に追加するので、辺 `i * n + j` が左 $i$ と右 $j$ を結びます。`flow(s, t, n)` の費用が答えで（この並びは `add_edge` の時点で行列に圧縮され、内部で `min_cost_assignment` が使われます）、割り当ては各辺の `get_edge(...).flow` から復元します。
+- [`tests/verify/min_cost_flow/assignment.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/min_cost_flow/assignment.test.cpp.html): [Library Checker Assignment problem](https://judge.yosupo.jp/problem/assignment)。`MinCostFlow<int, long long>` に、左右 $n$ 頂点の間の $n^2$ 本を先に追加するので、辺 `i * n + j` が左 $i$ と右 $j$ を結びます。`flow(s, t, n)` の費用が答えで（$n \ge 8$ ならこの並びは `add_edge` の時点で行列に圧縮され、内部で `min_cost_assignment` が使われます。$4 \le n < 8$ は圧縮せずに割り当てを使い、$n < 4$ は通常の最小費用流で解きます）、割り当ては各辺の `get_edge(...).flow` から復元します。
 - [`tests/verify/min_cost_flow/GRL_6_B.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/min_cost_flow/GRL_6_B.test.cpp.html): [AOJ GRL_6_B](https://judge.u-aizu.ac.jp/onlinejudge/description.jsp?id=GRL_6_B)。`flow(0, n - 1, f)` の流量が `f` に等しければ費用を、そうでなければ $-1$ を出力します。
 
 回帰テスト `tests/min_cost_flow_regression.cpp` は、小さなグラフでの全探索（負の単価を含む）、非負の単価のグラフでの ACL の `mcf_graph` との比較、負閉路や桁あふれの例外と流量が変わらないこと、長い一本道を確かめます。
 
-回帰テスト `tests/assignment_regression.cpp` は、割り当ての自動利用も確かめます。圧縮した辺の `get_edge`、`edges()`、辺番号、`reset`、部分送流と追加送流、途中で並びが崩れる入力、費用が `int` を外れる辺、桁あふれ時に流量が変わらないことを、一般の `slope` と照合します。
+回帰テスト `tests/assignment_regression.cpp` は、割り当ての自動利用も確かめます。圧縮した辺の `get_edge`、`edges()`、辺番号、`reset`、部分送流と追加送流、途中で並びが崩れる入力、費用が `int` を外れる辺、桁あふれ時に流量が変わらないことを確かめます。期待値や一般の `slope` と照合するものが多く、圧縮した辺や桁あふれ後の辺情報などは期待値と直接照合します。
