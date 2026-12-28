@@ -192,5 +192,6 @@
 #include "String/SuffixArray.hpp"
 #include "String/Trie.hpp"
 #include "String/WeightedAhoCorasick.hpp"
+#include "String/ZAlgorithm.hpp"
 
 #endif // all_includes_HPP
