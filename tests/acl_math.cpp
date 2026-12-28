@@ -28,6 +28,8 @@ static_assert(math::inv_mod(-3, 10) == 3 && !math::try_inv_mod(4, 6));
 static_assert(math::crt(2, 6, 5, 9) == Solution{14, 18});
 static_assert(math::linear_congruence(4, 6, 10) == Solution{4, 5});
 static_assert(math::floor_sum(4, 5, -3, 2) == -4 && math::mod_sum(4, 5, -3, 2) == 10);
+static_assert(math::floor_sum(32, 32, 31, 31) == 496);
+static_assert(math::floor_sum(32, 33, 32, 31) == 496);
 
 Int residue(Wide x, Int m) {
     return (x % m + m) % m;
@@ -142,8 +144,15 @@ int main() {
     check_mod(4660046610375530309LL, LLONG_MIN, LLONG_MAX, 7540113804746346429LL);
     check_sums(UINT32_MAX, UINT32_MAX, 0, -1);
 
-    // 小さい法の表で使う全ての (m,a,b,n mod m) と長い反復を検査。
-    for (int m = 1; m <= 12; ++m) for (int a = 0; a < m; ++a) {
+    // 反転時の n+1 の桁あふれ、初回からの折り返し、向きの切り替えが続く場合。
+    for (Int b : {0LL, 1LL, 2147483647LL, 4294967294LL}) {
+        check_sums(UINT32_MAX, UINT32_MAX, UINT32_MAX - 1, b);
+        check_sums(UINT32_MAX, 2971215073LL, 1836311903LL, b);
+        check_sums(UINT32_MAX, 2971215073LL, 1134903170LL, b);
+    }
+
+    // 表を使う法の全 (a,b,n mod m) と、表の直後の法を検査。
+    for (int m = 1; m <= 33; ++m) for (int a = 0; a < m; ++a) {
         for (int b = 0; b < m; ++b) for (int d = 0; d < m; ++d) {
             check_sums(2 * m + d, m, a, b);
             check_sums(1LL * (UINT32_MAX / m - 1) * m + d, m, a, b);
