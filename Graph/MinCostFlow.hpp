@@ -69,7 +69,7 @@ private:
         assert(edges_.size() <= std::numeric_limits<int>::max() / 2);
         std::vector<int> start(n_ + 1);
         bool negative = false;
-        const long long bound = std::numeric_limits<long long>::max() / (4LL * n_);
+        const long long bound = std::numeric_limits<long long>::max() / (8LL * n_);
         bool wide = false;
         for (const auto& e : edges_) {
             ++start[e.from];
@@ -193,7 +193,7 @@ private:
             g[b] = {e.from, a, e.flow, -D(e.cost)};
             pos[i] = a;
         }
-        std::vector<D> h(n_), dist(n_);
+        std::vector<D> h(n_);
         if (negative) initialize(start, g, h);
 
         struct Item {
@@ -201,68 +201,119 @@ private:
             int v;
             bool operator<(const Item& other) const { return key > other.key; }
         };
-        std::vector<int> prev(n_), stack, done, pending;
-        std::vector<Item> heap;
-        const D inf = std::numeric_limits<D>::max();
+        struct Search {
+            std::vector<int> prev, stack, done, pending;
+            std::vector<Item> heap;
+            std::vector<D> dist;
+            D low;
 
-        auto shortest = [&]() {
-            std::fill(dist.begin(), dist.end(), inf);
-            stack.clear();
-            done.clear();
-            pending.clear();
-            heap.clear();
-            dist[s] = 0;
-            stack.push_back(s);
-            D d = 0;
-            bool built = false;
-            while (true) {
-                if (stack.empty()) {
-                    if (!built) {
-                        // 最初の距離層では同じ頂点への更新が多いので、最後に一度だけ積む。
-                        for (int v : pending) {
-                            if (dist[v] && dist[v] < dist[t]) heap.push_back({dist[v], v});
-                        }
-                        std::make_heap(heap.begin(), heap.end());
-                        built = true;
+            explicit Search(int n) : prev(n), dist(n) {}
+            void init(int s) {
+                stack.clear();
+                done.clear();
+                heap.clear();
+                pending.clear();
+                std::fill(dist.begin(), dist.end(), std::numeric_limits<D>::max());
+                dist[s] = low = 0;
+                stack.push_back(s);
+            }
+            void push(int w, D nd, int e, bool defer) {
+                const D old = dist[w];
+                prev[w] = e;
+                dist[w] = nd;
+                if (nd == low) stack.push_back(w);
+                else if (defer) {
+                    // 費用 0 の領域を走査する間の多重更新をまとめる。
+                    if (old == std::numeric_limits<D>::max()) pending.push_back(w);
+                } else {
+                    heap.push_back({nd, w});
+                    std::push_heap(heap.begin(), heap.end());
+                }
+            }
+            bool ready(D best) {
+                if (!stack.empty()) return true;
+                if (!pending.empty()) {
+                    for (int v : pending) {
+                        if (dist[v] && dist[v] < best) heap.push_back({dist[v], v});
                     }
-                    if (heap.empty() || heap.front().key >= dist[t]) break;
+                    pending.clear();
+                    std::make_heap(heap.begin(), heap.end());
+                }
+                while (!heap.empty()) {
                     auto item = heap.front();
+                    if (item.key >= best) return false;
                     std::pop_heap(heap.begin(), heap.end());
                     heap.pop_back();
                     if (dist[item.v] != item.key) continue;
-                    d = item.key;
+                    low = item.key;
                     stack.push_back(item.v);
+                    return true;
                 }
-                int v = stack.back();
-                stack.pop_back();
-                done.push_back(v);
-                const D base = d + h[v];
+                return false;
+            }
+        };
+        // 疎グラフでは両端から探索し、候補の少ない側を伸ばす。
+        const bool both = n_ >= 512 && limit > 1 &&
+                          2LL * n_ < edge_count() && edge_count() <= 24LL * n_;
+        Search front(n_), back(both ? n_ : 0);
+        auto& prev = front.prev;
+        const D inf = std::numeric_limits<D>::max();
+        D best;
+        auto shortest = [&]() {
+            front.init(s);
+            best = inf;
+            int meet = -1;
+            auto expand = [&](auto bidirectional, auto rev, Search& x, const Search& y) {
+                int v = x.stack.back();
+                x.stack.pop_back();
+                x.done.push_back(v);
+                const D base = x.low + (rev ? -h[v] : h[v]);
                 for (int i = start[v]; i < start[v + 1]; ++i) {
                     const auto& e = g[i];
-                    if (!e.cap) continue;
+                    if (!(rev ? g[e.rev].cap : e.cap)) continue;
                     int w = e.to;
-                    D nd = base + e.cost - h[w];
-                    if (nd >= dist[w] || nd >= dist[t]) continue;
-                    prev[w] = e.rev;
-                    if (nd == d) {
-                        if (w == t) {
-                            dist[t] = d;
-                            break;
+                    D nd = base + (rev ? h[w] - e.cost : e.cost - h[w]);
+                    if (nd >= x.dist[w] || nd >= best) continue;
+                    x.push(w, nd, e.rev, !bidirectional && x.low == 0);
+                    if constexpr (bidirectional) {
+                        if (y.dist[w] < best - nd) {
+                            best = y.dist[w] + nd;
+                            meet = w;
+                            if (best - x.low == y.low) break;
                         }
-                        stack.push_back(w);
-                    } else if (!built) {
-                        if (dist[w] == inf) pending.push_back(w);
-                    } else {
-                        heap.push_back({nd, w});
-                        std::push_heap(heap.begin(), heap.end());
+                    } else if (w == t) {
+                        best = nd;
+                        if (best == x.low) break;
                     }
-                    dist[w] = nd;
                 }
-                if (dist[t] == d) break;
+            };
+            if (!both) {
+                while (front.ready(best) && front.low < best)
+                    expand(std::false_type{}, std::false_type{}, front, back);
+                if (best == inf) return false;
+                if (best) for (int v : front.done) h[v] -= best - front.dist[v];
+                return true;
             }
-            if (dist[t] == inf) return false;
-            if (dist[t]) {
-                for (int v : done) h[v] -= dist[t] - dist[v];
+
+            back.init(t);
+            while (front.ready(best) && back.ready(best) && front.low < best - back.low) {
+                if (front.heap.size() + front.stack.size() <= back.heap.size() + back.stack.size())
+                    expand(std::true_type{}, std::false_type{}, front, back);
+                else
+                    expand(std::true_type{}, std::true_type{}, back, front);
+            }
+            if (meet == -1) return false;
+            // 左右の確定済み距離と未確定距離の間で最短距離を分割する。
+            // 両方の確定集合をまたぐ辺も最短路の長さ以上なので被約費用は非負。
+            D last = back.done.empty() ? 0 : back.dist[back.done.back()];
+            D left = std::min(best - last, front.stack.empty() ? inf : front.low);
+            D right = best - left;
+            for (int v : front.done) h[v] -= left - front.dist[v];
+            for (int v : back.done) h[v] += right - back.dist[v];
+            for (int v = meet; v != t; ) {
+                const auto& e = g[back.prev[v]];
+                v = e.to;
+                prev[v] = e.rev;
             }
             return true;
         };
@@ -274,11 +325,11 @@ private:
             for (int v = t; v != s; v = g[prev[v]].to)
                 f = std::min(f, g[g[prev[v]].rev].cap);
             for (int v = t; v != s; v = g[prev[v]].to) {
-                auto& back = g[prev[v]];
-                back.cap += f;
-                g[back.rev].cap -= f;
+                auto& reverse = g[prev[v]];
+                reverse.cap += f;
+                g[reverse.rev].cap -= f;
             }
-            const bool same = sent && dist[t] == 0;
+            const bool same = sent && best == 0;
             if (same && f < limit - sent)
                 f += batch(s, t, Cap(limit - sent - f), start, g, h);
             sent += f;

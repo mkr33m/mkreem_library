@@ -6,3 +6,7 @@ g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -I. -Iac-library \
 clang++ -std=c++20 -O2 -Wall -Wextra -Werror -I. -Iac-library \
     tests/min_cost_flow_regression.cpp -o "$RUNNER_TEMP/min-cost-flow-clang"
 "$RUNNER_TEMP/min-cost-flow-clang"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I. \
+    -fsanitize=undefined -fno-sanitize-recover=all \
+    tests/assignment_regression.cpp -o "$RUNNER_TEMP/assignment"
+"$RUNNER_TEMP/assignment"

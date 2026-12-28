@@ -92,6 +92,7 @@
 #include "Geometry/geometry_integer.hpp"
 
 // Graph/
+#include "Graph/Assignment.hpp"
 #include "Graph/BipartiteMatching.hpp"
 #include "Graph/CentroidDecomposition.hpp"
 #include "Graph/DynamicFunctionalGraph.hpp"

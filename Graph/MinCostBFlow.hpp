@@ -153,7 +153,8 @@ private:
         }
 
         // 非基底辺は残余容量のある向きに揃える。基底辺は被約費用が 0。
-        const int block = std::max(8, int(std::sqrt(m)));
+        // 疎なときは候補を広めに探し、基底木の更新回数を抑える。
+        const int block = std::max(8, int((m <= 16LL * n ? 3 : 1) * std::sqrt(m)));
         int pos = 0;
         while (true) {
             T best = 0;

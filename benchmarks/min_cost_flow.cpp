@@ -1,5 +1,6 @@
 // g++ -std=c++17 -O3 -DNDEBUG -Iac-library benchmarks/min_cost_flow.cpp -o bench
-// 入力を共有し、グラフ構築から flow / slope が返るまでを計測する。
+// 前半はグラフ構築から flow / slope が返るまで、後半は費用行列から割当の復元まで。
+#include "../Graph/Assignment.hpp"
 #include "../Graph/MinCostFlow.hpp"
 #include <atcoder/mincostflow.hpp>
 #include <algorithm>
@@ -86,6 +87,73 @@ Input bipartite(int n, int degree, int k) {
     }
     return in;
 }
+
+using Matrix = std::vector<std::vector<int>>;
+using AssignmentResult = std::pair<long long, std::vector<int>>;
+
+AssignmentResult assign_by_flow(const Matrix& a) {
+    const int n = int(a.size()), s = 2 * n, t = s + 1;
+    MinCostFlow<int, long long> graph(t + 1);
+    graph.reserve(n * n + 2 * n);
+    for (int i = 0; i < n; ++i) {
+        graph.add_edge(s, i, 1, 0);
+        graph.add_edge(n + i, t, 1, 0);
+    }
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) graph.add_edge(i, n + j, 1, a[i][j]);
+    auto [flow, cost] = graph.flow(s, t, n);
+    if (flow != n) throw std::runtime_error("incomplete assignment");
+    std::vector<int> col(n, -1);
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < n; ++j) {
+            if (graph.get_edge(2 * n + i * n + j).flow) {
+                col[i] = j;
+                break;
+            }
+        }
+    }
+    return {cost, std::move(col)};
+}
+
+void benchmark_assignment(const char* name, const Matrix& a) {
+    const int n = int(a.size());
+    const long long expected = assign_by_flow(a).first;
+    auto measure_batch = [&](bool flow, int count) {
+        std::vector<AssignmentResult> answers(count);
+        const auto start = Clock::now();
+        for (auto& ans : answers) ans = flow ? assign_by_flow(a) : min_cost_assignment(a);
+        const auto elapsed = Clock::now() - start;
+        // 同じ費用の最適解が複数あり得る。計測後、毎回の割当を検査する。
+        for (const auto& [cost, col] : answers) {
+            if (int(col.size()) != n || cost != expected) throw std::runtime_error(name);
+            long long sum = 0;
+            std::vector<bool> used(n);
+            for (int i = 0; i < n; ++i) {
+                int j = col[i];
+                if (j < 0 || j >= n || used[j]) throw std::runtime_error(name);
+                used[j] = true;
+                sum += a[i][j];
+            }
+            if (sum != cost) throw std::runtime_error(name);
+        }
+        return std::chrono::duration<double, std::milli>(elapsed).count();
+    };
+    // 短時間で解ける行列では計測単位を大きくし、1 回当たりの中央値を出す。
+    int reps[2] = {1, 1};
+    for (int id = 0; id < 2; ++id) {
+        while (reps[id] < 1024 && measure_batch(id == 0, reps[id]) < 2) reps[id] *= 2;
+    }
+    std::array<double, 5> ms[2];
+    for (int round = 0; round < 5; ++round) {
+        for (int j = 0; j < 2; ++j) {
+            int id = (round + j) % 2;
+            ms[id][round] = measure_batch(id == 0, reps[id]) / reps[id];
+        }
+    }
+    for (auto& series : ms) std::sort(series.begin(), series.end());
+    std::cout << name << ',' << n << ',' << expected << ',' << ms[0][2] << ','
+              << ms[1][2] << ',' << ms[0][2] / ms[1][2] << '\n';
+}
 } // namespace
 
 int main() {
@@ -119,4 +187,26 @@ int main() {
     Input chain{200000, 1000000, {}};
     for (int i = 1; i < chain.n; ++i) chain.edges.push_back({i - 1, i, chain.limit, 1});
     benchmark("chain", chain);
+
+    std::cout << std::setprecision(6) << "matrix,n,cost,min_cost_flow_ms,assignment_ms,speedup\n";
+    constexpr int n = 256;
+    Matrix a(n, std::vector<int>(n));
+    std::mt19937 gen(391);
+    for (auto& row : a) for (int& x : row) x = gen() % 1000000001;
+    benchmark_assignment("random", a);
+    for (auto& row : a) std::fill(row.begin(), row.end(), 7);
+    benchmark_assignment("equal", a);
+    std::vector<int> row_cost(n), col_cost(n);
+    for (int& x : row_cost) x = gen() % 100000;
+    for (int& x : col_cost) x = gen() % 100000;
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) a[i][j] = row_cost[i] + col_cost[j];
+    benchmark_assignment("additive", a);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) a[i][j] = (i + 1) * (j + 1);
+    benchmark_assignment("product", a);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) a[i][j] = (i - j) * (i - j);
+    a[n - 1][n - 1] = 9; // 右下の 2 × 2 だけが Monge 条件を破り、対角割当も最適でなくなる。
+    benchmark_assignment("near_monge", a);
 }

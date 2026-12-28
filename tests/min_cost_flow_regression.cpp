@@ -124,6 +124,42 @@ void check_acl() {
     assert(g.flow(0, n - 1, limit) == expected.back());
 }
 
+// 疎グラフで負辺、同率最短路、到達不能、距離の 128 bit 計算を確認する。
+void check_sparse(int n, int degree, int range, ll scale, bool disconnected = false) {
+    int s = 0, t = n - 1;
+    MinCostFlow<> g(n);
+    g.reserve(n * degree);
+    atcoder::mcf_graph<ll, ll> ref(n);
+    std::vector<ll> p(n);
+    for (ll& x : p) x = (rnd(7) - 3) * scale;
+    p[s] = 0;
+    p[t] = scale ? -37 : 0;
+    for (int i = 0; i < n * degree; ++i) {
+        int u = i % n;
+        int l = disconnected && u >= n / 2 ? n / 2 : 0;
+        int r = disconnected && u < n / 2 ? n / 2 : n;
+        int v = i < n ? (u + 1 == r ? l : u + 1) : l + rnd(r - l);
+        int cap = i < n ? 3 : rnd(4), cost = rnd(range);
+        g.add_edge(u, v, cap, cost + p[v] - p[u]);
+        ref.add_edge(u, v, cap, cost);
+    }
+    // 頂点ごとの費用差は経路の両端だけが残り、折れ点の流量は変わらない。
+    auto expected = ref.slope(s, t, 24);
+    for (auto& [f, c] : expected) c += f * (p[t] - p[s]);
+    assert(g.slope(s, t, 24) == expected);
+    std::vector<ll> balance(n);
+    __int128 total = 0;
+    for (auto e : g.edges()) {
+        assert(0 <= e.flow && e.flow <= e.cap);
+        balance[e.from] += e.flow;
+        balance[e.to] -= e.flow;
+        total += __int128(e.flow) * e.cost;
+    }
+    balance[s] -= expected.back().first;
+    balance[t] += expected.back().first;
+    assert(balance == std::vector<ll>(n) && total == expected.back().second);
+}
+
 void check_b_flow() {
     int n = 1 + rnd(6), m = rnd(9);
     MinCostBFlow<> g(n);
@@ -315,5 +351,13 @@ int main() {
         check_acl<ll, int>();
         check_acl<int, ll>();
         check_acl<ll, ll>();
+    }
+    for (int n : {530, 777, 1100}) {
+        check_sparse(n, 3, 1000000, 0);
+        check_sparse(n, 4, 2, 100);
+        check_sparse(n, 6, 1000000, 1LL << 60);
+        check_sparse(n, 8, 1000000, 100, true);
+        check_sparse(n, 12, 1, 0);
+        check_sparse(n, 20, 1000000, 1000000);
     }
 }
