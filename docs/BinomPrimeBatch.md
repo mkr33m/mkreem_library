@@ -5,7 +5,7 @@ documentation_of: //Math/BinomPrimeBatch.hpp
 
 ## 概要
 
-素数 $p$ を法として、$0\le n\le \mathrm{max\_n}<p$ の二項係数 $\binom{n}{k}\bmod p$ を、問い合わせの列からまとめて求めます。`BinomPrimeBatch<Mint> binom(max_n)` を作り、`binom.comb(q)` に `std::pair<int, int>`（$n$, $k$）の列を渡します。結果は同じ順序の `std::vector<Mint>` です。
+素数 $p$ を法として、$0\le n\le n_{\max}<p$ の二項係数 $\binom{n}{k}\bmod p$ を、問い合わせの列からまとめて求めます。以下、$n_{\max}$ はコンストラクタの引数 `max_n` を表します。`BinomPrimeBatch<Mint> binom(max_n)` を作り、`binom.comb(q)` に `std::pair<int, int>`（$n$, $k$）の列を渡します。結果は同じ順序の `std::vector<Mint>` です。
 
 Library Checker の `binomial_coefficient_prime_mod` のように、問い合わせが 1 回で大量に与えられる場面向けです。次のような場合は [Binom](https://mkr33m.github.io/mkreem_library/Math/Binom.hpp.html) の `BinomMod` を使ってください。
 
@@ -67,7 +67,7 @@ int main() {
 
 | 操作 | 内容 |
 | --- | --- |
-| `BinomPrimeBatch<Mint>(int max_n)` | $n\le\mathrm{max\_n}$ の階乗の表を作る。法は構築時の `Mint::mod()` |
+| `BinomPrimeBatch<Mint>(int max_n)` | $n\le n_{\max}$ の階乗の表を作る。法は構築時の `Mint::mod()` |
 | `comb(const std::vector<std::pair<int, int>>& q) const` | `q[i] = (n, k)` に対し $\binom{n}{k}$ を並べた `std::vector<Mint>`。要素数は `q.size()` |
 
 構築は `explicit` です。`comb` は `const` で、空の `q` には空の列を返します。`Mint` は `ModInt` などの法が `Mint::mod()` で分かる型です。`raw(int)`、`val()`、`inv()`、`pow()` が必要で、`tests/modint_series.cpp` では `ModInt`、`ModInt998244353`、`atcoder::modint998244353` で確認しています。
@@ -75,24 +75,24 @@ int main() {
 ## 仕様
 
 - $k<0$ または $k>n$ の問い合わせは、例外にならず 0 です。
-- $n$ が $[0,\mathrm{max\_n}]$ の外にある問い合わせが 1 つでもあれば、`comb` は `std::out_of_range` を送出し、結果は返りません。
+- $n$ が $[0,n_{\max}]$ の外にある問い合わせが 1 つでもあれば、`comb` は `std::out_of_range` を送出し、結果は返りません。
 - `max_n < 0` または `max_n >= mod` なら構築で `std::invalid_argument` です。上限が法未満なので、$n!$ は法と互いに素です。
 - 素数であることは検査しません。法が素数であることは呼び出し側が保証してください。合成数の法では結果が正しい保証がありません。
 - 構築後に法を変えてはいけません。`comb` の冒頭で現在の `Mint::mod()` と構築時の値を比べ、違えば `std::logic_error` を送出します。検査は `comb` の呼び出しごとに 1 回だけです。
-- 表は $\mathrm{max\_n}$ までです。問い合わせの $n$ の最大値より小さい `max_n` は指定できません。法が小さいときは `std::min(p - 1, 必要な最大の n)` を渡します。
+- 表は $n_{\max}$ までです。問い合わせの $n$ の最大値より小さい `max_n` は指定できません。法が小さいときは `std::min(p - 1, 必要な最大の n)` を渡します。
 
 ## 実装の方式
 
 ### 通常の経路
 
-$0!,\ldots,\mathrm{max\_n}!$ と逆階乗を `std::vector<Mint>` に持ちます。逆元の計算は $(\mathrm{max\_n})!$ の 1 回だけで、逆階乗は末尾から掛けて求めます。問い合わせは `fact[n] * inv_fact[k] * inv_fact[n - k]` です。
+$0!,\ldots,n_{\max}!$ と逆階乗を `std::vector<Mint>` に持ちます。逆元の計算は $(n_{\max})!$ の 1 回だけで、逆階乗は末尾から掛けて求めます。問い合わせは `fact[n] * inv_fact[k] * inv_fact[n - k]` です。
 
 ### AVX2 の経路
 
 次の条件をすべて満たすと、階乗を全部は持たず、8 項ごとの階乗だけを圧縮した表を使います。
 
 - x86-64 の GCC または Clang で、`MODINT_PORTABLE` を定義していない。
-- $\mathrm{max\_n}\ge 65536$。
+- $n_{\max}\ge 65536$。
 - 法が奇数で $2^{30}$ 未満。
 - 実行時の CPU が AVX2 を使える（`__builtin_cpu_supports("avx2")`）。
 
@@ -111,8 +111,8 @@ $q$ を問い合わせ数とします。
 
 | 経路 | 構築時間 | 表の空間 | `comb` の時間 |
 | --- | --- | --- | --- |
-| 通常 | $O(\mathrm{max\_n}+\log p)$ | $2(\mathrm{max\_n}+1)$ 個の `Mint` | $O(q)$ |
-| AVX2 | $O(\mathrm{max\_n}+\log p)$（8 倍に圧縮した表を SIMD で作る。前計算に `R.inv()` の $O(\log p)$ を含む） | 約 $\mathrm{max\_n}/8$ 個の `int` | $O(q+(q/3072+1)\log p)$ |
+| 通常 | $O(n_{\max}+\log p)$ | $2(n_{\max}+1)$ 個の `Mint` | $O(q)$ |
+| AVX2 | $O(n_{\max}+\log p)$（8 倍に圧縮した表を SIMD で作る。前計算に `R.inv()` の $O(\log p)$ を含む） | 約 $n_{\max}/8$ 個の `int` | $O(q+(q/3072+1)\log p)$ |
 
 どちらの経路も、`comb` は結果の `q.size()` 個の `Mint` を作ります。AVX2 の経路はさらに、ブロックごとに最大 3072 個ぶんの分母と逆元に加え、無効な問い合わせが多いブロックでは詰め直した問い合わせ、元の位置、分子の一時領域も使います。
 
