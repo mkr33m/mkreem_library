@@ -113,6 +113,7 @@
 #include "Graph/Tree.hpp"
 #include "Graph/TreeDoubling.hpp"
 #include "Graph/TreeImos.hpp"
+#include "Graph/TwoSAT.hpp"
 #include "Graph/VirtualTree.hpp"
 
 // Math/
