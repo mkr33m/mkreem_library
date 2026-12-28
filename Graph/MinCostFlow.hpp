@@ -30,22 +30,53 @@ public:
     explicit MinCostFlow(int n) : n_(n) { assert(n >= 0); }
 
     int size() const { return n_; }
-    int edge_count() const { return int(edges_.size()); }
+    int edge_count() const { return int(edges_.size()) + (matrix_.empty() ? 0 : packed_); }
     void reserve(int m) { edges_.reserve(m); }
 
-    int add_edge(int from, int to, Cap cap, Cost cost) {
+    [[gnu::always_inline]] int add_edge(int from, int to, Cap cap, Cost cost) {
         assert(0 <= from && from < n_ && 0 <= to && to < n_);
         assert(cap >= 0);
+        if (matrix_.empty()) {
+            edges_.emplace_back() = {from, to, cap, 0, cost};
+            const int sz = int(edges_.size()), block = n_ - 2;
+            if (sz == block || sz == 2LL * block) begin_pack(sz - block);
+            return sz - 1;
+        }
+        if (from == next_u_ && to == next_v_ && cap == 1 && fits(cost)) {
+            if (to == v0_) matrix_.emplace_back(width_);
+            matrix_.back()[to - v0_] = int(cost);
+            if (++next_v_ == v0_ + width_) {
+                next_v_ = v0_;
+                if (++next_u_ == u0_ + (n_ - 2 - width_)) next_u_ = -1;
+            }
+            return prefix_ + packed_++;
+        }
+        next_u_ = -1;
         edges_.emplace_back() = {from, to, cap, 0, cost};
-        return edge_count() - 1;
+        return int(edges_.size()) + packed_ - 1;
     }
     Edge get_edge(int i) const {
         assert(0 <= i && i < edge_count());
+        if (!matrix_.empty() && i >= prefix_) {
+            if (i < prefix_ + packed_) {
+                int u = (i - prefix_) / width_, v = (i - prefix_) % width_;
+                return {u0_ + u, v0_ + v, 1, Cap(!chosen_.empty() && chosen_[u] == v),
+                        Cost(matrix_[u][v])};
+            }
+            i -= packed_;
+        }
         return edges_[i];
     }
-    std::vector<Edge> edges() const { return edges_; }
+    std::vector<Edge> edges() const {
+        if (matrix_.empty()) return edges_;
+        std::vector<Edge> all;
+        all.reserve(edge_count());
+        for (int i = 0; i < edge_count(); ++i) all.push_back(get_edge(i));
+        return all;
+    }
 
     void reset() {
+        chosen_.clear();
         for (auto& e : edges_) e.flow = 0;
     }
 
@@ -64,17 +95,74 @@ private:
     int n_ = 0;
     std::vector<Edge> edges_;
 
+    // [prefix_, prefix_ + packed_) の単位容量辺だけを費用行列で保持する。
+    // それ以外の辺は edges_ に順に並ぶ。chosen_ は割当後の各行の送流先。
+    std::vector<std::vector<int>> matrix_;
+    std::vector<int> chosen_;
+    int prefix_ = 0, packed_ = 0, width_ = 0, u0_ = 0, v0_ = 0;
+    int next_u_ = -1, next_v_ = -1;
+
+    static bool fits(Cost c) {
+        return std::numeric_limits<int>::min() <= c && c <= std::numeric_limits<int>::max();
+    }
+
+    // n 行 m 列で n <= m なら、始終点を除く頂点数 n + m 本で
+    // 1 行目の幅と 2 行目の先頭 n 本が分かる。先頭と端点辺の直後の 2 箇所だけ試す。
+    [[gnu::noinline]] void begin_pack(int first) {
+        const int size = n_ - 2;
+        if (size < 16) return;
+        const int u = edges_[first].from, v = edges_[first].to;
+        int m = 1;
+        while (m < size && edges_[first + m].from == u) ++m;
+        const int n = size - m;
+        if (n < 4 || n > m || u > n_ - n || v > n_ - m || (u < v + m && v < u + n)) return;
+        for (int k = 0; k < size; ++k) {
+            const auto& e = edges_[first + k];
+            if (e.from != u + (k >= m) || e.to != v + (k >= m ? k - m : k) ||
+                e.cap != 1 || e.flow || !fits(e.cost)) return;
+        }
+        std::vector<std::vector<int>> a;
+        a.reserve(n);
+        a.emplace_back(m);
+        a.emplace_back(m);
+        for (int j = 0; j < m; ++j) a[0][j] = int(edges_[first + j].cost);
+        for (int j = 0; j < n; ++j) a[1][j] = int(edges_[first + m + j].cost);
+        matrix_ = std::move(a);
+        prefix_ = first;
+        u0_ = u;
+        v0_ = v;
+        width_ = m;
+        packed_ = size;
+        next_u_ = u + 1 + (n == m);
+        next_v_ = v + (n == m ? 0 : n);
+        edges_.resize(first);
+    }
+
+    // 追加送流・slope などでは元の辺番号と流量を復元し、通常の探索に戻す。
+    void unpack() {
+        const int m = int(edges_.size());
+        edges_.resize(m + packed_);
+        std::move_backward(edges_.begin() + prefix_, edges_.begin() + m, edges_.end());
+        for (int i = 0; i < packed_; ++i)
+            edges_[prefix_ + i] = get_edge(prefix_ + i);
+        next_u_ = -1;
+        packed_ = 0;
+        std::vector<std::vector<int>>().swap(matrix_);
+        std::vector<int>().swap(chosen_);
+    }
+
     // 未送流の完全二部グラフで、小さい側をすべて割り当てる場合に限る。
     // 端点や挿入順は任意。多重辺は最安の 1 本だけで十分。
     bool assignment(int s, int t, Cap limit, Point& answer) {
         std::vector<int> side(n_), left, right;
         // 端点に接する辺が前後にまとまる場合、内部辺の検査と費用の転記を一度で済ませる。
         auto terminal = [&](int i) { return edges_[i].from == s || edges_[i].to == t; };
-        int first = 0, last = edge_count();
+        const int stored = int(edges_.size());
+        int first = 0, last = stored;
         while (first < last && terminal(first)) ++first;
         while (first < last && terminal(last - 1)) --last;
         // 端点辺で全頂点 (s, t を除く) が揃えば、[first, last) に別の端点辺は許されない。
-        const bool grouped = edge_count() - (last - first) == n_ - 2;
+        const bool grouped = stored - (last - first) == n_ - 2;
         auto collect = [&](int l, int r) {
             for (int i = l; i < r; ++i) {
                 const auto& e = edges_[i];
@@ -89,12 +177,26 @@ private:
             }
             return true;
         };
-        if (!collect(0, first) || (!grouped && !collect(first, last)) || !collect(last, edge_count()))
+        if (!collect(0, first) || (!grouped && !collect(first, last)) || !collect(last, stored))
             return false;
         const bool transpose = left.size() > right.size();
         if (transpose) left.swap(right);
         const int n = int(left.size()), m = int(right.size());
         if (n < 4 || n > limit || 1LL * n * m > edge_count() - n - m) return false;
+        if (!matrix_.empty()) {
+            if (first != stored || transpose || n != int(matrix_.size()) || m != width_ ||
+                n * m != packed_ || !chosen_.empty()) return false;
+            for (int i = 0; i < n; ++i) if (side[u0_ + i] <= 0) return false;
+            for (int j = 0; j < m; ++j) if (side[v0_ + j] >= 0) return false;
+            auto [total, p] = min_cost_assignment(matrix_);
+            answer = {Cap(n), narrow(total)};
+            chosen_ = std::move(p);
+            for (int i = 0; i < n; ++i) {
+                edges_[left[side[u0_ + i] - 1]].flow = 1;
+                edges_[right[-side[v0_ + chosen_[i]] - 1]].flow = 1;
+            }
+            return true;
+        }
         auto apply = [&](const auto& cost, const auto& index) {
             auto [total, p] = min_cost_assignment(cost);
             answer = {Cap(n), narrow(total)};
@@ -155,8 +257,13 @@ private:
 
     Point solve(int s, int t, Cap limit, std::vector<Point>* curve) {
         assert(0 <= s && s < n_ && 0 <= t && t < n_ && s != t && limit >= 0);
-        if (!limit || edges_.empty()) return {0, 0};
-        assert(edges_.size() <= std::numeric_limits<int>::max() / 2);
+        if (!limit || !edge_count()) return {0, 0};
+        assert(edge_count() <= std::numeric_limits<int>::max() / 2);
+        if (!matrix_.empty()) {
+            Point answer;
+            if (!curve && assignment(s, t, limit, answer)) return answer;
+            unpack();
+        }
         if (!curve && limit >= 4 && edge_count() >= 2LL * n_) {
             Point answer;
             if (assignment(s, t, limit, answer)) return answer;

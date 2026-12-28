@@ -72,21 +72,80 @@ void check_brute() {
     check(a, best);
 }
 
-void check_flow(int n, int m, int range) {
+ll check_flow(const Matrix<int>& a) {
+    int n = int(a.size()), m = int(a[0].size());
     int s = n + m, t = s + 1;
     MinCostFlow<int, ll> g(t + 1);
-    Matrix<int> a(n, std::vector<int>(m));
     for (int i = 0; i < n; ++i) {
         g.add_edge(s, i, 1, 0);
-        for (int j = 0; j < m; ++j) {
-            a[i][j] = rnd(range) - range / 2;
-            g.add_edge(i, n + j, 1, a[i][j]);
-        }
+        for (int j = 0; j < m; ++j) g.add_edge(i, n + j, 1, a[i][j]);
     }
     for (int j = 0; j < m; ++j) g.add_edge(n + j, t, 1, 0);
     auto [f, cost] = g.slope(s, t).back();
     assert(f == n);
     check(a, cost);
+    return cost;
+}
+
+void check_flow(int n, int m, int range) {
+    Matrix<int> a(n, std::vector<int>(m));
+    for (auto& row : a) for (auto& x : row) x = rnd(range) - range / 2;
+    check_flow(a);
+}
+
+void check_column_boundaries() {
+    constexpr int low = std::numeric_limits<int>::min(), high = std::numeric_limits<int>::max();
+    for (int n : {191, 192, 193, 255, 256, 257}) {
+        // 同率の最小値を離して置く。循環シフトで全行の最小値を同時に達成できる。
+        Matrix<int> a(n, std::vector<int>(n, high));
+        for (int i = 0; i + 1 < n; ++i) {
+            a[i][(i + 17) % n] = low;
+            a[i][(i + n - 1) % n] = low;
+        }
+        check(a, ll(n - 1) * low + high);
+        a.pop_back();
+        check(a, ll(n - 1) * low);
+    }
+    // ベクトル幅の前後で、安い列を複数の行が取り合う場合を一般の slope と照合する。
+    for (int m : {15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129}) {
+        Matrix<int> a(m - m % 2, std::vector<int>(m));
+        for (int i = 0; i < int(a.size()); ++i) {
+            for (int j = 0; j < m; ++j) {
+                int d = (i * j + i + 5 * j) % 7;
+                a[i][j] = j % 8 == 0 ? low + d : j % 8 == 7 ? high - d : d - 3;
+            }
+        }
+        check_flow(a);
+    }
+
+    // 行・列の入れ替えで最適値は変わらない。末尾列の最小値候補も移動させる。
+    std::mt19937 gen(5781);
+    Matrix<int> a(257, std::vector<int>(257));
+    for (auto& row : a) for (int& x : row) {
+        x = int(gen() % 32768) - 32768;
+        x += int(gen() % 32768);
+    }
+    ll best = check_flow(a);
+    std::swap(a.front(), a.back());
+    for (auto& row : a) std::swap(row[127], row.back());
+    check(a, best);
+
+    // 3 行が 2 列を争い、割当済みの行から候補外の列へ移る必要がある。
+    constexpr int n = 192;
+    Matrix<ll> b(n, std::vector<ll>(n, 100));
+    for (int i = 0; i < n; ++i) {
+        if (1 <= i && i <= 5) continue;
+        b[i][i] = 0;
+        for (int k = 1; k <= 12; ++k) b[i][(i + k) % n] = k;
+    }
+    for (int i = 1; i <= 3; ++i) b[i][1] = b[i][2] = 0;
+    for (int i = 4; i <= 5; ++i) b[i][3] = b[i][4] = b[i][5] = 0;
+    b[1][5] = 17;
+    check(b, 17);
+    // 足し引きが相殺される行定数で内部計算を 128 bit に切り替える。
+    for (int i = 0; i < n; ++i)
+        for (ll& x : b[i]) x += (i % 2 ? 1 : -1) * (1LL << 61);
+    check(b, 17);
 }
 
 enum class Pattern { Complete, Parallel, Missing, Cross, DuplicateSource, NonUnit, Toll, Extreme };
@@ -179,6 +238,80 @@ void check_ordered() {
     assert(g.flow(9, 10) == std::make_pair(5, 0LL));
 }
 
+// 端点の辺を後置する行優先の入力。登録・送流の途中での参照やコピーも調べる。
+void check_construction(int n, int m) {
+    using Graph = MinCostFlow<int, ll>;
+    using Point = std::pair<int, ll>;
+    int s = n + m, t = s + 1, count = n * m;
+    // 右側の最後の n 列を順に選ぶのが唯一の最適解。
+    std::vector<Graph::Edge> expected;
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < m; ++j) {
+            bool use = j == m - n + i;
+            expected.push_back({i, n + j, 1, use, use ? -3 : 0});
+        }
+    }
+    for (int j = 0; j < m; ++j) {
+        if (j < n) expected.push_back({s, j, 1, 1, 0});
+        expected.push_back({n + j, t, 1, j >= m - n, 0});
+    }
+    int full = int(expected.size());
+    auto append = [&](Graph& h, int end) {
+        for (int k = h.edge_count(); k < end; ++k) {
+            auto e = expected[k];
+            assert(h.add_edge(e.from, e.to, e.cap, e.cost) == k);
+        }
+    };
+    auto inspect = [&](const Graph& h, int len, bool sent) {
+        assert(h.edge_count() == len);
+        assert(h.get_edge(len - 1).to == expected[len - 1].to);
+        auto all = h.edges();
+        assert(int(all.size()) == len);
+        for (int k = 0; k < len; ++k) {
+            auto ref = expected[k];
+            for (auto e : {h.get_edge(k), all[k]}) {
+                assert(e.from == ref.from && e.to == ref.to && e.cap == ref.cap && e.cost == ref.cost);
+                assert(e.flow == (sent ? ref.flow : 0));
+            }
+        }
+    };
+    Graph g(t + 1);
+    g.reserve(full);
+    append(g, count - 1);
+    auto broken = g, mixed = g;
+    append(g, full);
+    // 最後の 1 辺だけ列を変えると、先頭行と最終行で最安列が衝突する。
+    assert(broken.add_edge(n - 1, m, 1, -3) == count - 1);
+    append(broken, full);
+    assert(broken.flow(s, t) == Point(n, -3LL * (n - 1)));
+    assert(broken.get_edge(count - 1).to == m);
+
+    // 最後の行の途中から一般グラフに変え、int に収まらない費用の辺を追加する。
+    constexpr ll toll = 1LL << 40;
+    inspect(mixed, count - 1, false);
+    assert(mixed.add_edge(s, t, 2, toll) == count - 1);
+    mixed.add_edge(s, 0, 1, 0);
+    mixed.add_edge(m, t, 1, 0);
+    assert(mixed.flow(s, t) == Point(3, 2 * toll - 3));
+    assert(mixed.get_edge(m - n).flow == 1 && mixed.get_edge(count - 1).flow == 2);
+
+    auto part = g;
+    assert(g.flow(s, t, 0) == Point(0, 0));
+    assert(g.flow(s, t, n) == Point(n, -3LL * n));
+    inspect(g, full, true);
+    assert(part.flow(s, t, n - 1) == Point(n - 1, -3LL * (n - 1)));
+    assert(part.flow(s, t) == Point(1, -3));
+    inspect(part, full, true);
+    auto solved = g;
+    g.reset();
+    inspect(g, full, false);
+    inspect(solved, full, true);
+    assert((g.slope(s, t) == std::vector<Point>{{0, 0}, {n, -3LL * n}}));
+    inspect(g, full, true);
+    assert(solved.add_edge(s, t, 2, toll) == full);
+    assert(solved.flow(s, t) == Point(2, 2 * toll));
+}
+
 template<class Cost>
 void check_rollback(Cost c) {
     MinCostFlow<int, Cost> g(10);
@@ -250,6 +383,9 @@ int main() {
         check_flow(n, n + rnd(44), i % 2 ? 5 : 2000000001);
     }
     check_flow(100, 100, 1000000);
+    check_column_boundaries();
+    check_construction(17, 19);
+    check_construction(257, 257);
     check_ordered();
     check_structured();
     for (auto type : {Pattern::Complete, Pattern::Parallel, Pattern::Missing, Pattern::Cross,
