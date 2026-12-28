@@ -90,7 +90,23 @@ void check_exp(int n, const std::vector<std::pair<int, T>>& f) {
     for (int i = 0; i < n; ++i) assert(g[i].val() == ref[i]);
 }
 
+// 低次数に集中させ、16 項処理の端数と 4096 項の境界をまたぐ。
+// f_j = (1 - 2^j) / j なら exp(f) の先頭は (1 - 2x)/(1 - x) と一致し、大きな剰余が並ぶ。
+template<class T>
+void check_low_degree() {
+    std::vector<std::pair<int, T>> f;
+    for (int j = 1; j <= 17; ++j) {
+        f.emplace_back(j, T(1 - (1 << j)) * inverse(j, T::mod()));
+        if (j == 10) {
+            for (int n = 4095; n <= 4114; ++n) check_exp<T>(n, f);
+        }
+        check_exp<T>(8193 + j, f);
+    }
+}
+
 int main() {
+    check_low_degree<M>();
+    check_low_degree<StaticModInt<1073741789>>();
     expect_throw<std::invalid_argument>([] { (void)BinomPrimeBatch<M>{-1}; });
     expect_throw<std::invalid_argument>([] { (void)BinomPrimeBatch<M>{M::mod()}; });
     check_binom<atcoder::modint998244353>(70000);
