@@ -186,8 +186,24 @@ void dense(std::vector<Mint>& g, const std::vector<std::pair<int, Mint>>& terms)
         for (int h = 0; h < int(terms.size()); ++h)
             far[h] = {terms[h].first, terms[h].second * (R * R)};
     }
-    // 直接計算では、直前の G の後半と区間内の K をレジスタで受け渡す。
-    __m256i lanes[2]{_mm256_setzero_si256(), _mm256_setr_epi32(0, 0, 0, 0, 0, 0, 0, 1)};
+    // 直接計算では未計算の出力領域を逆元表に使い、読んだ順に答えで上書きする。
+    if (!wide && !compose) {
+        modular::detail::inverse_sequence_avx2(g.data(), n);
+        __m256i lanes[2]{_mm256_setzero_si256(), _mm256_setr_epi32(0, 0, 0, 0, 0, 0, 0, 1)};
+        int i = 1;
+        for (; i + 16 <= n; i += 16) {
+            kernel.template apply<true, Path::Direct>(
+                nullptr, nullptr, g.data() + i, d, nullptr, lanes);
+            kernel.template apply<false, Path::Direct>(
+                g.data() + i, nullptr, nullptr, 16, nullptr, lanes);
+        }
+        for (; i < n; ++i) {
+            unsigned long long sum = 0;
+            for (auto [j, x] : terms) sum += 1ULL * x.val() * g[i - j].val();
+            g[i] *= Mint(sum);
+        }
+        return;
+    }
     int count = 0;
     std::vector<Mint> a;
     for (int l = 1; l < n; l += 4096) {
@@ -202,18 +218,11 @@ void dense(std::vector<Mint>& g, const std::vector<std::pair<int, Mint>>& terms)
                 if (count < int(terms.size())) end = std::min(end, terms[count].first);
                 for (; i + 16 <= end; i += 16)
                     kernel.template apply<true, Path::Far>(g.data() + i, g.data() + i, inv.data() + (i - l), count, far);
-            } else if (compose) {
+            } else {
                 // 4096 は 16 の倍数なので、端数処理は最後の区間だけ。
                 for (; i + 16 <= end; i += 16) {
                     kernel.template apply<true, Path::Composed>(state, state + 16, inv.data() + (i - l), 16);
                     kernel.template apply<false, Path::Composed>(g.data() + i, state, inv.data() + (i - l), 16);
-                }
-            } else {
-                for (; i + 16 <= end; i += 16) {
-                    kernel.template apply<true, Path::Direct>(
-                        nullptr, nullptr, inv.data() + (i - l), d, nullptr, lanes);
-                    kernel.template apply<false, Path::Direct>(
-                        g.data() + i, nullptr, nullptr, 16, nullptr, lanes);
                 }
             }
             for (; i < end; ++i) {

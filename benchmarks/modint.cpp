@@ -15,7 +15,7 @@ namespace {
 constexpr int mod = 998244353;
 constexpr int trials = 7;
 struct Input { int a, b; };
-enum Operation { convert, add_sub, dot, product, power, inverse, batch };
+enum Operation { convert, convert64, add_sub, dot, product, power, inverse, batch, table };
 
 // 変換以外では正規化済みの値を raw で読み、演算部分を比較する。
 template <class Mint, bool use_batch>
@@ -25,6 +25,9 @@ unsigned run(Operation op, const std::vector<Input>& data, int repeat) {
         switch (op) {
         case convert:
             for (auto [a, b] : data) x += Mint(a - b);
+            break;
+        case convert64:
+            for (auto [a, b] : data) x += Mint(1LL * (a - b) * b);
             break;
         case add_sub:
             for (auto [a, b] : data) {
@@ -44,6 +47,26 @@ unsigned run(Operation op, const std::vector<Input>& data, int repeat) {
         case inverse:
             for (auto v : data) x += Mint::raw(v.a).inv();
             break;
+        case table: {
+            const int n = int(data.size());
+            std::vector<Mint> b;
+            if constexpr (use_batch) {
+                b = inverse_table<Mint>(n);
+            } else {
+                // ACL 側は階乗を求め、1 回の逆元計算から逆順に戻す。
+                b.resize(n + 1);
+                b[0] = 1;
+                for (int i = 1; i <= n; ++i) b[i] = b[i - 1] * Mint::raw(i);
+                auto inv = b[n].inv();
+                for (int i = n; i >= 1; --i) {
+                    b[i] = inv * b[i - 1];
+                    inv *= Mint::raw(i);
+                }
+                b[0] = 0;
+            }
+            for (auto v : b) x += v;
+            break;
+        }
         case batch: {
             // 両方とも入出力配列の確保、変換、結果の総和を含める。
             std::vector<Mint> a(data.size()), b;
@@ -65,10 +88,10 @@ unsigned run(Operation op, const std::vector<Input>& data, int repeat) {
 template <class ACL, class Mint>
 void compare(const char* mode, const std::vector<Input>& data) {
     using Clock = std::chrono::steady_clock;
-    const char* names[] = {"convert+sum", "add/sub", "dot", "product", "pow+sum", "inv+sum", "inv:each/batch"};
+    const char* names[] = {"convert+sum", "convert64+sum", "add/sub", "dot", "product", "pow+sum", "inv+sum", "inv:each/batch", "inv:1..n"};
     const std::array kernels{&run<ACL, false>, &run<Mint, true>};
-    for (auto op : {convert, add_sub, dot, product, power, inverse, batch}) {
-        const int repeat = (op == power || op == inverse || op == batch) ? 1 : 64;
+    for (auto op : {convert, convert64, add_sub, dot, product, power, inverse, batch, table}) {
+        const int repeat = (op == power || op == inverse || op == batch || op == table) ? 1 : 64;
         std::array<double, trials> time[2];
         unsigned result[2];
         // 初回はウォームアップ。以降は順番を交互に入れ替え、中央値を採用する。
