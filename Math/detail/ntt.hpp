@@ -412,29 +412,55 @@ class Ntt {
         put(a, _mm256_min_epu32(u, _mm256_sub_epi32(u, p)));
         put(a + h, _mm256_min_epu32(v, _mm256_sub_epi32(v, p)));
     }
+    CONVOLUTION_AVX2 static void store_pair(U* a, int h, V x, V y) {
+        const V p = _mm256_set1_epi32(P);
+        x = _mm256_min_epu32(x, _mm256_sub_epi32(x, p));
+        y = _mm256_min_epu32(y, _mm256_sub_epi32(y, p));
+        V sum = _mm256_add_epi32(x, y), diff = _mm256_sub_epi32(x, y);
+        put(a, _mm256_min_epu32(sum, _mm256_sub_epi32(sum, p)));
+        put(a + h, _mm256_min_epu32(diff, _mm256_add_epi32(diff, p)));
+    }
+    // x, y は [0, 2P)。和と差に別々の係数を掛け、正規化を同時に済ませる。
+    template<bool Rev>
+    CONVOLUTION_AVX2 static void scaled_pair(V& x, V& y, V sw, V sq, V w, V q) {
+        const V p2 = _mm256_set1_epi32(2 * P);
+        V sum = _mm256_add_epi32(x, y);
+        V diff = Rev ? _mm256_sub_epi32(y, x) : _mm256_sub_epi32(x, y);
+        x = mul<true>(sum, sw, sq);
+        y = mul<true>(_mm256_add_epi32(diff, p2), w, q);
+    }
+    // 終段の 8 本にそれぞれ 1 回だけ s を掛けるよう、回転因子に s を組み込む。
     CONVOLUTION_AVX2 static void last_eight(U* a, int h, const Factor* r) {
-        const Factor s(((W(1) << 32) / h) % P);
+        const Factor s(((W(1) << 32) / h) % P), ws(W(s.w) * r[1].w % P);
         const V sw = _mm256_set1_epi32(s.w), sq = _mm256_set1_epi32(s.q);
-        const V w = _mm256_set1_epi32(r[1].w), q = _mm256_set1_epi32(r[1].q);
-        const V w2 = _mm256_set1_epi32(r[3].w), q2 = _mm256_set1_epi32(r[3].q);
-        const V w3 = _mm256_set1_epi32(r[2].w), q3 = _mm256_set1_epi32(r[2].q);
+        const V w = _mm256_set1_epi32(ws.w), q = _mm256_set1_epi32(ws.q);
+        // A = r[3], B = r[2] とすると A = r[1]B, r[1]A = -B。
+        // 奇数側の 2 本は -s(Av + Be), -s(Bv + Ae)。
+        // v±e に -s(A±B)/2 を掛けた後、もう一度和と差を取る。
+        const U half = W(s.w) * (P / 2) % P;
+        const Factor f2(W(half) * (r[3].w + r[2].w) % P);
+        const Factor f3(W(half) * (r[3].w + P - r[2].w) % P);
+        const V w2 = _mm256_set1_epi32(f2.w), q2 = _mm256_set1_epi32(f2.q);
+        const V w3 = _mm256_set1_epi32(f3.w), q3 = _mm256_set1_epi32(f3.q);
         for (int j = 0; j < h; j += 8) {
             V x = get(a + j), y = get(a + j + h);
             V z = get(a + j + 2 * h), d = get(a + j + 3 * h);
             V u = get(a + j + 4 * h), v = get(a + j + 5 * h);
             V t = get(a + j + 6 * h), e = get(a + j + 7 * h);
-            step<true, 0>(x, y, w, q);
+            split(x, y);
             backward<true>(z, d, w, q);
-            backward<true>(u, v, w2, q2);
-            backward<true>(t, e, w3, q3);
-            step<true, 0>(x, z, w, q);
-            backward<true>(u, t, w, q);
-            finish(a + j, 4 * h, x, u, sw, sq);
-            finish(a + j + 2 * h, 4 * h, z, t, sw, sq);
+            step<true, 0>(u, v, w2, q2);
+            step<true, 0>(t, e, w3, q3);
+            scaled_pair<false>(x, z, sw, sq, sw, sq);
+            scaled_pair<true>(u, t, sw, sq, w, q);
+            store_pair(a + j, 4 * h, x, u);
+            store_pair(a + j + 2 * h, 4 * h, z, t);
+            y = mul<true>(y, sw, sq);
             step<true, 0>(y, d, w, q);
-            backward<true>(v, e, w, q);
-            finish(a + j + h, 4 * h, y, v, sw, sq);
-            finish(a + j + 3 * h, 4 * h, d, e, sw, sq);
+            scaled_pair<false>(v, e, w2, q2, w3, q3);
+            step<true, 0>(v, e, w2, q2);
+            store_pair(a + j + h, 4 * h, y, v);
+            store_pair(a + j + 3 * h, 4 * h, d, e);
         }
     }
     // 初段の 3 つの係数は 1。上半分が零なら最初の加減算を省き、
@@ -446,8 +472,8 @@ class Ntt {
             V x = input<Raw>(a + j), y = input<Raw>(a + j + h);
             V z = x, d = y;
             if constexpr (!Half) {
-                z = get(a + j + 2 * h);
-                d = get(a + j + 3 * h);
+                z = input<Raw>(a + j + 2 * h);
+                d = input<Raw>(a + j + 3 * h);
                 step<true, 0>(x, z, w, q);
                 split(y, d);
             }
@@ -465,15 +491,17 @@ class Ntt {
         // Montgomery 還元と逆変換の倍率を同時に補正する。n/8 = h/2 は 2^32 の約数。
         const Factor scale(((W(1) << 32) / (h / 2)) % P);
         V s = _mm256_set1_epi32(scale.w), t = _mm256_set1_epi32(scale.q);
+        if constexpr (Final) f = Factor(W(scale.w) * f.w % P);
         V w = _mm256_set1_epi32(f.w), q = _mm256_set1_epi32(f.q);
         for (int j = 0; j < h; j += 8) {
             V x = get(a + j), y = get(a + j + h);
             V z = get(a + j + 2 * h), d = get(a + j + 3 * h);
-            step<true, 0>(x, y, w, q);
+            if constexpr (Final) split(x, y);
+            else step<true, 0>(x, y, w, q);
             backward(z, d, w, q);
             if constexpr (Final) {
                 finish(a + j, 2 * h, x, z, s, t);
-                finish(a + j + h, 2 * h, y, d, s, t);
+                store_pair(a + j + h, 2 * h, mul<true>(y, s, t), d);
             } else {
                 step<true, 0>(x, z, w, q);
                 step<true, 0>(y, d, w, q);
@@ -619,7 +647,7 @@ public:
             }
             r[-1] = Factor(P - 1);
             r[-2] = r[1];
-            if (eight(n, na)) {
+            if (eight(n, std::max(na, nb))) {
                 const int h = n / 8;
                 if (src_a) first_eight<true>(a, src_a, h, r);
                 else first_eight<false>(a, a, h, r);
@@ -634,7 +662,8 @@ public:
             }
             const int h = n / 4;
             auto begin = [&](U* dst, const U* src, int size) {
-                if (src) first<true, true>(dst, src, h, r[1]);
+                if (src && size > 2 * h) first<false, true>(dst, src, h, r[1]);
+                else if (src) first<true, true>(dst, src, h, r[1]);
                 else if (size <= 2 * h) first<true>(dst, dst, h, r[1]);
                 else first(dst, dst, h, r[1]);
             };
