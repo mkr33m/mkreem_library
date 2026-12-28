@@ -22,7 +22,7 @@ documentation_of: //Math/FractionCompare.hpp
 | 目的 | 使うもの |
 | --- | --- |
 | 整数 4 つで表した 2 つの分数を 1 回比べる | `compare_fraction`（3 値）、`fraction_less`（真偽） |
-| `std::sort`、`std::set`、`std::map` などの比較関数（`pair`、`Fraction`、その混在） | `FractionLess` |
+| `std::sort`、`std::set`、`std::map` などの比較関数 | `FractionLess`。`set` / `map` ではキー型を `pair` か `Fraction` のどちらかに決める。`pair` と `Fraction` の混在は、`FractionLess` を直接呼ぶ場合だけ |
 | 並べ替え後の元の添字が欲しい。同値は入力順に保ちたい | `fraction_argsort` |
 | 組または `Fraction` そのものを並べ替えたい。同値は入力順に保ちたい | `sort_fractions` |
 
@@ -164,7 +164,7 @@ int main() {
 | --- | --- | --- |
 | `compare_fraction(a, b, c, d)` | `int` | $a/b$ と $c/d$ を比べる。前者が小さければ $-1$、等しければ $0$、大きければ $1$ |
 | `fraction_less(a, b, c, d)` | `bool` | $a/b < c/d$ なら真 |
-| `FractionLess{}(x, y)` | `bool` | `x < y` を返す。`x`、`y` は `std::pair<A, B>` と `Fraction<T>` のどちらでもよく、4 通りの組み合わせすべてを受け付ける。`pair` どうしは `fraction_less(x.first, x.second, y.first, y.second)`、`Fraction` が含まれるときは `num()`、`den()` を使って比べる |
+| `FractionLess{}(x, y)` | `bool` | 分数として `x` が `y` より小さければ真（`pair` の辞書順比較ではない）。`x`、`y` は `std::pair<A, B>` と `Fraction<T>` のどちらでもよく、4 通りの組み合わせすべてを受け付ける。同じ型の `Fraction` どうしはその `operator<` を使う。それ以外（型の違う `Fraction` どうし、`pair` を含む組）は、分子・分母（`pair` は `first`、`second`、`Fraction` は `num()`、`den()`）を `fraction_less` に渡して比べる |
 | `fraction_argsort(values, descending = false)` | `std::vector<int>` | 整列後の `k` 番目の元の添字（0-indexed）を `order[k]` に入れて返す。`values` は変更しない |
 | `sort_fractions(values, descending = false)` | `void` | `values` を並べ替える。分子・分母は変更しない |
 
@@ -200,11 +200,13 @@ int main() {
 ### 並べ替えの順序
 
 - 昇順・降順のどちらでも、同値の要素は入力順（添字が小さい方が先）です。降順の結果は、昇順の結果を単に逆順にしたものではありません。
-- `sort_fractions` は `fraction_argsort` で並べ替えの順序を決めてから、組をその順に並べ直します。分子・分母は変更しません。
-- 空列では、`fraction_argsort` は空の添字列を返し、`sort_fractions` は `values` を変更しません。要素 1 つの列も、$0/0$ を除き、値と順序は変わりません。$0/0$ なら `std::domain_error` です。
+- `sort_fractions` は `fraction_argsort` で並べ替えの順序を決めてから、要素をその順に並べ直します。分子・分母は変更しません。
+- 空列では、`fraction_argsort` は空の添字列を返し、`sort_fractions` 後も `values` の要素数は 0 のままです。要素 1 つの列も、$0/0$ を除き、値と順序は変わりません。$0/0$ なら `std::domain_error` です。
 - ただし `sort_fractions` は、結果を一時ベクタに作って `values` と `swap` します。空列や要素 1 つの列でも、元の要素への参照・ポインタ・イテレータは保持されません。値と順序が変わらないことと、参照が有効であり続けることは別です。
 
 ### FractionLess
+
+`FractionLess` に `is_transparent` はないので、異種キーでの `find` などには対応していません。`std::set` や `std::map` はキー型を決めて使います。
 
 `FractionLess` は `fraction_less` と同じ狭義弱順序です。**同値な分数を区別しません**。`std::set<std::pair<int, int>, FractionLess>` や `std::map` では、`1/2` と `2/4` は同じキーです。1 つ目を残して 2 つ目は入りません。`Fraction` は常に約分されているので、`Fraction` どうしなら同値な値は完全に同一です。
 
@@ -214,7 +216,7 @@ int main() {
 
 | 例外 | 条件 |
 | --- | --- |
-| `std::domain_error` | `compare_fraction`、`fraction_less`、`FractionLess` が $0/0$ を比べた。`fraction_argsort`、`sort_fractions` の `pair` の列に $0/0$ が含まれる（要素数によらない） |
+| `std::domain_error` | `compare_fraction`、`fraction_less`、`FractionLess` が $0/0$ を比べた。`fraction_argsort`、`sort_fractions` の `pair` の列に $0/0$ が含まれる（要素数が `INT_MAX` 以下の範囲では、1 要素でも例外。先に要素数の上限超過の `std::length_error` を判定する） |
 | `std::length_error` | `fraction_argsort`、`sort_fractions` の要素数が `int` の最大値を超える |
 
 `sort_fractions` は、並べ替えの順序を決める段階で例外が出たとき、`values` を変更しません。
