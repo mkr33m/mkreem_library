@@ -378,55 +378,118 @@ class FastIO {
                                 _mm256_and_si256(lead, _mm256_set1_epi8(16)));
     }
 
-    // 9 桁以内の連続した区間を、8 個ずつ 80 バイトに変換する。
+    __attribute__((target("avx2"), always_inline))
+    static inline void pack_eight(char* dst, __m256i a) {
+        // q = a / 10, h = a / 10^5。上の 8 桁を 4 桁ずつ、次に 2 桁ずつ分ける。
+        auto q = high_product(a, 429496730);
+        auto h = _mm256_srli_epi32(high_product(a, 1407374884), 15);
+        auto t = _mm256_sub_epi32(_mm256_add_epi32(a, _mm256_set1_epi32(0x2030)),
+                                 _mm256_mullo_epi32(q, _mm256_set1_epi32(10)));
+        auto v = _mm256_add_epi32(_mm256_slli_epi32(q, 16),
+                                 _mm256_mullo_epi32(h, _mm256_set1_epi32(1 - 65536 * 10000)));
+        auto x = _mm256_srli_epi16(_mm256_mulhi_epu16(v, _mm256_set1_epi16(5243)), 3);
+        auto y = _mm256_sub_epi16(v, _mm256_mullo_epi16(x, _mm256_set1_epi16(100)));
+        auto u = padded_digits(_mm256_unpacklo_epi16(x, y));
+        auto w = padded_digits(_mm256_unpackhi_epi16(x, y));
+        // 各 128 bit レーンで 4 個分の上位 8 桁と、末尾の 1 桁・空白を合成。
+        auto m = _mm256_alignr_epi8(w, u, 14);
+        auto l = _mm256_or_si256(
+            _mm256_shuffle_epi8(u, _mm256_broadcastsi128_si256(
+                _mm_setr_epi8(0,1,2,3,4,5,6,7,-1,-1,8,9,10,11,12,13))),
+            _mm256_shuffle_epi8(t, _mm256_broadcastsi128_si256(
+                _mm_setr_epi8(-1,-1,-1,-1,-1,-1,-1,-1,0,1,-1,-1,-1,-1,-1,-1))));
+        auto r = _mm256_or_si256(
+            _mm256_shuffle_epi8(m, _mm256_broadcastsi128_si256(
+                _mm_setr_epi8(0,1,-1,-1,2,3,4,5,6,7,8,9,-1,-1,10,11))),
+            _mm256_shuffle_epi8(t, _mm256_broadcastsi128_si256(
+                _mm_setr_epi8(-1,-1,4,5,-1,-1,-1,-1,-1,-1,-1,-1,8,9,-1,-1))));
+        auto e = _mm256_alignr_epi8(_mm256_shuffle_epi32(t, 0xff), w, 10);
+        _mm_storeu_si128((__m128i*)dst, _mm256_castsi256_si128(l));
+        _mm_storeu_si128((__m128i*)(dst + 16), _mm256_castsi256_si128(r));
+        _mm_storel_epi64((__m128i*)(dst + 32), _mm256_castsi256_si128(e));
+        _mm_storeu_si128((__m128i*)(dst + 40), _mm256_extracti128_si256(l, 1));
+        _mm_storeu_si128((__m128i*)(dst + 56), _mm256_extracti128_si256(r, 1));
+        _mm_storel_epi64((__m128i*)(dst + 72), _mm256_extracti128_si256(e, 1));
+    }
+
+    // 9 桁以内の連続した区間を 16 個ずつ変換。出力先の空きの確認はブロック単位。
     __attribute__((target("avx2")))
     std::size_t write_nine(const std::uint32_t* p, std::size_t n) {
         std::size_t i = 0;
-        for (; n - i >= 8; i += 8) {
-            auto a = _mm256_loadu_si256((const __m256i*)(p + i));
-            auto mx = _mm256_max_epu32(a, _mm256_set1_epi32(1000000000));
-            if (_mm256_movemask_epi8(_mm256_cmpeq_epi32(a, mx))) break;
-            if (capacity - used < 80) drain();
-            // q = a / 10, h = a / 10^5。上の 8 桁を 4 桁ずつ、次に 2 桁ずつ分ける。
-            auto q = high_product(a, 429496730);
-            auto h = _mm256_srli_epi32(high_product(a, 1407374884), 15);
-            auto t = _mm256_sub_epi32(_mm256_add_epi32(a, _mm256_set1_epi32(0x2030)),
-                                     _mm256_mullo_epi32(q, _mm256_set1_epi32(10)));
-            auto v = _mm256_add_epi32(_mm256_slli_epi32(q, 16),
-                                     _mm256_mullo_epi32(h, _mm256_set1_epi32(1 - 65536 * 10000)));
-            auto x = _mm256_srli_epi16(_mm256_mulhi_epu16(v, _mm256_set1_epi16(5243)), 3);
-            auto y = _mm256_sub_epi16(v, _mm256_mullo_epi16(x, _mm256_set1_epi16(100)));
-            auto u = padded_digits(_mm256_unpacklo_epi16(x, y));
-            auto w = padded_digits(_mm256_unpackhi_epi16(x, y));
-            // 各 128 bit レーンで 4 個分の上位 8 桁と、末尾の 1 桁・空白を合成。
-            auto m = _mm256_alignr_epi8(w, u, 14);
-            auto l = _mm256_or_si256(
-                _mm256_shuffle_epi8(u, _mm256_broadcastsi128_si256(
-                    _mm_setr_epi8(0,1,2,3,4,5,6,7,-1,-1,8,9,10,11,12,13))),
-                _mm256_shuffle_epi8(t, _mm256_broadcastsi128_si256(
-                    _mm_setr_epi8(-1,-1,-1,-1,-1,-1,-1,-1,0,1,-1,-1,-1,-1,-1,-1))));
-            auto r = _mm256_or_si256(
-                _mm256_shuffle_epi8(m, _mm256_broadcastsi128_si256(
-                    _mm_setr_epi8(0,1,-1,-1,2,3,4,5,6,7,8,9,-1,-1,10,11))),
-                _mm256_shuffle_epi8(t, _mm256_broadcastsi128_si256(
-                    _mm_setr_epi8(-1,-1,4,5,-1,-1,-1,-1,-1,-1,-1,-1,8,9,-1,-1))));
-            auto e = _mm256_alignr_epi8(_mm256_shuffle_epi32(t, 0xff), w, 10);
+        const auto limit = _mm256_set1_epi32(1000000000);
+        while (n - i >= 16) {
+            if (capacity - used < 160) drain();
+            const std::size_t room = (capacity - used) / 160;
+            const std::size_t k = (n - i) / 16;
+            const std::size_t stop = i + 16 * (k < room ? k : room);
             char* dst = output + used;
-            _mm_storeu_si128((__m128i*)dst, _mm256_castsi256_si128(l));
-            _mm_storeu_si128((__m128i*)(dst + 16), _mm256_castsi256_si128(r));
-            _mm_storel_epi64((__m128i*)(dst + 32), _mm256_castsi256_si128(e));
-            _mm_storeu_si128((__m128i*)(dst + 40), _mm256_extracti128_si256(l, 1));
-            _mm_storeu_si128((__m128i*)(dst + 56), _mm256_extracti128_si256(r, 1));
-            _mm_storel_epi64((__m128i*)(dst + 72), _mm256_extracti128_si256(e, 1));
-            used += 80;
+            for (; i < stop; i += 16, dst += 160) {
+                auto a = _mm256_loadu_si256((const __m256i*)(p + i));
+                auto b = _mm256_loadu_si256((const __m256i*)(p + i + 8));
+                auto mx = _mm256_max_epu32(a, b);
+                if (_mm256_movemask_epi8(_mm256_cmpeq_epi32(mx, _mm256_max_epu32(mx, limit)))) {
+                    used = int(dst - output);
+                    return i;
+                }
+                pack_eight(dst, a);
+                pack_eight(dst + 80, b);
+            }
+            used = int(dst - output);
+        }
+        if (n - i >= 8) {
+            auto a = _mm256_loadu_si256((const __m256i*)(p + i));
+            if (!_mm256_movemask_epi8(_mm256_cmpeq_epi32(a, _mm256_max_epu32(a, limit)))) {
+                if (capacity - used < 80) drain();
+                pack_eight(output + used, a);
+                used += 80;
+                i += 8;
+            }
         }
         return i;
+    }
+
+    // 9 桁と区切り 1 バイトの組が連続する間は、8 個ごとの並べ替えを固定する。
+    __attribute__((target("avx2")))
+    void read_nine(unsigned*& p, std::size_t& left) {
+        using V = __m256i;
+        const auto zero = _mm256_set1_epi8('0');
+        const auto lo = _mm256_setr_epi8(
+            1,2,3,4,5,6,7,8,-1,-1,-1,-1,-1,-1,-1,-1, 5,6,7,8,9,10,11,12,-1,-1,-1,-1,-1,-1,-1,-1);
+        const auto hi = _mm256_setr_epi8(
+            -1,-1,-1,-1,-1,-1,-1,-1,3,4,5,6,7,8,9,10, -1,-1,-1,-1,-1,-1,-1,-1,7,8,9,10,11,12,13,14);
+        const auto head = _mm256_setr_epi8(
+            0,-1,-1,-1,10,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1, 4,-1,-1,-1,14,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1);
+        while (left >= 8 && end - pos >= 80) {
+            const char* q = input + pos;
+            V a = _mm256_sub_epi8(_mm256_loadu_si256((const V*)q), zero);
+            V b = _mm256_sub_epi8(_mm256_loadu_si256((const V*)(q + 8)), zero);
+            V c = _mm256_sub_epi8(_mm256_loadu_si256((const V*)(q + 40)), zero);
+            V d = _mm256_sub_epi8(_mm256_loadu_si256((const V*)(q + 48)), zero);
+            // 4 個ごとの区切りは 9, 19, 29, 39 番目。一致しない組は消費しない。
+            unsigned bad = (unsigned(_mm256_movemask_epi8(a)) ^ 0x20080200u)
+                         | (unsigned(_mm256_movemask_epi8(b)) ^ 0x80200802u)
+                         | (unsigned(_mm256_movemask_epi8(c)) ^ 0x20080200u)
+                         | (unsigned(_mm256_movemask_epi8(d)) ^ 0x80200802u);
+            if (bad) break;
+            V h = _mm256_unpacklo_epi64(_mm256_shuffle_epi8(a, head), _mm256_shuffle_epi8(c, head));
+            V x = _mm256_or_si256(_mm256_shuffle_epi8(a, lo), _mm256_shuffle_epi8(b, hi));
+            V y = _mm256_or_si256(_mm256_shuffle_epi8(c, lo), _mm256_shuffle_epi8(d, hi));
+            V low = decimal_groups(x, y);
+            V z = _mm256_add_epi32(low, _mm256_mullo_epi32(h, _mm256_set1_epi32(100000000)));
+            _mm256_storeu_si256((V*)p, _mm256_permute4x64_epi64(z, 0xd8));
+            p += 8;
+            left -= 8;
+            pos += 80;
+        }
     }
 
     template<class T>
     __attribute__((target("avx2")))
     bool read_batch(T* p, std::size_t left) {
         constexpr bool sign = std::is_signed_v<T>;
+        if constexpr (!sign) {
+            if (left >= 64) read_nine(p, left);
+        }
         while (left >= 4) {
             if (end - pos >= 64) {
                 const char* q = input + pos;

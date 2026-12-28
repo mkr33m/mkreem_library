@@ -236,6 +236,11 @@ void check_mapped_input() {
         std::string s;
         assert(io.read(s) && s == token);
     });
+    check_stream("+" + std::string(4075, '0') + "18446744073709551615", "", [](FastIO& io) {
+        io.try_map_input();
+        std::uint64_t x;
+        assert(io.read(x) && x == UINT64_MAX);
+    });
     std::string input = "start " + token + " " + raw + " -17 +0 ";
     const std::string tail = "18446744073709551615 4294967295";
     input.resize((1 << 17) - tail.size(), ' ');
@@ -261,6 +266,9 @@ void check_mapped_input() {
 
 void check_padded(std::mt19937_64& gen) {
     std::vector<std::uint32_t> a{0, 1, 9, 10, 99, 100, 9999, 10000, 99999999, 100000000, 999999999};
+    // 9 桁が続く区間の途中から桁数が変わっても、未処理の整数を飛ばさない。
+    a.insert(a.begin(), 83, 0);
+    for (unsigned i = 0; i < 83; ++i) a[i] = 100000000 + i * 10345678;
     for (int i = 0; i < 16000; ++i) a.push_back(gen() % 1000000000);
     auto check = [&](unsigned width) {
         std::string input, expected = "\n:";
@@ -282,9 +290,11 @@ void check_padded(std::mt19937_64& gen) {
         });
     };
     check(9);
+    a.resize(16016);
+    check(9);
     a.resize(16008);
     check(9);
-    a[8] = a[6553] = 1000000000;
+    a[28] = a[6553] = 1000000000;
     a[42] = a.back() = UINT32_MAX;
     for (unsigned width : {0u, 4u, 9u, 12u}) check(width);
 }
