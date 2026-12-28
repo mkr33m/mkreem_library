@@ -10,11 +10,12 @@ documentation_of: //Math/Fraction.hpp
 | やりたいこと | 使うもの |
 | --- | --- |
 | 分数の四則演算・比較・丸め、`cin` / `cout`、有限小数の読み取り、連分数、分母の上限つきで最も近い分数 | `Fraction`（このページ） |
-| `(分子, 分母)` の組を、約分も `Fraction` への変換もせずに比べる・並べる。負の分母、最小値、分母 $0$ も扱える | [FractionCompare](https://mkr33m.github.io/mkreem_library/Math/FractionCompare.hpp.html)（`compare_fraction`、`fraction_argsort`、`sort_fractions`） |
+| `vector<Fraction<>>` の並べ替え・添字ソート（変換不要）。`(分子, 分母)` の組を、約分も `Fraction` への変換もせずに比べる・並べる。負の分母、最小値、分母 $0$ の組も扱える | [FractionCompare](https://mkr33m.github.io/mkreem_library/Math/FractionCompare.hpp.html)（`FractionLess`、`compare_fraction`、`fraction_argsort`、`sort_fractions`） |
 | 分子・分母の両方に上限を付けた探索、単調な条件の境界探索、Stern–Brocot 木の経路・深さ・LCA | [SternBrocot](https://mkr33m.github.io/mkreem_library/Math/SternBrocot.hpp.html) |
 
 - 分母だけに上限があり、最も近い分数が 1 つ欲しいなら `limit_denominator` です。分子にも上限がある場合や、目標を両側から挟む区間が欲しい場合は、SternBrocot の `approximate` を使います（正の分数が対象です）。
-- `Math/Fraction.hpp` を include すると、FractionCompare の関数も使えます。SternBrocot は `Fraction.hpp` を include し、結果を `Fraction<T>` で返します。
+- `Math/Fraction.hpp` を include すると、FractionCompare の関数も使えます。`std::vector<Fraction<T>>` はそのまま `sort_fractions` と `fraction_argsort` に渡せます。pair 配列への変換や再約分は要りません。
+- `Fraction` 同士の比較なら、普通の `std::sort` も使えます。同値の元の順序を保つ並べ替えや、元の配列を変えない添字ソートが欲しいときは FractionCompare を使います。SternBrocot は `Fraction.hpp` を include し、結果を `Fraction<T>` で返します。
 - C++17 以降、GCC / Clang が必要です（`__int128` と `__builtin_ctzll` を使います）。
 
 ## 使用例
@@ -60,6 +61,24 @@ int main() {
 ```
 
 入力 `0.45 5` に対する出力は `2/5 1/2` です。$0.45=9/20$ から $2/5$ と $1/2$ までの距離はどちらも $1/20$ です。
+
+`vector<Fraction<>>` の添字ソートと並べ替えです。詳細は [FractionCompare](https://mkr33m.github.io/mkreem_library/Math/FractionCompare.hpp.html) を見てください。
+
+```cpp
+#include <cassert>
+#include <vector>
+#include "Math/Fraction.hpp"
+
+int main() {
+    std::vector<Fraction<>> v{ {2, 3}, {1, 2}, {2, 4} };  // 2/3, 1/2, 1/2
+
+    auto p = fraction_argsort(v);  // 昇順。元の v は変わらない
+    assert((p == std::vector<int>{ 1, 2, 0 }));  // 同値は入力順、添字は 0 始まり
+
+    sort_fractions(v, true);  // 降順。同値は入力順
+    assert(v[0] == Fraction<>(2, 3) && v[1] == v[2]);
+}
+```
 
 連分数と、modint への変換です。ACL の `atcoder/modint` を使います。
 
@@ -257,7 +276,8 @@ $V$ を `T` が表せる絶対値の上限（$2^{31}$ または $2^{63}$）、$d
 
 ## 注意点
 
-- 比較・ソートだけなら、`Fraction` に変換せず [FractionCompare](https://mkr33m.github.io/mkreem_library/Math/FractionCompare.hpp.html) を使えます。`(LLONG_MIN, -1)` のように `Fraction` では表せない組も、そのまま比べられます。
+- 比較・ソートだけなら、`Fraction` に変換せず [FractionCompare](https://mkr33m.github.io/mkreem_library/Math/FractionCompare.hpp.html) を使えます。`(LLONG_MIN, -1)` のように `Fraction` では表せない組も、そのまま比べられます。`FractionLess{}` は pair 同士、`Fraction` 同士、両者の混在（`T` の幅が違ってもよい）を比べられます。
+- `sort_fractions` は `vector` の中身を入れ替えるので、要素への参照・ポインタ・イテレータは無効になります。元の配列を残したいときは `fraction_argsort` で添字だけ求めます。
 - 浮動小数点への変換は `explicit` で、丸め誤差があります。大小や一致の判定は `Fraction` 同士で行います。`x == 0.5` はコンパイルエラーです。
 - `limit_denominator` が制限するのは分母だけです。分子にも上限を付けたいときは [SternBrocot](https://mkr33m.github.io/mkreem_library/Math/SternBrocot.hpp.html) の `approximate` を使います。
 - `parse` は例外を投げ、`>>` は例外を投げずに `failbit` を立てます。入力の形が保証されないときは、`>>` の後で `fail()` を確認します。
@@ -265,6 +285,8 @@ $V$ を `T` が表せる絶対値の上限（$2^{31}$ または $2^{63}$）、$d
 ## Verify
 
 - [`tests/verify/fraction/abc333_g.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/fraction/abc333_g.test.cpp.html): [AtCoder ABC333 G](https://atcoder.jp/contests/abc333/tasks/abc333_g)。`>>` で分数を読み、`limit_denominator(n, true)` の分子と分母を出力します。
+
+- [`tests/verify/fraction/sort_points_by_argument.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/fraction/sort_points_by_argument.test.cpp.html): [Library Checker Sort Points by Argument](https://judge.yosupo.jp/problem/sort_points_by_argument)。各半平面の点から `Fraction<int>` のキーを作り、`fraction_argsort` の添字で偏角順に出力します。
 
 回帰テスト `tests/fraction.cpp` は、次を確かめます。
 

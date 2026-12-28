@@ -17,6 +17,10 @@ using F = Fraction<long long>;
 
 static_assert(compare_fraction(LLONG_MIN, -1, LLONG_MAX, 1) == 1);
 static_assert(fraction_less(1, -3, 0, 1));
+static_assert(FractionLess{}(Fraction<int>(1, 2), F(LLONG_MAX / 2 + 1, LLONG_MAX)));
+static_assert(FractionLess{}(F(LLONG_MAX), std::pair{LLONG_MIN, -1}));
+static_assert(FractionLess{}(std::pair{1, -2LL}, Fraction<int>(0)));
+static_assert(!FractionLess{}(F::inf(), std::pair{2, 0}));
 static_assert(F(-6, -8) + F(1, 4) == 1);
 static_assert(F(-2, 3).pow(-3) == F(-27, 8));
 static_assert(F(-7, 3).floor() == -3 && F(-7, 3).ceil() == -2);
@@ -215,12 +219,65 @@ void ordering(std::mt19937_64& rng) {
     check();
 }
 
+template<class T>
+void fraction_ordering(std::mt19937_64& rng) {
+    using Q = Fraction<T>;
+    constexpr T lo = std::numeric_limits<T>::min(), hi = std::numeric_limits<T>::max();
+    auto check = [](const std::vector<Q>& v) {
+        for (bool desc : {false, true}) {
+            std::vector<int> ord(v.size());
+            std::iota(ord.begin(), ord.end(), 0);
+            std::stable_sort(ord.begin(), ord.end(), [&](int i, int j) {
+                return desc ? v[j] < v[i] : v[i] < v[j];
+            });
+            assert(fraction_argsort(v, desc) == ord);
+            auto w = v;
+            sort_fractions(w, desc);
+            assert(w.size() == ord.size());
+            for (std::size_t i = 0; i < ord.size(); ++i) assert(w[i] == v[ord[i]]);
+        }
+    };
+    check({});
+    check({Q::inf()});
+    std::vector<Q> v{Q(lo), Q(hi), Q(hi, hi - 1), Q(lo, hi), Q::inf(), -Q::inf(),
+                     Q(0), Q(-1, -2), Q(2, 4)};
+    for (int i = 0; i < 248; ++i) v.emplace_back(i % 13 - 6, i % 17 + 1);
+    for (int n : {257, 256, 255}) {
+        v.resize(n);
+        std::shuffle(v.begin(), v.end(), rng);
+        check(v);
+    }
+    // 先頭 16 個を同値にして、基準値との差からキーを作る経路を通す。
+    v.assign(16, Q(1));
+    for (int i = 1; i <= 2000; ++i) v.emplace_back(hi - i, hi - i + 1);
+    v.push_back(Q::inf());
+    v.push_back(-Q::inf());
+    std::shuffle(v.begin() + 16, v.end(), rng);
+    check(v);
+    std::sort(v.begin(), v.end(), FractionLess{});
+    assert(std::is_sorted(v.begin(), v.end()));
+    check(v);
+    assert(fraction_argsort(v) == fraction_argsort(v, false));
+    const auto expected = v;
+    std::reverse(v.begin(), v.end());
+    sort_fractions(v);
+    assert(v == expected);
+}
+
 int main() {
+    assert((fraction_argsort<int>({{2, 3}, {1, 2}}) == std::vector<int>{1, 0}));
+    std::vector<Fraction<int>> fractions{{2, 3}, {1, 2}};
+    assert((fraction_argsort<int>(fractions) == std::vector<int>{1, 0}));
+    sort_fractions<int>(fractions);
+    assert(fractions.front() == Fraction<int>(1, 2));
+
     std::mt19937_64 rng(123456789);
     arithmetic<int>(rng);
     arithmetic<long long>(rng);
     ordering<int>(rng);
     ordering<long long>(rng);
+    fraction_ordering<int>(rng);
+    fraction_ordering<long long>(rng);
     approximation();
 
     F x(2, 3);
@@ -248,6 +305,8 @@ int main() {
     throws<std::domain_error>([] { return F(0, 0); });
     throws<std::domain_error>([] { return compare_fraction(0, 0, 1, 2); });
     throws<std::domain_error>([] { return fraction_less(1, 2, 0, 0); });
+    throws<std::domain_error>([] { return FractionLess{}(F(1), std::pair{0, 0}); });
+    throws<std::domain_error>([] { return FractionLess{}(std::pair{0, 0}, F::inf()); });
     throws<std::domain_error>([] { return F() / F(); });
     throws<std::domain_error>([&] { return inf - inf; });
     throws<std::domain_error>([&] { return inf / inf; });

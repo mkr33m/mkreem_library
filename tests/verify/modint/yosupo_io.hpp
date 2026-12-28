@@ -192,7 +192,7 @@ struct Output {
             const int end = i + std::min(1024, n - i);
             if (pos + 11 * (end - i) > int(sizeof(buf))) flush();
             char* p = buf + pos;
-            for (; i + 4 <= end; i += 4) {
+            for (; end - i >= 4; i += 4) {
                 unsigned v[4];
                 for (int j = 0; j < 4; ++j) v[j] = a[i + j].val();
                 __m128i x;
@@ -209,9 +209,18 @@ struct Output {
                 for (int j = 0; j < 4; ++j) {
                     const unsigned y = v[j];
                     if (y < 10000000) {
-                        pos = int(p - buf);
-                        write(y, ' ');
-                        p = buf + pos;
+                        if (y == 0) {
+                            std::memcpy(p, "0 ", 2);
+                            p += 2;
+                            continue;
+                        }
+                        // 下位 8 桁は変換済み。先頭の '0' だけを取り除く。
+                        const auto w = packed[j];
+                        const int skip = __builtin_ctzll(w ^ 0x3030303030303030ULL) / 8;
+                        const auto part = w >> (8 * skip);
+                        std::memcpy(p, &part, 8);
+                        p += 8 - skip;
+                        *p++ = ' ';
                     } else {
                         const unsigned h = y / 100000000;
                         *p = char('0' + h);
@@ -250,7 +259,7 @@ struct Output {
                 continue;
             }
             if (sep == ' ') {
-                for (; i + 16 <= end; i += 16) {
+                for (; end - i >= 16; i += 16) {
                     unsigned any = 0;
                     for (int j = 0; j < 16; ++j) any |= a[i + j].val();
                     if (!any) {

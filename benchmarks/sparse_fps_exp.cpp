@@ -14,7 +14,7 @@ using Clock = std::chrono::steady_clock;
 int main() {
     constexpr int n = 1000000, trials = 11;
     std::mt19937 rng(9883);
-    for (int d : {10, 16, 4, 1}) {
+    for (int d : {3, 4, 5, 7, 8, 9, 10, 16}) {
         std::vector<std::pair<int, Mint>> terms;
         for (int j = 1; j <= d; ++j) terms.emplace_back(j, rng());
         const auto ref = sparse_fps_exp(n, terms);

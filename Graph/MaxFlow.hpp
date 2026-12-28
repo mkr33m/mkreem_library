@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <deque>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -111,7 +110,8 @@ private:
         }
 
         // まず残り次数 1 の頂点を優先し、続いて貪欲に組を作る。
-        bool solve(Cap limit, Cap& sent, int dir) {
+        template<class Amount>
+        bool solve(Amount limit, Amount& sent, int dir) {
             std::vector<int> leaf;
             leaf.reserve(n);
             for (int u = 0; u < n; ++u) if (degree[u] == 1) leaf.push_back(u);
@@ -149,7 +149,8 @@ private:
             auto& q = leaf;
             auto& dist = degree;
             q.clear();
-            std::deque<int> work;
+            std::vector<int> work;
+            work.reserve(n);
             for (int u = 0; u < n; ++u) {
                 if (mate[u] >= 0 || off[u] == off[u + 1]) continue;
                 if (side[u] == dir) q.push_back(u);
@@ -157,6 +158,10 @@ private:
             }
             if (work.empty() || q.empty()) return true;
             int roots = int(q.size());
+            q.resize(n);
+            // 1 回の取り出しで追加は高々 1 個なので、初期長のリングで足りる。
+            const int capacity = int(work.size());
+            int read = 0, write = 0, waiting = capacity;
             for (int round = 0; round < 16; ++round) {
                 std::fill(dist.begin(), dist.end(), n);
                 int sz = 0;
@@ -168,46 +173,83 @@ private:
                     }
                 }
                 roots = sz;
-                q.resize(sz);
+                int free_count = roots;
+
                 bool path = false;
-                for (int p = 0; p < int(q.size()); ++p) {
-                    int u = q[p];
+                for (int p = 0; p < sz; ++p) {
+                    int u = q[p], d = dist[u] + 1;
                     for (unsigned i = off[u]; i < off[u + 1]; ++i) {
                         int z = mate[adj[i]];
-                        if (z == -1) path = true;
-                        else if (dist[z] == n) {
-                            dist[z] = dist[u] + 1;
-                            q.push_back(z);
+                        if (z < 0) {
+                            path = true;
+                            // 根が 1 つなら距離を 1 ずつ下げて復元し、この側を飽和できる。
+                            if (roots == 1) {
+                                int v = adj[i];
+                                while (true) {
+                                    mate[v] = u;
+                                    std::swap(mate[u], v);
+                                    if (v < 0) break;
+                                    unsigned k = off[v];
+                                    while (dist[adj[k]] != dist[u] - 1) ++k;
+                                    u = adj[k];
+                                }
+                                ++sent;
+                                return true;
+                            }
+                            continue;
                         }
+                        int old = dist[z];
+                        // q に入るのは片側だけ。反対側も非空なので末尾に 1 枠ある。
+                        q[sz] = z;
+                        sz += old == n;
+                        dist[z] = std::min(old, d);
                     }
                 }
                 if (!path) return true;
                 // 増加路が残るまま打ち切るときは、元の網の Dinic に引き継ぐ。
-                if (work.empty()) return false;
-                long long budget = adj.size() / 2;
-                while (budget > 0 && !work.empty()) {
-                    int v = work.front();
-                    work.pop_front();
+                if (!waiting) return false;
+                // 初回は多めに割り当て、以後は距離をこまめに更新する。
+                long long budget = static_cast<long long>(adj.size()) * (round == 0 ? 5 : 3) / 16;
+                while (budget > 0 && waiting) {
+                    int v = work[read++];
+                    if (read == capacity) read = 0;
+                    --waiting;
+                    unsigned lo = off[v], hi = off[v + 1];
                     int best = n, next = n, u = -1;
-                    for (unsigned i = off[v]; i < off[v + 1]; ++i) {
+                    // 最初の 3 候補の最小値と次点をまとめて求める。
+                    if (hi - lo >= 3) {
+                        int a = adj[lo], b = adj[lo + 1], c = adj[lo + 2];
+                        int x = dist[a], y = dist[b], z = dist[c];
+                        int low = std::min(x, y);
+                        int high = std::max(x, y);
+                        u = z < low ? c : (x <= y ? a : b);
+                        next = std::min(high, std::max(low, z));
+                        best = std::min(low, z);
+                        lo += 3;
+                    }
+                    for (unsigned i = lo; i < hi; ++i) {
                         int w = adj[i], d = dist[w];
-                        if (d < best) {
-                            next = best;
-                            best = d;
-                            u = w;
-                        } else if (d < next) next = d;
+                        next = std::min(next, std::max(best, d));
+                        u = d < best ? w : u;
+                        best = std::min(best, d);
                     }
                     budget -= off[v + 1] - off[v];
-                    if (u < 0) continue;
+                    if (best == n) continue;
+
                     // u には v を割り当てる。u からの次の距離は v の次点を使う。
                     int old = mate[u];
                     if (old >= 0) {
                         mate[old] = -1;
-                        work.push_back(old);
-                    } else ++sent;
+                        work[write++] = old;
+                        if (write == capacity) write = 0;
+                        ++waiting;
+                    } else {
+                        ++sent;
+                        --free_count;
+                    }
                     mate[u] = v;
                     mate[v] = u;
-                    if (sent == limit) return true;
+                    if (sent == limit || !free_count) return true;
                     dist[u] = next == n ? n : next + 1;
                 }
             }
@@ -216,15 +258,19 @@ private:
 
         // dir 側の次数 2 の頂点を、反対側の 2 頂点を結ぶ辺とみなす。
         // 全域木の親辺と子を組にすれば、各成分で外部に使えるのは残り 1 枠。
-        bool contract(Cap limit, Cap& sent, int dir) {
+        template<class Amount>
+        bool contract(Amount limit, Amount& sent, int dir) {
             std::vector<int> group(n, -1), q;
             q.reserve(n);
             int groups = 0;
+            std::vector<int> sizes;
+            sizes.reserve(n);
             for (int root = 0; root < n; ++root) {
                 if (side[root] == dir || group[root] >= 0 || !degree[root]) continue;
                 q.clear();
                 q.push_back(root);
                 group[root] = groups++;
+                int sum = degree[root];
                 for (int j = 0; j < int(q.size()); ++j) {
                     int u = q[j];
                     for (unsigned i = off[u]; i < off[u + 1]; ++i) {
@@ -232,6 +278,8 @@ private:
                         if (degree[v] != 2) continue;
                         int w = adj[off[v]] ^ adj[off[v] + 1] ^ u;
                         if (group[w] >= 0) continue;
+                        // 木に取り込む辺の両端を縮約後の次数から引く。
+                        sum += degree[w] - 2;
                         mate[v] = w;
                         mate[w] = v;
                         group[w] = group[root];
@@ -239,6 +287,7 @@ private:
                         if (++sent == limit) return true;
                     }
                 }
+                sizes.push_back(sum);
             }
             // 木に使わなかった頂点（閉路を作る辺も含む）を残し、成分を 1 頂点に縮約。
             q.clear();
@@ -247,11 +296,11 @@ private:
             }
             if (q.empty()) return true;
             Matching small(groups + int(q.size()));
+            std::copy(sizes.begin(), sizes.end(), small.degree.begin());
             int id = groups;
             for (int v : q) {
                 small.side[id] = 1;
                 small.degree[id++] = degree[v];
-                for (unsigned i = off[v]; i < off[v + 1]; ++i) ++small.degree[group[adj[i]]];
             }
             small.init();
             id = groups;
@@ -279,7 +328,8 @@ private:
         }
 
         // true は上限到達か最大性を確認済み。打ち切り時も mate は有効な組だけを持つ。
-        bool run(Cap limit, Cap& sent) {
+        template<class Amount>
+        bool run(Amount limit, Amount& sent) {
             int twos[3] = {};
             for (int i = 0; i < n; ++i) {
                 if (degree[i] == 2) ++twos[side[i] + 1];
@@ -428,6 +478,53 @@ private:
 public:
     MaxFlow() : MaxFlow(0) {}
     MaxFlow(int n) : start_(std::size_t(n) + 1) { assert(n >= 0); }
+
+    // 左側の各頂点について、最大マッチングでの右側の相手（なければ -1）を返す。
+    static std::vector<int> bipartite_matching(
+        int left, int right, const std::vector<std::pair<int, int>>& edges) {
+        [[maybe_unused]] constexpr int inf = std::numeric_limits<int>::max();
+        assert(left >= 0 && right >= 0 && left <= inf - 2 - right);
+        assert(edges.size() <= unsigned(inf - left - right));
+        Matching g(left + right);
+        std::fill_n(g.side.begin(), left, -1);
+        std::fill(g.side.begin() + left, g.side.end(), 1);
+        for (auto [u, v] : edges) {
+            assert(0 <= u && u < left && 0 <= v && v < right);
+            ++g.degree[u];
+            ++g.degree[left + v];
+        }
+        g.init();
+        for (auto [u, v] : edges) g.add(u, left + v);
+        int sent = 0;
+        if (!g.run(std::min(left, right), sent)) {
+            // 得られた組を初期流にし、同じ前処理を繰り返さずに Dinic で続きを解く。
+            int s = left + right, t = s + 1;
+            MaxFlow<int> net(t + 1);
+            net.reserve(s + int(edges.size()));
+            for (auto [u, v] : edges) net.add_edge(u, left + v);
+            for (int u = 0; u < left; ++u) {
+                int i = net.add_edge(s, u);
+                if (g.mate[u] >= 0) net.change_edge(i, 1, 1);
+            }
+            for (int v = 0; v < right; ++v) {
+                int i = net.add_edge(left + v, t);
+                if (g.mate[left + v] >= 0) net.change_edge(i, 1, 1);
+            }
+            for (int i = 0; i < int(edges.size()); ++i) {
+                auto [u, v] = edges[i];
+                if (g.mate[u] != left + v) continue;
+                net.change_edge(i, 1, 1);
+                g.mate[u] = -1;  // 平行辺のうち 1 本だけに流す。
+            }
+            net.flow(s, t);
+            for (int i = 0; i < int(edges.size()); ++i) {
+                if (net.get_edge(i).flow) g.mate[edges[i].first] = left + edges[i].second;
+            }
+        }
+        g.mate.resize(left);
+        for (int& v : g.mate) if (v >= 0) v -= left;
+        return std::move(g.mate);
+    }
 
     int size() const { return int(start_.size() - 1); }
     int edge_count() const { return int(pos_.size() + pending_.size()); }
