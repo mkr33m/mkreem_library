@@ -50,7 +50,7 @@ int main() {
 
 - `T` は 64 bit 以下の符号付き整数型です。それ以外は `static_assert` で弾かれます。
 - 返す列は長さ $n$ で、`cols[i]` が行 $i$ の割当先です。値は相異なり、$0 \le \mathrm{cols}[i] < m$ です。
-- 最大化したいときは、費用の符号を反転して呼び、返った費用の符号を戻します。`long long` の最小値は符号を反転できないので注意します。
+- 最大化したいときは、費用の符号を反転して呼び、返った費用の符号を戻します。符号反転は、各要素の型の最小値（`int` なら `INT_MIN`）で桁あふれするので、`T` より十分広い型（`int` なら `long long`）の行列に変換してから反転します。`long long` の行列は、これ以上広い型を渡せないため、最小値を含むなら反転できません。返った費用も、`long long` の最小値は符号を戻せないので、範囲を確かめてから戻します。
 - `a` は変更されません。
 
 ## 仕様と注意
@@ -72,7 +72,7 @@ $n$ を行数、$m$ を列数とします。
 ## アルゴリズム
 
 1. $n = m$ のときは、隣り合う 2 行の差 $a_{i,j} - a_{i-1,j}$ が $j$ について単調に減る（Monge）か増える（逆 Monge）かを調べます。Monge なら対角 $p_i = i$、逆 Monge なら逆対角 $p_i = n - 1 - i$ が最適です。両方に当てはまるときは対角を返します。
-2. 一般の場合は、列にポテンシャル $\pi_j$ を持たせ、割当済みの行 $i$ について $a_{i,p_i} - \pi_{p_i}$ が、その行の $\min_j (a_{i,j} - \pi_j)$ になるように保ちます。最初に、各行の最安と次点の差だけ列のポテンシャルを下げる貪欲な割当を、回数に上限を付けて試します。この段階で決まった行は、次の段階が不要になります。
+2. 一般の場合は、列にポテンシャル $\pi_j$ を持たせ、割当済みの行 $i$ について $a_{i,p_i} - \pi_{p_i}$ が、その行の $\min_j (a_{i,j} - \pi_j)$ になるように保ちます。最初に、各行の最安と次点の差だけ列のポテンシャルを下げる貪欲な割当を、回数に上限を付けて試します。この段階で決まった行は、次の段階の起点にはなりませんが、後の増加路で割当先が変わることがあります。
 3. 残った行は、密グラフ用の最短増加路法で 1 行ずつ決めます。優先度付きキューを使わず、未確定の列を配列で走査するので、1 本の増加路が $O(nm)$、全体で $O(n^2 m)$ です。
 
 ## 使い分け
@@ -84,8 +84,10 @@ $n$ を行数、$m$ を列数とします。
 | 同じ列を複数回使える、容量がある、流量ごとの費用が欲しい | `MinCostFlow` |
 | 供給・需要・流量の下限がある | [MinCostBFlow](https://mkr33m.github.io/mkreem_library/Graph/MinCostBFlow.hpp.html) |
 
+`MinCostFlow` の `flow` は、未送流で、始点から左・右から終点が容量 1・費用 0 で各頂点 1 本ずつ、左右間が完全な二部グラフ（多重辺可）になっていて、小さい側がすべて上限内に入り、一定以上の規模なら、`min_cost_assignment` を自動で使います。条件を確認できなければ通常の経路です。`slope` は従来どおりの経路で計算します。
+
 ## Verify
 
 - [`tests/verify/min_cost_flow/dense_assignment.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/min_cost_flow/dense_assignment.test.cpp.html): [Library Checker Assignment problem](https://judge.yosupo.jp/problem/assignment)。$n \times n$ の `int` 行列を読み、`min_cost_assignment` の費用と、各行の列 $p$ を出力します。
 
-回帰テスト `tests/assignment_regression.cpp` は、空と形状エラー、`signed char` / `short` / `long long` の行列、`long long` の端の値と桁あふれ、小さな行列での全探索、`MinCostFlow` の費用との比較、Monge / 逆 Monge の行列、大きな行列を確かめます。
+回帰テスト `tests/assignment_regression.cpp` は、空と形状エラー、`signed char` / `short` / `long long` の行列、`long long` の端の値と桁あふれ、小さな行列での全探索、`MinCostFlow` の費用との比較、`slope` と `flow` の自動判定の照合、Monge / 逆 Monge の行列、大きな行列を確かめます。

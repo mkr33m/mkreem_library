@@ -65,7 +65,7 @@ int main() {
 }
 ```
 
-次の例は、負の単価と、すでに流した分の取り消しです。左 $\{0, 1\}$ と右 $\{2, 3\}$ を 1 対 1 に結ぶ割り当てです。
+次の例は、負の単価と、すでに流した分の取り消しです。左の頂点 0, 1 と右の頂点 2, 3 を 1 対 1 に結ぶ割り当てです。
 
 ```cpp
 #include <cassert>
@@ -181,10 +181,10 @@ long long answer = sent == F ? cost : -1;
 頂点数を $n$、辺数を $m$、その呼び出しで流す流量を $F$ とします。
 
 - `add_edge`、`get_edge`: 償却 $O(1)$。`edges`、`reset`: $O(m)$。
-- `flow`、`slope` の 1 回の呼び出しは、内部のグラフを作り直すところから始まります（ポテンシャルは呼び出しをまたいで残りません）。作り直しは $O(n+m)$ です。
+- 通常の経路では、`flow`、`slope` の 1 回の呼び出しは内部のグラフを作り直すところから始まります（ポテンシャルは呼び出しをまたいで残りません）。作り直しは $O(n+m)$ です。割り当てを自動で使う場合（後述）は、この残余グラフを作りません。
 - 残余グラフに負の単価の辺があるときだけ、最初にポテンシャルを初期化します。容量が残っている辺だけの残余グラフが DAG なら $O(n+m)$、一般には $O(n(n+m))$ です。流した後の残余グラフには、単価が正で流量も正の辺の逆辺（単価が負）があるので、分けて呼ぶとそのたびに初期化が走りえます。
 - 送流は最悪でも $O((F+1)(n+m)\log(n+m+2))$ です。最短路の探索は 1 回が $O((n+m)\log(n+m+2))$ で、増加路が見つからず終わる最後の 1 回を含めて高々 $F+1$ 回です（増加路 1 本に 1 単位以上流れるため）。これは上界で、同じ単価の増加路をまとめて流すので、実際の探索回数はこれより少なくなりえます。
-- 頂点数が多く辺が疎なグラフ（目安は $n \ge 512$、$2n < m \le 24n$）で、流す量が 2 以上のときは、始点と終点の両側から Dijkstra 法を進めて探索を減らします。上の上界と結果は変わりません。
+- 頂点数が多く辺が疎なグラフ（目安は $n \ge 512$、$2n < m \le 24n$）で、`limit` が 2 以上のときは、始点と終点の両側から Dijkstra 法を進めて探索を減らします。上の上界と結果は変わりません。
 - 補助空間は $O(n+m)$ です（`slope` の戻り値を除く）。
 
 流す量が分かっているなら、`flow` を細かく分けず 1 回の呼び出しにまとめるか、`slope` を使います。分けるとそのたびに、作り直しと初期化がかかります。
@@ -192,6 +192,17 @@ long long answer = sent == F ? cost : -1;
 単価の絶対値が大きい辺（目安は $(2^{63}-1)/(8n)$ を超えるもの）があると、内部の距離計算が 128 bit 整数になります。結果は変わりません。
 
 左右の頂点を 1 対 1 に結ぶ割り当てで、費用が密な行列で与えられるときは、このクラスに辺を $nm$ 本張るより [Assignment](https://mkr33m.github.io/mkreem_library/Graph/Assignment.hpp.html) の `min_cost_assignment` のほうが向いています。
+
+### 割り当ての自動利用
+
+`flow`（`slope` は対象外）は、次の条件をすべて確認できたときに、内部で `Assignment.hpp` の `min_cost_assignment` を使います。上の計算量の上界は変わりません。
+
+- まだ何も流していない（全辺の流量が $0$）。
+- 始点から左の各頂点へ、右の各頂点から終点へ、容量 $1$・費用 $0$ の辺がちょうど 1 本ずつある。始点と終点を直接結ぶ辺や、始点に入る辺、終点から出る辺はない。
+- 左右の間に、左の全頂点と右の全頂点の組それぞれに辺がある（多重辺は可。費用が最小のものを使う）。容量 $0$ の辺は無視する。
+- 小さい側の頂点数が 4 以上で `limit` 以下。`limit` は 4 以上で、辺数が頂点数の 2 倍以上かつ左右間の辺が全組を満たす規模である。
+
+向き、容量、全組の存在などを確認できなければ、通常の経路で解きます。結果の流量と費用は通常の経路と同じで、辺ごとの流量は最適解の 1 つです。
 
 ## MinCostBFlow との使い分け
 
@@ -250,7 +261,7 @@ int main() {
 
 ## Verify
 
-- [`tests/verify/min_cost_flow/assignment.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/min_cost_flow/assignment.test.cpp.html): [Library Checker Assignment problem](https://judge.yosupo.jp/problem/assignment)。`MinCostFlow<int, long long>` に、左右 $n$ 頂点の間の $n^2$ 本を先に追加するので、辺 `i * n + j` が左 $i$ と右 $j$ を結びます。`flow(s, t, n)` の費用が答えで、割り当ては各辺の `get_edge(...).flow` から復元します。
+- [`tests/verify/min_cost_flow/assignment.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/min_cost_flow/assignment.test.cpp.html): [Library Checker Assignment problem](https://judge.yosupo.jp/problem/assignment)。`MinCostFlow<int, long long>` に、左右 $n$ 頂点の間の $n^2$ 本を先に追加するので、辺 `i * n + j` が左 $i$ と右 $j$ を結びます。`flow(s, t, n)` の費用が答えで（条件が合えば内部で `min_cost_assignment` が使われます）、割り当ては各辺の `get_edge(...).flow` から復元します。
 - [`tests/verify/min_cost_flow/GRL_6_B.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/min_cost_flow/GRL_6_B.test.cpp.html): [AOJ GRL_6_B](https://judge.u-aizu.ac.jp/onlinejudge/description.jsp?id=GRL_6_B)。`flow(0, n - 1, f)` の流量が `f` に等しければ費用を、そうでなければ $-1$ を出力します。
 
 回帰テスト `tests/min_cost_flow_regression.cpp` は、小さなグラフでの全探索（負の単価を含む）、非負の単価のグラフでの ACL の `mcf_graph` との比較、負閉路や桁あふれの例外と流量が変わらないこと、長い一本道を確かめます。
