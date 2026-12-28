@@ -3,6 +3,7 @@
 
 #include "detail/ntt.hpp"
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 
@@ -32,11 +33,39 @@ inline int length(std::size_t n, std::size_t m, U limit) {
     return int(n + m - 1);
 }
 
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
+// 負数には 2^31 以上の最小の P の倍数を足し、全域を符号なしで扱う。
+template<U P, class T>
+__attribute__((target("avx2")))
+int normalize(const T* src, U* dst, int n) {
+    constexpr U bias = ((W(1u << 31) + P - 1) / P) * P;
+    constexpr U bound = std::is_signed_v<T> ? bias - 1 : ~U(0);
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        __m256i x;
+        std::memcpy(&x, src + i, sizeof(x));
+        if constexpr (std::is_signed_v<T>) {
+            auto mask = _mm256_srai_epi32(x, 31);
+            x = _mm256_add_epi32(x, _mm256_and_si256(mask, _mm256_set1_epi32(bias)));
+        }
+        if constexpr (bound / P >= 16) x = Ntt<P>::scale(x, 1);
+        else {
+            if constexpr (bound / P >= 8) x = _mm256_min_epu32(x, _mm256_sub_epi32(x, _mm256_set1_epi32(8 * P)));
+            if constexpr (bound / P >= 4) x = _mm256_min_epu32(x, _mm256_sub_epi32(x, _mm256_set1_epi32(4 * P)));
+            if constexpr (bound / P >= 2) x = _mm256_min_epu32(x, _mm256_sub_epi32(x, _mm256_set1_epi32(2 * P)));
+        }
+        x = _mm256_min_epu32(x, _mm256_sub_epi32(x, _mm256_set1_epi32(P)));
+        std::memcpy(dst + i, &x, sizeof(x));
+    }
+    return i;
+}
+#endif
+
 // 入力は P で正規化済み、または各法へ変換する整数列。
 template<U P, bool Simd, class T>
-Vec multiply(const std::vector<T>& a, const std::vector<T>& b) {
+Vec multiply(const std::vector<T>& a, const std::vector<T>& b, std::unique_ptr<U[]>* work = nullptr) {
     using F = Ntt<P, generator(P), U, Simd>;
-    if (a.size() < b.size()) return multiply<P, Simd>(b, a);
+    if (a.size() < b.size()) return multiply<P, Simd>(b, a, work);
     const int n = int(a.size()), m = int(b.size()), len = n + m - 1;
     auto read = [](T x) { return residue(x, P); };
     int z = 1;
@@ -68,32 +97,45 @@ Vec multiply(const std::vector<T>& a, const std::vector<T>& b) {
         }
         return c;
     }
+    auto load = [&](const std::vector<T>& src, U* dst) {
+        int i = 0;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
+        if constexpr (Simd && P < (1u << 30) && sizeof(T) == 4 && std::is_integral_v<T>) {
+            if (__builtin_cpu_supports("avx2")) i = normalize<P>(src.data(), dst, int(src.size()));
+        }
+#endif
+        std::transform(src.begin() + i, src.end(), dst + i, read);
+    };
     Vec x;
     x.reserve(std::max(len, z));
     x.resize(z);
-    std::transform(a.begin(), a.end(), x.begin(), read);
-    bool fused = false;
-    if (&a == &b) {
-        fused = F::fused(x, x, n, n);
-        if (!fused) {
-            F::template transform<false, true>(x);
-            for (U& v : x) v = W(v) * v % P;
+    load(a, x.data());
+    if (F::can_fuse(z)) {
+        if (&a == &b) F::fused(x.data(), x.data(), z, n, n);
+        else {
+            // 右辺の作業領域は各素数で共用。初段が読まない上半分の零埋めは省ける。
+            std::unique_ptr<U[]> local;
+            auto& y = work ? *work : local;
+            if (!y) y.reset(new U[z]);  // 同じ入力対の各法では z が共通。
+            load(b, y.get());
+            std::fill(y.get() + m, y.get() + (m <= z / 2 ? z / 2 : z), 0);
+            F::fused(x.data(), y.get(), z, n, m);
         }
     } else {
-        Vec y(z);
-        std::transform(b.begin(), b.end(), y.begin(), read);
-        fused = F::fused(x, y, n, m);
-        if (!fused) {
-            F::template transform<false, true>(x);
+        F::template transform<false, true>(x);
+        if (&a == &b) {
+            for (U& v : x) v = W(v) * v % P;
+        } else {
+            Vec y(z);
+            load(b, y.data());
             F::template transform<false, true>(y);
             for (int i = 0; i < z; ++i) x[i] = W(x[i]) * y[i] % P;
         }
+        F::template transform<true, true>(x);
+        const U inv = power(z, P - 2, P);
+        for (int i = 0; i < std::min(z, len); ++i) x[i] = W(x[i]) * inv % P;
     }
-    if (!fused) F::template transform<true, true>(x);
-    // 8 項の直接積を使った場合は、合成の倍率 z/8 と Montgomery 還元を同時に補正する。
-    const U inv = fused ? (W(power(z / 8, P - 2, P)) << 32) % P : power(z, P - 2, P);
     x.resize(len);
-    for (int i = 0; i < std::min(z, len); ++i) x[i] = W(x[i]) * inv % P;
     if (fold) {
         for (int i = 0; i < extra; ++i) {
             W s = 0;
@@ -117,6 +159,42 @@ inline U high(W lo, U z) {
     constexpr U inv = power(pq % r, r - 2, r);
     return (z + r - lo % r) * inv % r;
 }
+
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
+// Garner 法で x + p b + pq c を復元。b は [0,q)、c は [0,r) の代表元を使う。
+template<U Mod>
+__attribute__((target("avx2")))
+int combine(U* x, const U* y, const U* z, int n) {
+    using V = __m256i;
+    constexpr U ip = power(p, q - 2, q), ipq = power(pq % r, r - 2, r);
+    constexpr U iq = power(q, r - 2, r);
+    // p <= Mod < 2^30、p < 3r。Shoup 乗算は入力が 2^32 未満なら出力は法の 2 倍未満。
+    const V Q = _mm256_set1_epi32(q), R = _mm256_set1_epi32(2 * r);
+    const V M = _mm256_set1_epi32(Mod), M2 = _mm256_set1_epi32(2 * Mod);
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        V a, b, c;
+        std::memcpy(&a, x + i, sizeof(V));
+        std::memcpy(&b, y + i, sizeof(V));
+        std::memcpy(&c, z + i, sizeof(V));
+        b = Ntt<q>::scale(_mm256_sub_epi32(_mm256_add_epi32(b, Q), a), ip);
+        b = _mm256_min_epu32(b, _mm256_sub_epi32(b, Q));
+        c = Ntt<r>::scale(_mm256_sub_epi32(_mm256_add_epi32(c, _mm256_set1_epi32(3 * r)), a), ipq);
+        c = _mm256_sub_epi32(_mm256_add_epi32(c, R), Ntt<r>::scale(b, iq));
+        c = _mm256_min_epu32(c, _mm256_sub_epi32(c, R));
+        c = _mm256_min_epu32(c, _mm256_sub_epi32(c, _mm256_set1_epi32(r)));
+        b = Ntt<Mod, 1>::scale(b, p % Mod);
+        c = Ntt<Mod, 1>::scale(c, pq % Mod);
+        V d = _mm256_add_epi32(b, c);
+        d = _mm256_min_epu32(d, _mm256_sub_epi32(d, M2));
+        d = _mm256_add_epi32(d, a);
+        d = _mm256_min_epu32(d, _mm256_sub_epi32(d, M2));
+        d = _mm256_min_epu32(d, _mm256_sub_epi32(d, M));
+        std::memcpy(x + i, &d, sizeof(V));
+    }
+    return i;
+}
+#endif
 
 template<U Mod, bool Simd, class T>
 std::vector<T> modular(const std::vector<T>& a, const std::vector<T>& b, U mod) {
@@ -163,28 +241,51 @@ std::vector<T> modular(const std::vector<T>& a, const std::vector<T>& b, U mod) 
     }
     Vec x, y, z;
     {
-        Vec u(n), v(&a == &b ? 0 : m);
-        for (int i = 0; i < n; ++i) u[i] = residue(a[i], mod);
-        for (int j = 0; j < int(v.size()); ++j) v[j] = residue(b[j], mod);
-        const Vec& t = &a == &b ? u : v;
-        x = multiply<p, Simd>(u, t);
-        const W max_product = W(mod - 1) * (mod - 1);
-        if (max_product > (p - 1) / U(m)) y = multiply<q, Simd>(u, t);
-        if (max_product > (pq - 1) / U(m)) z = multiply<r, Simd>(u, t);
+        // 正規化済みの unsigned 列はそのまま使用。係数の上限を測って必要な素数を絞る。
+        auto prepare = [&](const std::vector<T>& src, Vec& buf) -> std::pair<const Vec*, U> {
+            U mx = 0;
+            if constexpr (std::is_same_v<T, U>) {
+                for (U t : src) mx = std::max(mx, t);
+                if (mx < mod) return {&src, mx};
+                mx = 0;
+            }
+            buf.resize(src.size());
+            for (std::size_t i = 0; i < src.size(); ++i) {
+                buf[i] = residue(src[i], mod);
+                mx = std::max(mx, buf[i]);
+            }
+            return {&buf, mx};
+        };
+        Vec u, v;
+        const auto [s, ma] = prepare(a, u);
+        const auto [t, mb] = &a == &b ? std::make_pair(s, ma) : prepare(b, v);
+        const W max_product = W(ma) * mb;
+        if (!max_product) return std::vector<T>(len, make<T>(0));
+        std::unique_ptr<U[]> work;
+        x = multiply<p, Simd>(*s, *t, &work);
+        if (max_product > (p - 1) / U(m)) y = multiply<q, Simd>(*s, *t, &work);
+        if (max_product > (pq - 1) / U(m)) z = multiply<r, Simd>(*s, *t, &work);
     }
     const W factor = pq % mod;
-    std::vector<T> c;
-    if constexpr (std::is_same_v<T, U>) c = std::move(x);
-    else c.resize(len);
-    for (int i = 0; i < len; ++i) {
-        U first;
-        if constexpr (std::is_same_v<T, U>) first = c[i];
-        else first = x[i];
-        W lo = y.empty() ? W(first) : low(first, y[i]);
-        if (!z.empty()) lo += factor * high(lo, z[i]);
-        c[i] = make<T>(lo % mod);
+    int i = 0;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
+    if constexpr (Simd && Mod >= p && Mod < (1u << 30)) {
+        if (!z.empty() && __builtin_cpu_supports("avx2"))
+            i = combine<Mod>(x.data(), y.data(), z.data(), len);
     }
-    return c;
+#endif
+    for (; i < len; ++i) {
+        W lo = y.empty() ? W(x[i]) : low(x[i], y[i]);
+        if (!z.empty()) lo += factor * high(lo, z[i]);
+        x[i] = lo % mod;
+    }
+    if constexpr (std::is_same_v<T, U>) return x;
+    else if constexpr (std::is_integral_v<T>) return std::vector<T>(x.begin(), x.end());
+    else {
+        std::vector<T> c(len);
+        for (int j = 0; j < len; ++j) c[j] = make<T>(x[j]);
+        return c;
+    }
 }
 
 inline L signed_value(W x) {
@@ -210,36 +311,54 @@ inline std::vector<L> exact(const std::vector<L>& a, const std::vector<L>& b) {
         return c;
     }
     // ||a||₁ ||b||∞ と ||a||∞ ||b||₁ の小さい方で必要な法の数を決める。
-    auto bound = [](const std::vector<L>& v) {
+    struct Bound {
         W mx = 0, sum = 0;
+        bool positive = false, negative = false;
+    };
+    auto bound = [](const std::vector<L>& v) {
+        Bound info;
         for (L x : v) {
             const W t = x < 0 ? -W(x) : W(x);
-            mx = std::max(mx, t);
-            sum = std::min(pq / 2 + 1, sum + t);
+            info.mx = std::max(info.mx, t);
+            info.sum = std::min(pq, info.sum + t);
+            info.positive |= x > 0;
+            info.negative |= x < 0;
         }
-        return std::make_pair(mx, sum);
+        return info;
     };
     const auto u = bound(a), v = &a == &b ? u : bound(b);
-    if (!u.first || !v.first) return std::vector<L>(len);
-    auto fits = [&](W limit) {
-        return u.second <= limit / v.first || v.second <= limit / u.first;
+    if (!u.mx || !v.mx) return std::vector<L>(len);
+    // 両列とも非零の項の符号が一定なら、積の符号が既知なので法の全域を使える。
+    const bool known = !(u.positive && u.negative) && !(v.positive && v.negative);
+    auto cutoff = [&](W mod) {
+        if (!known) return mod / 2;
+        return u.negative == v.negative ? mod - 1 : W(0);
     };
-    const auto x = multiply<p, true>(a, b);
-    if (fits(p / 2)) {
+    auto fits = [&](W limit) {
+        return u.sum <= limit / v.mx || v.sum <= limit / u.mx;
+    };
+    std::unique_ptr<U[]> work;
+    const auto x = multiply<p, true>(a, b, &work);
+    if (fits(known ? p - 1 : p / 2)) {
+        work.reset();
         std::vector<L> c(len);
-        for (int i = 0; i < len; ++i) c[i] = L(x[i]) - (x[i] > p / 2 ? p : 0);
+        const U cut = U(cutoff(p));
+        for (int i = 0; i < len; ++i) c[i] = L(x[i]) - (x[i] > cut ? p : 0);
         return c;
     }
-    const auto y = multiply<q, true>(a, b);
-    if (fits(pq / 2)) {
+    const auto y = multiply<q, true>(a, b, &work);
+    if (fits(known ? pq - 1 : pq / 2)) {
+        work.reset();
         std::vector<L> c(len);
+        const W cut = cutoff(pq);
         for (int i = 0; i < len; ++i) {
             W lo = low(x[i], y[i]);
-            c[i] = L(lo) - (lo > pq / 2 ? L(pq) : 0);
+            c[i] = L(lo) - (lo > cut ? L(pq) : 0);
         }
         return c;
     }
-    const auto z = multiply<r, true>(a, b);
+    const auto z = multiply<r, true>(a, b, &work);
+    work.reset();
     std::vector<L> c(len);
     for (int i = 0; i < len; ++i) {
         W lo = low(x[i], y[i]);
