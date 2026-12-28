@@ -9,12 +9,10 @@ int main() {
     const int s = 2 * n, t = s + 1;
     MinCostFlow<int, long long> g(t + 1);
     g.reserve(n * n + 2 * n);
+    std::vector<int> row(n);
     for (int i = 0; i < n; ++i) {
-        for (int j = 0; j < n; ++j) {
-            int cost;
-            if (!io.read(cost)) return 1;
-            g.add_edge(i, n + j, 1, cost);
-        }
+        if (!io.read(row)) return 1;
+        for (int j = 0; j < n; ++j) g.add_edge(i, n + j, 1, row[j]);
     }
     for (int i = 0; i < n; ++i) {
         g.add_edge(s, i, 1, 0);

@@ -105,8 +105,7 @@ private:
     Wide cost_ = 0;
 
     struct Node {
-        int parent, up, depth = 0;
-        int first = -1, prev = -1, next = -1;
+        int parent, up;
     };
 
     // ネットワーク単体法。基底木の各辺で子から親への残余容量を正に保つ。
@@ -133,19 +132,24 @@ private:
 
         std::vector<T> p(n + 1);
         std::vector<Node> tree(n + 1);
-        auto link = [&](int v, int parent, int up) {
-            Node& t = tree[v];
-            t.parent = parent;
-            t.up = up;
-            t.prev = -1;
-            t.next = tree[parent].first;
-            if (t.next != -1) tree[t.next].prev = v;
-            tree[parent].first = v;
+        std::vector<int> depth(n + 1);
+
+        // Euler Tour は入場 v から退場 v + offset までが v の部分木。
+        // 双方向リスト上でこの区間をまとめて切り離し、新しい親の直後につなぐ。
+        const int offset = n + 1;
+        std::vector<int> next(2 * offset), prev(2 * offset);
+        auto link = [&](int a, int b) {
+            next[a] = b;
+            prev[b] = a;
         };
+        link(n, n + offset);
         // 頂点 n を根とする星。人工辺の費用は根に入る向きが 0、出る向きが penalty。
         for (int v = 0; v < n; ++v) {
-            link(v, n, 2 * (m + v));
-            tree[v].depth = 1;
+            tree[v] = {n, 2 * (m + v)};
+            link(v + offset, next[n]);
+            link(v, v + offset);
+            link(n, v);
+            depth[v] = 1;
             const T f = T(b[v]);
             p[v] = f < 0 ? penalty : 0;
             cap.push_back(f < 0 ? -f : inf - f);
@@ -177,9 +181,15 @@ private:
             T delta = cap[2 * in];
             // 共通祖先→a→z→共通祖先の順で最後に飽和する辺を外す。
             while (x != y) {
-                if (tree[x].depth >= tree[y].depth) {
+                if (depth[x] >= depth[y]) {
                     T r = cap[tree[x].up ^ 1];
-                    if (r < delta) delta = r, cut = x, left_side = true;
+                    if (r < delta) {
+                        delta = r;
+                        cut = x;
+                        left_side = true;
+                        // y 側は残余容量が正なので、最初の 0 を見つけたら切る辺は確定。
+                        if (r == 0) break;
+                    }
                     x = tree[x].parent;
                 } else {
                     T r = cap[tree[y].up];
@@ -208,29 +218,21 @@ private:
             const int start = left_side ? a : z;
             int v = start, parent = left_side ? z : a, up = 2 * in + !left_side;
             while (true) {
-                const Node& t = tree[v];
-                int old = t.parent, rev = t.up ^ 1;
-                if (t.prev == -1) tree[old].first = t.next;
-                else tree[t.prev].next = t.next;
-                if (t.next != -1) tree[t.next].prev = t.prev;
-                link(v, parent, up);
+                int old = tree[v].parent, rev = tree[v].up ^ 1;
+                link(prev[v], next[v + offset]);
+                link(v + offset, next[parent]);
+                link(parent, v);
+                tree[v] = {parent, up};
                 if (v == cut) break;
                 parent = v;
                 v = old;
                 up = rev;
             }
             const T shift = left_side ? -best : best;
-            v = start;
-            while (true) {
-                p[v] += shift;
-                tree[v].depth = tree[tree[v].parent].depth + 1;
-                if (tree[v].first != -1) {
-                    v = tree[v].first;
-                    continue;
-                }
-                while (v != start && tree[v].next == -1) v = tree[v].parent;
-                if (v == start) break;
-                v = tree[v].next;
+            for (int u = start; u != start + offset; u = next[u]) {
+                if (u >= n) continue;
+                p[u] += shift;
+                depth[u] = depth[tree[u].parent] + 1;
             }
         }
         for (int v = 0; v < n; ++v) {

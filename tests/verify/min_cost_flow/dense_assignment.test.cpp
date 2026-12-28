@@ -7,7 +7,7 @@ int main() {
     int n;
     if (!io.read(n)) return 1;
     std::vector<std::vector<int>> a(n, std::vector<int>(n));
-    for (auto& row : a) for (int& x : row) io.read(x);
+    for (auto& row : a) if (!io.read(row)) return 1;
     auto [cost, p] = min_cost_assignment(a);
     io.write(cost);
     io.write_range(p);

@@ -209,6 +209,38 @@ void check_b_flow() {
     assert(demand == std::vector<int>(n) && cost == best);
 }
 
+// 単位容量で退化が頻発する場合と、複数の木辺の向きを反転して付け替える場合。
+void check_b_flow_pivots() {
+    constexpr int n = 32;
+    for (bool unit : {true, false}) {
+        MinCostBFlow<> g(2 * n);
+        const int amount = unit ? 3 : 21;
+        for (int i = 0; i < n; ++i) {
+            g.add_supply(i, amount);
+            g.add_demand(n + i, amount);
+            for (int j = 0; j < n; ++j) {
+                int cap = unit ? 1 : 1 + (i + j) % 7;
+                int cost = (17 * i + 13 * j + 3 * i * j) % (unit ? 4 : 97);
+                g.add_edge(i, n + j, 0, cap, cost);
+            }
+        }
+        assert(g.solve());
+        std::vector<ll> balance(2 * n);
+        ll total = 0;
+        for (auto e : g.edges()) {
+            assert(e.lower <= e.flow && e.flow <= e.upper);
+            balance[e.from] += e.flow;
+            balance[e.to] -= e.flow;
+            total += e.flow * e.cost;
+            ll reduced = e.cost + g.potential(e.from) - g.potential(e.to);
+            if (e.flow < e.upper) assert(reduced >= 0);
+            if (e.flow > e.lower) assert(reduced <= 0);
+        }
+        for (int i = 0; i < n; ++i) assert(balance[i] == amount && balance[n + i] == -amount);
+        assert(total == g.cost());
+    }
+}
+
 template<class F>
 void check_overflow(MinCostFlow<>& g, F op) {
     auto before = g.edges();
@@ -342,6 +374,7 @@ void check_boundaries() {
 int main() {
     check_boundaries();
     check_cost_limits();
+    check_b_flow_pivots();
     for (int i = 0; i < 5000; ++i) {
         check_st();
         check_b_flow();
