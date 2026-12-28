@@ -5,7 +5,7 @@ documentation_of: //Math/FractionCompare.hpp
 
 ## 概要
 
-分数 $a/b$ を約分せず、(分子, 分母) の組のまま比べたり並べ替えたりします。`#include "Math/FractionCompare.hpp"` で使えます。C++17 以降が必要で、GCC / Clang の `__int128` を使います。
+分数 $a/b$ を約分せず、(分子, 分母) の組のまま比べたり並べ替えたりします。`std::pair` の列に加えて、`Fraction<T>` の列もそのまま扱えます。`#include "Math/FractionCompare.hpp"` で使えます。`Fraction` を渡すときは `Math/Fraction.hpp` も include します（`Math/Fraction.hpp` だけでも足ります）。C++17 以降が必要で、GCC / Clang の `__int128` を使います。
 
 浮動小数点は使いません。分子・分母が符号付き 64 bit いっぱいでも、分母が負でも、分母 $0$（$\pm\infty$）が混ざっていても、誤差なく比べられます。
 
@@ -14,17 +14,19 @@ documentation_of: //Math/FractionCompare.hpp
 | やりたいこと | 使うもの |
 | --- | --- |
 | 分数の四則演算を厳密に行う。既約分数として持つ。`floor` などの丸め、有限小数の読み取り、連分数、分母の上限つきで最も近い分数 | [Fraction](https://mkr33m.github.io/mkreem_library/Math/Fraction.hpp.html) |
-| (分子, 分母) の組を、約分せずに比べる・並べ替える・`std::set` のキーにする | このページ（FractionCompare） |
+| (分子, 分母) の組を、約分せずに比べる・並べ替える・`std::set` のキーにする。`Fraction` の列を、変換せずに並べ替える | このページ（FractionCompare） |
 | 分子・分母に上限をつけた近似、単調な条件の境界の探索 | [SternBrocot](https://mkr33m.github.io/mkreem_library/Math/SternBrocot.hpp.html) |
 
-`Math/Fraction.hpp` はこのヘッダーを include するので、Fraction を使うコードでも同じ関数が使えます。`Fraction` は構築のたびに約分し、既約・正の分母で表せない値（たとえば `Fraction<long long>(1, LLONG_MIN)`）は `std::overflow_error` になります。値を保持せず並べるだけなら、約分しないこのページの関数を使えば、この制限を受けません。
+`Math/Fraction.hpp` はこのヘッダーを include するので、Fraction を使うコードでも同じ関数が使えます。`Fraction` は構築のたびに約分し、既約・正の分母で表せない値（たとえば `Fraction<long long>(1, LLONG_MIN)`）は `std::overflow_error` になります。値を保持せず並べるだけなら、約分しないこのページの `std::pair` 向けの関数を使えば、この制限を受けません。すでに `std::vector<Fraction<T>>` を持っているなら、`pair` の列に変換したり再約分したりせず、そのまま `fraction_argsort`、`sort_fractions` に渡せます。
 
 | 目的 | 使うもの |
 | --- | --- |
-| 2 つの分数を 1 回比べる | `compare_fraction`（3 値）、`fraction_less`（真偽） |
-| `std::sort`、`std::set`、`std::map` などの比較関数 | `FractionLess` |
+| 整数 4 つで表した 2 つの分数を 1 回比べる | `compare_fraction`（3 値）、`fraction_less`（真偽） |
+| `std::sort`、`std::set`、`std::map` などの比較関数（`pair`、`Fraction`、その混在） | `FractionLess` |
 | 並べ替え後の元の添字が欲しい。同値は入力順に保ちたい | `fraction_argsort` |
-| 組そのものを並べ替えたい。同値は入力順に保ちたい | `sort_fractions` |
+| 組または `Fraction` そのものを並べ替えたい。同値は入力順に保ちたい | `sort_fractions` |
+
+`Fraction` どうしなら、`std::sort(v.begin(), v.end())` のように `<` でも並べ替えられます。ただし `std::sort` は安定ではありません。添字が欲しいときや、同値を入力順に保ちたいときは `fraction_argsort`、`sort_fractions` を使います。
 
 ## 使用例
 
@@ -51,9 +53,32 @@ int main() {
 }
 ```
 
+### Fraction の列
+
+`std::vector<Fraction<>>` をそのまま渡せます。`Fraction<>` は `Fraction<long long>` です。`fraction_argsort` は `v` を変更せず、添字（0 始まり）を返します。`sort_fractions` は `v` 自体を並べ替えます。降順でも、同値は入力順です。
+
+```cpp
+#include <cassert>
+#include <vector>
+#include "Math/Fraction.hpp"
+
+int main() {
+    std::vector<Fraction<>> v{ {2, 3}, {1, 2}, {2, 4} };  // 2/3, 1/2, 1/2（2/4 は約分される）
+
+    auto p = fraction_argsort(v);
+    assert((p == std::vector<int>{1, 2, 0}));  // v は変わらない
+    assert(v[0] == Fraction<>(2, 3));
+
+    assert((fraction_argsort(v, true) == std::vector<int>{0, 1, 2}));  // 同値の 1, 2 は入力順
+
+    sort_fractions(v, true);  // 降順: 2/3, 1/2, 1/2
+    assert(v[0] == Fraction<>(2, 3) && v[1] == Fraction<>(1, 2) && v[2] == Fraction<>(1, 2));
+}
+```
+
 ### 比較と FractionLess
 
-`LLONG_MIN` や負の分母、分母 $0$ も扱えます。`FractionLess` は `std::pair` の比較関数で、等しい値は同じキーになります。
+`LLONG_MIN` や負の分母、分母 $0$ も扱えます。`FractionLess` は `std::pair` と `Fraction` の比較関数で、等しい値は同じキーになります。
 
 ```cpp
 #include <cassert>
@@ -76,6 +101,22 @@ int main() {
     s.emplace(1, 3);
     assert(s.size() == 2);
     assert(*s.begin() == std::make_pair(1, 3));
+}
+```
+
+`FractionLess{}` は `pair` と `Fraction` を混ぜて比べることもできます。左右どちらが `Fraction` でもよく、`Fraction<int>` と `Fraction<long long>` のように幅が違ってもかまいません。
+
+```cpp
+#include <cassert>
+#include <utility>
+#include "Math/Fraction.hpp"
+
+int main() {
+    FractionLess less;
+    assert(less(Fraction<int>(1, 3), Fraction<long long>(1, 2)));                       // Fraction どうし（幅が違う）
+    assert(less(Fraction<>(1, 3), std::pair<int, int>(2, 4)));                          // Fraction と pair
+    assert(!less(std::pair<long long, long long>(2, 4), Fraction<int>(1, 2)));          // pair と Fraction。等しい
+    assert(less(std::pair<int, int>(-5, 0), Fraction<>::inf()));                        // -∞ < +∞
 }
 ```
 
@@ -123,13 +164,17 @@ int main() {
 | --- | --- | --- |
 | `compare_fraction(a, b, c, d)` | `int` | $a/b$ と $c/d$ を比べる。前者が小さければ $-1$、等しければ $0$、大きければ $1$ |
 | `fraction_less(a, b, c, d)` | `bool` | $a/b < c/d$ なら真 |
-| `FractionLess{}(x, y)` | `bool` | `std::pair<A, B>` の `x` と `std::pair<C, D>` の `y` を `fraction_less(x.first, x.second, y.first, y.second)` で比べる。2 つの `pair` は異なる型でもよい |
+| `FractionLess{}(x, y)` | `bool` | `x < y` を返す。`x`、`y` は `std::pair<A, B>` と `Fraction<T>` のどちらでもよく、4 通りの組み合わせすべてを受け付ける。`pair` どうしは `fraction_less(x.first, x.second, y.first, y.second)`、`Fraction` が含まれるときは `num()`、`den()` を使って比べる |
 | `fraction_argsort(values, descending = false)` | `std::vector<int>` | 整列後の `k` 番目の元の添字（0-indexed）を `order[k]` に入れて返す。`values` は変更しない |
 | `sort_fractions(values, descending = false)` | `void` | `values` を並べ替える。分子・分母は変更しない |
 
 - `compare_fraction`、`fraction_less`、`FractionLess` は `constexpr` です。`static_assert` にも使えます。
+- `compare_fraction`、`fraction_less` の引数は、従来どおり整数 4 つ `(a, b, c, d)` です。`Fraction` や `pair` は渡せません。
 - `A`、`B`、`C`、`D` は、符号付き整数で幅が 64 bit 以下なら、互いに違う型でもかまいません。符号なし整数や `__int128` はコンパイルエラーです。
-- `fraction_argsort` と `sort_fractions` の引数は `std::vector<std::pair<T, T>>` です。`T` は上と同じ条件で、分子と分母は同じ型です。`descending` が真なら降順です。
+- `FractionLess` の `pair` の要素型も同じ条件です。`Fraction<T>` の `T` は符号付き 32 bit または 64 bit（既定は `long long`）で、`Fraction<int>` と `Fraction<long long>` の混在も比べられます。`Fraction` の定義は `Math/Fraction.hpp` にあります。
+- `fraction_argsort` と `sort_fractions` の引数は、次のどちらかです。`T` は上と同じ条件で、`pair` の分子と分母は同じ型です。`descending` が真なら降順です。
+  - `std::vector<std::pair<T, T>>`
+  - `std::vector<Fraction<T>, Alloc>`（アロケータ `Alloc` も推論される）
 
 ## 仕様
 
@@ -161,7 +206,7 @@ int main() {
 
 ### FractionLess
 
-`FractionLess` は `fraction_less` と同じ狭義弱順序です。**同値な分数を区別しません**。`std::set<std::pair<int, int>, FractionLess>` や `std::map` では、`1/2` と `2/4` は同じキーです。1 つ目を残して 2 つ目は入りません。
+`FractionLess` は `fraction_less` と同じ狭義弱順序です。**同値な分数を区別しません**。`std::set<std::pair<int, int>, FractionLess>` や `std::map` では、`1/2` と `2/4` は同じキーです。1 つ目を残して 2 つ目は入りません。`Fraction` は常に約分されているので、`Fraction` どうしなら同値な値は完全に同一です。
 
 `std::sort(v.begin(), v.end(), FractionLess{})` は安定ではなく、同値な要素の順序は不定です。同値の順序を保ちたいときは `std::stable_sort` か、`fraction_argsort`、`sort_fractions` を使います。
 
@@ -169,10 +214,12 @@ int main() {
 
 | 例外 | 条件 |
 | --- | --- |
-| `std::domain_error` | `compare_fraction`、`fraction_less`、`FractionLess` が $0/0$ を比べた。`fraction_argsort`、`sort_fractions` の列に $0/0$ が含まれる（要素数によらない） |
+| `std::domain_error` | `compare_fraction`、`fraction_less`、`FractionLess` が $0/0$ を比べた。`fraction_argsort`、`sort_fractions` の `pair` の列に $0/0$ が含まれる（要素数によらない） |
 | `std::length_error` | `fraction_argsort`、`sort_fractions` の要素数が `int` の最大値を超える |
 
 `sort_fractions` は、並べ替えの順序を決める段階で例外が出たとき、`values` を変更しません。
+
+`Fraction` は $0/0$ を表せない（構築時に `std::domain_error`）ので、`Fraction` の列と、`Fraction` どうしの `FractionLess` では、この例外は起きません。`pair` との混在では、`pair` 側が $0/0$ なら起きます。
 
 ## 計算量
 
@@ -196,21 +243,26 @@ $n$ を要素数とします。
 
 ## 注意点
 
-- `fraction_argsort`、`sort_fractions` は、分子と分母が同じ型 `T` の `std::vector<std::pair<T, T>>` だけを受け取ります。`std::pair<int, long long>` や `std::tuple` の列は渡せません。そのような列には `FractionLess`（`pair` のみ）や、`fraction_less(a[i], b[i], a[j], b[j])` を使う比較関数で `std::sort` します。後者は同値の順序が不定です。
+- `fraction_argsort`、`sort_fractions` が受け取るのは、分子と分母が同じ型 `T` の `std::vector<std::pair<T, T>>` と、`std::vector<Fraction<T>, Alloc>` だけです。`std::pair<int, long long>` や `std::tuple` の列、`std::array`、`Fraction` と `pair` が混ざった列は渡せません。そのような列には `FractionLess`（`pair` と `Fraction`）や、`fraction_less(a[i], b[i], a[j], b[j])` を使う比較関数で `std::sort` します。後者は同値の順序が不定です。
+- `std::vector<Fraction<T>>` は、`pair` の列に直したり、再約分したりする必要はありません。`fraction_argsort`、`sort_fractions` は、必要な要素の `num()`、`den()` を読むだけです。
+- `fraction_argsort<int>({ {2, 3}, {1, 2} })` のように波括弧で直接渡す呼び出しは、従来どおり `pair` 版になります。
 - 符号なし整数（`size_t` など）の列は、`long long` に詰め替えてから使います。詰め替えてよいのは、すべての値が `LLONG_MAX` 以下のときだけです。
-- 比較そのものはオーバーフローしませんが、分子・分母を `b += a` のように自分で計算して作る場合、和が型の範囲に収まることは呼び出し側で確かめます。
-- すでに `Fraction<T>` で既約分数を持っているなら、`<` で `std::sort` できます。`Fraction` を作らずに並べたいときにこのページの関数を使います。
+- 比較そのものはオーバーフローしませんが、分子・分母を `b += a` のように自分で計算して作る場合、和が型の範囲に収まることは呼び出し側で確かめます。`Fraction` を作る場合は、構築時の約分や範囲の検査も受けます。
+- `pair` の列だけを扱うなら、`Math/FractionCompare.hpp` だけで従来どおり使えます。`Fraction` を渡すには `Math/Fraction.hpp` が必要です。
+- `Fraction` どうしの昇順だけなら `<` で `std::sort` することもできます。同値の順序を保つ必要があるときや添字が欲しいときは、このページの関数を使います。
 - 添字は `int` で 0-indexed です。
 
 ## Verify
 
 - [`tests/verify/fraction/abc308_c.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/fraction/abc308_c.test.cpp.html): [AtCoder ABC308 C](https://atcoder.jp/contests/abc308/tasks/abc308_c)。成功率 $A_i/(A_i+B_i)$ を `std::pair<int, int>` で持ち、`fraction_argsort(rates, true)` で降順の番号を求めます。同率は番号の小さい順という問題の規則と、降順でも同値は入力順という仕様が一致します。
+- [`tests/verify/fraction/sort_points_by_argument.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/fraction/sort_points_by_argument.test.cpp.html): [Library Checker Sort Points by Argument](https://judge.yosupo.jp/problem/sort_points_by_argument)。点を $y<0$ と $y \ge 0$ の 2 つの半平面に分けます。各半平面で $-x/y$ は偏角に対して単調に増えるので、これを `Fraction<int>` のキーにして、`std::vector<Fraction<int>>` のまま `fraction_argsort` で添字を求め、点を並べます。原点は正の $x$ 軸と同じ偏角として扱うので、キーを $-\infty$（`Fraction<int>(-1, 0)`）にします。`pair` の列に変換せずに `Fraction` の列を渡す使い方の確認です。
 
 回帰テスト `tests/fraction.cpp` は、`int` と `long long` について次を確かめます。
 
 - 最小値、最小値 + 1、$-2$、$-1$、$0$、$1$、$2$、最大値 $-1$、最大値から作った (分子, 分母)（$0/0$ を除く）の全ての組み合わせで、3 つの比較関数が 128 bit の基準実装と一致する。
 - 2 のべき乗を含む組、乱択の 50000 要素、先頭 16 要素が同一で後ろに極値や無限大を含む列、値が $1$ 付近に集中した 80000 要素について、`fraction_argsort` と `sort_fractions` の昇順・降順の結果が、基準の比較による `std::stable_sort` の結果と一致する。
-- $0/0$ を含む列と、$0/0$ だけの列で `std::domain_error` になる。`compare_fraction(0, 0, 1, 2)` と `fraction_less(1, 2, 0, 0)` も同様。
-- `compare_fraction(LLONG_MIN, -1, LLONG_MAX, 1) == 1` と `fraction_less(1, -3, 0, 1)` を `static_assert` で確かめる。
+- `std::vector<Fraction<T>>` について、空列、$+\infty$ だけの列、極値・無限大・同値の分数を含む 255、256、257 要素の列、先頭 16 要素が同一で後ろに極値を含む列で、昇順・降順の `fraction_argsort` と `sort_fractions` の結果が、`<` による `std::stable_sort` の結果と一致する。`FractionLess{}` での `std::sort` 後の列が整列済みで、`sort_fractions` で逆順から元に戻せることも確かめる。
+- $0/0$ を含む列と、$0/0$ だけの列で `std::domain_error` になる。`compare_fraction(0, 0, 1, 2)` と `fraction_less(1, 2, 0, 0)` も同様。`FractionLess{}` に `Fraction` と $0/0$ の `pair` を渡した場合も同様。
+- `compare_fraction(LLONG_MIN, -1, LLONG_MAX, 1) == 1` と `fraction_less(1, -3, 0, 1)` を `static_assert` で確かめる。`FractionLess{}` についても、`Fraction<int>` と `Fraction<long long>`、`Fraction` と `pair`、無限大どうしを `static_assert` で確かめる。
 
 CI の `.github/ci/regression/fraction.sh` は、このテストを `g++ -std=c++17`（AddressSanitizer と UndefinedBehaviorSanitizer 付き）と `clang++ -std=c++20` でビルドして実行します。
