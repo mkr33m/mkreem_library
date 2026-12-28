@@ -130,16 +130,16 @@ int main() {
 }
 ```
 
-modint で mod の計算をするときは、型 `T` に modint を指定します。ACL を使う場合の、単独でコンパイルできる例です。
+modint で mod の計算をするときは、型 `T` に modint を指定します。このライブラリの `ModInt998244353` を使う、単独でコンパイルできる例です。
 
 ```cpp
 #include <iostream>
 #include <vector>
-#include <atcoder/modint>
+#include "Math/ModInt.hpp"
 #include "DataStructure/LazySegtree.hpp"
 
 int main() {
-    using mint = atcoder::modint998244353;
+    using mint = ModInt998244353;
     std::vector<mint> a = {1, 2, 3, 4};
     RangeAffineSum<mint> seg(a);
     seg.apply(1, 4, 2, 1);  // [1, 4) の各要素を 2 * x + 1 にする。{1, 5, 7, 9}
@@ -164,7 +164,7 @@ template <class Action> class LazySegtreeFor;
 | `LazyAction<S, op, e, F, mapping, composition, id>` | 同じ引数を 1 つの型にまとめる。`LazySegtreeFor<A>` と `HeavyLightLazyFor<A>` に渡せる |
 | 自作の構造体 `A` | `using S`, `using F` と、`static` な `op`, `e`, `mapping`, `composition`（任意で `id`）を持つ型。`LazySegtreeFor<A>` と `HeavyLightLazyFor<A>` に直接渡せる |
 
-`LazySegtreeFor<A>` は `S`, `F`, `action_type` の型名も持ちます。ACL の `atcoder::lazy_segtree` 用に書いた `op`、`e`、`mapping(f, x)`、`composition`、`id` も、同じ順でそのまま渡せます。
+`LazySegtreeFor<A>` は `S`, `F`, `action_type` の型名も持ちます。外部の ACL の `atcoder::lazy_segtree` 用に書いた `op`、`e`、`mapping(f, x)`、`composition`、`id` も、同じ順でそのまま渡せます。
 
 | 引数 | 内容 |
 | --- | --- |
@@ -297,7 +297,7 @@ class RangeAffineSum;
 | `set(i, x)` / `get(i)` | 一点の代入・取得。 |
 | `sum(l, r)` | 和（`T`）。空区間は `T{}`。 |
 
-`Node` のメンバは `sum`（`T`）と `len`（`int`）です。作用は行った順に適用されます。`T` には、`+`、`*`、`==`、`T(0)`、`T(1)` と、`int` との積（長さ倍）が使える型を指定します。`atcoder::modint` も使えます。整数型では、作用の適用と合成の積・和を 128 ビット整数で行い、結果を `T` に切り詰めます。区間の和どうしを合わせる `merge` は `T` 同士の加算なので、符号付き整数では区間和や作用の係数などが `T` に収まるようにしてください。素数 mod の計算が目的なら、modint を使ってください。
+`Node` のメンバは `sum`（`T`）と `len`（`int`）です。作用は行った順に適用されます。`T` には、`+`、`*`、`==`、`T(0)`、`T(1)` と、`int` との積（長さ倍）が使える型を指定します。`ModInt998244353` などの modint も使えます。整数型では、作用の適用と合成の積・和を 128 ビット整数で行い、結果を `T` に切り詰めます。区間の和どうしを合わせる `merge` は `T` 同士の加算なので、符号付き整数では区間和や作用の係数などが `T` に収まるようにしてください。素数 mod の計算が目的なら、modint を使ってください。
 
 ## RangeFlip
 
@@ -331,7 +331,7 @@ class RangeAffineSum;
 ## Verify
 
 - `RangeFlip`: AtCoder ABC322 F（`tests/verify/segment_variants/abc322_f.test.cpp`）
-- `RangeAffineSum<atcoder::modint998244353>`: Library Checker Range Affine Range Sum（`tests/verify/segment_variants/range_affine_range_sum.test.cpp`）
+- `RangeAffineSum<ModInt998244353>`: Library Checker Range Affine Range Sum（`tests/verify/segment_variants/range_affine_range_sum.test.cpp`）
 - `LazySegtree<Mint, op, e, Affine, mapping, composition, id>`: Library Checker Range Affine Range Sum。作用 `Affine` は `==` で比較でき、`mapping(f, x, len)` が `f.a * x + f.b * len` を返す（`tests/verify/generic_lazy_segtree/range_affine_range_sum.test.cpp`）
 - `LazySegtreeFor<ReplaceDigits>`: AtCoder ACL Beginner Contest E Replace Digits。`S` は値と桁の冪の組で `op` は非可換、`F` は `int`、`id` は省略、`mapping` が `len` を使い、`(n, x)` で葉を作る（`tests/verify/generic_lazy_segtree/abl_e.test.cpp`）
 - 回帰テスト: `tests/segment_variants.cpp`。3 種類を独立した素朴な計算と比較する。`RangeAddSetSum` はこの回帰テストのみで、対応するオンラインジャッジ用の Verify はない。`long long` の極端な値や `short`、`unsigned long long` の確認も含む。

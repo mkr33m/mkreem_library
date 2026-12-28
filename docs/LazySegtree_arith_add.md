@@ -24,7 +24,7 @@ auto value = zero.get(2).sum;  // 7
 
 ## 型と作用
 
-型と関数は名前空間 `arith_add` に属します。ACL をインクルードパスに含めてください。
+型と関数は名前空間 `arith_add` に属します。基底は [LazySegtree](LazySegtree.hpp.html)（`DataStructure/LazySegtree.hpp`）で、ヘッダーを include すれば足ります。
 
 ```cpp
 struct S { ll sum; int l, r; };
@@ -36,7 +36,7 @@ S mapping(F f, S s);
 F composition(F f, F g);
 F id();
 
-using lazy = atcoder::lazy_segtree<S, op, e, F, mapping, composition, id>;
+using lazy = LazySegtree<S, op, e, F, mapping, composition, id>;
 ```
 
 `S` は連続区間 $[l,r)$ とその集計です。`op` は隣接区間を結合し、和を加算します。`e()` は番兵 `{0LL, INF, -INF}` です。
@@ -57,18 +57,18 @@ struct LazySegtree_arith : lazy {
 };
 ```
 
-`N` を渡すとゼロ列、`v` を渡すとその値で初期化します。どちらも葉の列を直接作って ACL の基底に渡すため、完成した木を複製しません。`v` の要素は代入形式の初期化で `ll` に暗黙変換できる型 `T` とします。基底から継承した `std::vector<S>` 版を使う場合は、各葉の端点を $[i,i+1)$ とします。空の木も構築できます。構築時間と空間は $O(N+1)$ です。独自コンストラクタ（`N` または `v` を渡す版）は `assert` で $N<\texttt{INF}$ を検査します。基底から継承した `std::vector<S>` 版ではこの検査をしないため、呼び出し側で守ってください。
+`N` を渡すとゼロ列、`v` を渡すとその値で初期化します。どちらも葉を直接構築して `LazySegtree` の基底に渡すため、完成した木を複製しません。単一の `S` を全葉に複製する初期化 `LazySegtree_arith(int, const S&)` は葉ごとに端点が違うので使えません（`delete` 済み）。`v` の要素は代入形式の初期化で `ll` に暗黙変換できる型 `T` とします。基底から継承した `std::vector<S>` 版を使う場合は、各葉の端点を $[i,i+1)$ とします。空の木も構築できます。構築時間と空間は $O(N+1)$ です。独自コンストラクタ（`N` または `v` を渡す版）は `assert` で $N<\texttt{INF}$ を検査します。基底から継承した `std::vector<S>` 版ではこの検査をしないため、呼び出し側で守ってください。
 
 ## 区間更新
 
 - `apply` は各 $i\in[l,r)$ に $a(i-l)+b$ を加算します。$0\le l\le r\le N$ とし、空区間は変更しません。
 - `apply_idx` は各 $i\in[l,r)$ に $ai+b$ を加えます。$0\le l\le r\le N$ で、空区間も有効です。
 
-いずれも $O(\log(N+1))$ 時間です。端点を番兵と区別できるよう $0\le N<\texttt{INF}$ とします。さらに同梱の ACL 内部で `int` の `2 * size`（`size` は $N$ 以上の最小の 2 冪）を使うため、32 bit の `int` では $N\le2^{29}$ とします。区間和、作用の合成後の係数、`apply` の内部で求める $b-al$ は `ll` に収めます。`mapping` の添字和 $(l+r-1)(r-l)/2$ は、$l+r-1$ と $r-l$ の偶奇が異なるため分子が常に偶数で、$N\le2^{29}$ なら分子が $2^{61}$ 未満となり `ll` で正確に求まります。係数との積 $a\cdot$(添字和)、$b(r-l)$ と `sum` への加算は `__int128` で行うので、各項が `ll` を超えても、互いに打ち消し合って最終値が `ll` に収まれば正しい結果になります。`apply` の $b-al$ も `__int128` で求めて `ll` に戻します。`composition` の係数の加算は `ll` のままなので、合成後の係数が収まるようにしてください。`mapping` は空区間の集計をそのまま返します。
+いずれも $O(\log(N+1))$ 時間です。端点を番兵と区別できるよう $0\le N<\texttt{INF}$ とします（$\texttt{INF}=1000390039$）。これは基底の `LazySegtree` の上限 $N\le2^{30}$ より厳しい条件です。区間和、作用の合成後の係数、`apply` の内部で求める $b-al$ は `ll` に収めます。`mapping` の添字和 $(l+r-1)(r-l)/2$ は、$l+r-1$ と $r-l$ の偶奇が異なるため分子が常に偶数で、$N<\texttt{INF}$ なら分子が $2^{61}$ 未満となり `ll` で正確に求まります。係数との積 $a\cdot$(添字和)、$b(r-l)$ と `sum` への加算は `__int128` で行うので、各項が `ll` を超えても、互いに打ち消し合って最終値が `ll` に収まれば正しい結果になります。`apply` の $b-al$ も `__int128` で求めて `ll` に戻します。`composition` の係数の加算は `ll` のままなので、合成後の係数が収まるようにしてください。`mapping` は空区間の集計をそのまま返します。
 
 `apply` は内部で係数 $b$ を $b-al$ に直して絶対添字の作用にします。そのため `apply` と `apply_idx` は同じ区間に混在して使えます。`apply` で空区間 ($l=r$) を指定したときは何も変更しません。
 
-## ACL から継承する操作
+## LazySegtree から継承する操作
 
 ```cpp
 void set(int p, S x);

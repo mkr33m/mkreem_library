@@ -3,17 +3,17 @@ title: MatrixProduct
 documentation_of: //Math/MatrixProduct.hpp
 ---
 
-[Matrix](https://mkr33m.github.io/mkreem_library/Math/Matrix.hpp.html) の積で自動的に使う内部処理です。呼び出し側は `A * B` を使います。法をコンパイル時に決められるときは ACL の `static_modint` か、同じ条件で自前の [`StaticModInt<M>`](https://mkr33m.github.io/mkreem_library/Math/ModInt.hpp.html)（`ModInt998244353` など）を指定すると、一括加算と遅延剰余に加え、実行環境が対応していれば AVX-512 IFMA または AVX2 を利用できます。IFMA を使えず AVX2 を使える環境では、大きな正方行列に Strassen 法も使います。
+[Matrix](https://mkr33m.github.io/mkreem_library/Math/Matrix.hpp.html) の積で自動的に使う内部処理です。呼び出し側は `A * B` を使います。法をコンパイル時に決められるときは [`StaticModInt<M>`](https://mkr33m.github.io/mkreem_library/Math/ModInt.hpp.html)（`ModInt998244353` など）を指定すると、一括加算と遅延剰余に加え、実行環境が対応していれば AVX-512 IFMA または AVX2 を利用できます。IFMA を使えず AVX2 を使える環境では、大きな正方行列に Strassen 法も使います。
 
 ## 使用例
 
 ```cpp
 #include "Math/Matrix.hpp"
-#include <atcoder/modint>
+#include "Math/ModInt.hpp"
 #include <cassert>
 
 int main() {
-    using mint = atcoder::modint1000000007;
+    using mint = ModInt1000000007;
     Mat<mint> a(32, 64, -1), b(64, 24, -1);
     auto c = a * b;
     assert(c.rows() == 32 && c.cols() == 24);
@@ -29,14 +29,14 @@ $A$ を $N\times M$、$B$ を $M\times L$ とします。上から順に調べ�
 | --- | --- |
 | $N$, $M$, $L$ のどれかが 0 | 何も計算せず、零元で埋めた $N\times L$ 行列を返す |
 | 等値比較が可能で左辺の零が多い | 左辺が 128 要素以上のとき、決まった位置の 64 個を標本とし、零が 16 個以上なら、零元と一致する項を省略。`AddMulOps<static_modint>` だけは 48 個以上が条件で、64 ビットに蓄積する疎な専用経路を使う |
-| `AddMulOps` と ACL の `static_modint`、$N,L\geq16$, $32\leq M\leq2048$ で、AVX-512F と AVX-512 IFMA が使える | 6 行 × 16 列を同時処理（IFMA 版） |
+| `AddMulOps` と `static_modint`、$N,L\geq16$, $32\leq M\leq2048$ で、AVX-512F と AVX-512 IFMA が使える | 6 行 × 16 列を同時処理（IFMA 版） |
 | `AddMulOps` と `static_modint`、$N=M=L$ が 512 以上 2048 以下の偶数で、AVX2 が使える | Strassen 法で最大 3 段に分割し、葉を AVX2 版で計算 |
 | `AddMulOps` と `static_modint`、$M\geq8$, $N\geq16$, $L\geq8$ で、AVX2 が使える | 6 行 × 8 列を同時処理（AVX2 版） |
 | `AddMulOps` と `static_modint`、$M\geq8$ | 64 ビットに積和を蓄積（スカラー版） |
 | `AddMulOps` と `int`, `unsigned`, `float`, `double` | $N\geq24$, $M,L\geq16$ で AVX2 と FMA が使えれば、右辺を並べ替えて 6 行と 2 ベクトル分の列を一括処理 |
 | 上のどれにも当てはまらない | 行、内側の添字、列の順。右辺の行を連続して読む。右辺が 32 KiB を超えるときは内側の添字を 64 個ずつに区切る |
 
-以下の `static_modint` は、ACL の `atcoder::static_modint` と自前の `StaticModInt<M>` の両方を指し、同じ経路を使います。`dynamic_modint` も同様に、ACL の `dynamic_modint` と自前の `DynamicModInt<Id>`（`ModInt` を含む）の両方で、固定法の高速化の対象外です。
+以下の `static_modint` は、`StaticModInt<M>`（`ModInt998244353` など）を指します。`modint_traits.hpp` が公開演算で検出できる外部の固定法 modint も同じ経路を使います。`dynamic_modint` は `DynamicModInt<Id>`（`ModInt` を含む）などの動的法で、固定法の高速化の対象外です。
 
 `static_modint` の行は、IFMA 版、Strassen 法、AVX2 版、スカラー版の順に調べます。AVX-512 IFMA が使える CPU では、$N=M=L$ が 512 以上 2048 以下でも IFMA 版が先に選ばれ、Strassen 法は使いません。Strassen 法は、IFMA が使えず AVX2 が使える環境の処理です。左辺が疎と判定された積も、先に疎な専用経路へ進むので Strassen 法を使いません。
 

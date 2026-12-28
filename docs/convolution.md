@@ -7,13 +7,13 @@ documentation_of: //Math/convolution.hpp
 
 - 整数の列で、法が $998244353$: `::convolution(a, b)`
 - 整数の列で、法が定数（$1\le\mathrm{Mod}\le2^{31}-1$。合成数でもよい）: `::convolution<Mod>(a, b)`
-- modint の列（ACL の `static_modint`、`dynamic_modint` など）: `::convolution(a, b)`。法は型から決まります。
+- modint の列（`Math/ModInt.hpp` の `ModInt998244353`、`StaticModInt<M>`、`ModInt` など）: `::convolution(a, b)`。法は型から決まります。
 - 整数の列で、法が実行時に決まる: `::convolution_mod(a, b, mod)`
 - 法を取らず整数のまま（全ての係数が `long long` に収まるとき）: `::convolution_ll(a, b)`
 
 入力を `std::vector` に入れず、使い回せる領域へ直接書き込んで掛けたいときは `ConvolutionWorkspace<Mod>` を使います。要素は `std::uint32_t`、法は定数 `Mod` です。どれを選ぶかは「ConvolutionWorkspace の使い方と制約」にまとめています。
 
-`#include "Math/convolution.hpp"` だけで使えます（C++17 以上）。ACL には依存しません。modint を渡すときだけ、その型のヘッダ（ACL なら `<atcoder/modint>`）を別に include します。
+`#include "Math/convolution.hpp"` だけで使えます（C++17 以上）。ACL には依存しません。modint を渡すときだけ、その型のヘッダ（通常は `Math/ModInt.hpp`）を別に include します。
 
 ## 使用例
 
@@ -56,27 +56,25 @@ int main() {
 }
 ```
 
-modint の例です。ACL の `<atcoder/convolution>` と同時に include しても、`::` を付ければこのライブラリの関数を呼べます。
+modint の例です。`Math/ModInt.hpp` の型をそのまま渡せます。
 
 ```cpp
-#include <atcoder/convolution>
-#include <atcoder/modint>
 #include <cassert>
 #include <vector>
+#include "Math/ModInt.hpp"
 #include "Math/convolution.hpp"
 
 int main() {
-    using mint = atcoder::modint998244353;
+    using mint = ModInt998244353;
     const std::vector<mint> x = {1, 2}, y = {3, 4};
     const std::vector<mint> expected = {3, 10, 8};  // (1 + 2x)(3 + 4x)
     assert(::convolution(x, y) == expected);
     assert(::convolution<998244353>(x, y) == expected);  // 法を明示してもよい
-    assert(atcoder::convolution(x, y) == expected);      // ACL 側は atcoder:: を付ける
 
     // 法を実行時に決める modint。set_mod は値を作る前に呼ぶ
-    atcoder::modint::set_mod(10);
-    const std::vector<atcoder::modint> p = {1, 2, 3}, q = {4, 5};
-    const std::vector<atcoder::modint> r = {4, 3, 2, 5};
+    ModInt::set_mod(10);
+    const std::vector<ModInt> p = {1, 2, 3}, q = {4, 5};
+    const std::vector<ModInt> r = {4, 3, 2, 5};
     assert(::convolution(p, q) == r);
 }
 ```
@@ -192,7 +190,7 @@ $n$、$m$ を `a`、`b` の長さとします。`a` と `b` は同じ型の `std
 - 整数の入力は、負でも法以上でもかまいません。法で割った非負の余りとして扱います。modint の入力は `val()` を使います。
 - 法 1 の結果は、長さ $n+m-1$ の全て 0 です。`::convolution<Mod>` の `Mod` が範囲外ならコンパイルエラー（`static_assert`）、`convolution_mod` の `mod < 1` は例外です。
 - 整数型は `int`、`unsigned`、`long long`、`unsigned long long` を対象とします。他の整数型（`short` など）は対象外です。
-- modint 型 `Mint` には、静的関数 `Mint::mod()`（`int`）、`val()`、静的関数 `Mint::raw(int)` が必要です。ACL の `static_modint` と `dynamic_modint` はそのまま使えます。
+- modint 型 `Mint` には、静的関数 `Mint::mod()`（`int`）、`val()`、静的関数 `Mint::raw(int)` が必要です。`Math/ModInt.hpp` の `ModInt998244353`、`ModInt1000000007`、`StaticModInt<M>`、`ModInt`、`DynamicModInt<Id>` はそのまま使えます。外部の ACL v1.6 の `static_modint` と `dynamic_modint` も、この 3 つを持つので使えます。
 - 出力長 $n+m-1$ の上限は、基本は $2^{24}$ です。法がコンパイル時に分かる素数 $\mathrm{Mod}$ で、$\mathrm{Mod}-1$ を割り切る最大の 2 冪 $2^e$ が $2^{24}$ より大きいときだけ、$2^e$ まで使えます（`::convolution<Mod>` と法が固定の modint。$469762049$ は $e=26$）。`convolution_mod` と動的な modint は常に $2^{24}$ までです。`convolution_ll` も $2^{24}$ までです。
 - `convolution_ll` は、出力の全ての係数が `long long` に収まることが条件です。小さい場合（短い側が 128 以下）の途中の積和は $2^{64}$ を法として計算するので、途中の値が範囲外でもかまいません。長い場合は 1〜3 素数の NTT と、必要なら CRT で復元します。条件を満たさないときは例外にならず、値は保証されません。引数は `std::vector<long long>` に限り、`std::vector<int>` は暗黙に変換されません。
 
@@ -273,7 +271,7 @@ x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれ�
 
 ## 注意点
 
-- ACL の `<atcoder/convolution>` も使うときは、`::convolution`、`::convolution_ll` と `::` を付けて呼びます。付けないと、ACL の固定 modint（`atcoder::modint998244353` など）の `std::vector` を渡す呼び出しでは、引数依存の名前探索（ADL）で ACL の `convolution` も候補に入ります。`using namespace atcoder;` の下では、整数の列でも同名の関数が候補に入ります。どちらも、曖昧になるか ACL 側が選ばれます。
+- 外部の ACL の `<atcoder/convolution>` も併用するときは、`::convolution`、`::convolution_ll` と `::` を付けて呼びます。付けないと、ACL の固定 modint（`atcoder::modint998244353` など）の `std::vector` を渡す呼び出しでは、引数依存の名前探索（ADL）で ACL の `convolution` も候補に入ります。`using namespace atcoder;` の下では、整数の列でも同名の関数が候補に入ります。どちらも、曖昧になるか ACL 側が選ばれます。
 - `::convolution<Mod>` に法が固定の modint を渡すときは、`Mod` が `Mint::mod()` と一致している必要があります。一致しなければコンパイルエラーです。動的な modint では `Mod` を指定せず、`::convolution(a, b)` を使います。
 - 動的な modint は、`set_mod` を呼んでから値と `std::vector` を作ります。法を変えるときは、`std::vector` も新しい法で作り直します。
 - `convolution_ll` で桁ごとに分けた大きな整数の積を求めるときは、各係数の上界を見積もります。$10^6$ 進の桁なら、項数が $3\times10^5$ 程度でも係数は `long long` に収まります。各数の桁の符号を一定にしておけば（符号は先頭の桁でなく全ての桁に付ける）、積の符号が既知なので、この大きさなら 2 素数で復元できます。
@@ -286,7 +284,7 @@ NTT 本体は内部ヘッダ `Math/detail/ntt.hpp` にあります。`tests/veri
 - [Library Checker: convolution_mod_1000000007](https://judge.yosupo.jp/problem/convolution_mod_1000000007): `std::vector<unsigned>` の `::convolution<1000000007>(a, b)` です。入出力は `FastIO` です（`convolution_mod_1000000007.test.cpp`）。
 - [Library Checker: multiplication_of_big_integers](https://judge.yosupo.jp/problem/multiplication_of_big_integers): $10^6$ 進の符号付きの桁に分けて `::convolution_ll` で掛け、繰り上げます。各数の桁の符号は一定で、2 素数で足ります（`multiplication_of_big_integers.test.cpp`）。
 
-`tests/convolution.cpp` は、128 bit 整数による愚直な計算と比べます。長さは 0 から数百までの境界付近に加え、8192、16384、$2^{15}+1$ も含みます。`unsigned` の入力は、変換長が 4 の冪の場合と 4 の冪でない場合の両方で、32 bit 全域の値を初段が直接読む長さも確かめます。法は $1$、$2$、$257$、$10^4$、$998244353$、$10^9+7$、$2^{31}-1$、$1073741825$、$1811939329$ などです。整数 4 型、ACL の固定・動的 modint（固定の $998244353$ は ACL の結果とも比較）、`convolution_mod` の不正な法、`convolution_ll` の `LLONG_MIN` と `LLONG_MAX` を含む入力や、符号が既知の係数がちょうど素数の積に達する境界も確かめます。`std::uint32_t` を右辺値で渡す版は、`reserve` 済みの入力と自己積について、法 $998244353$、$167772161$、$10^9+7$ で愚直な計算と比べます。長さには、変換長が 4 の冪でない $256\times256$ や、長い側が変換長の半分を超える $513\times493$ も含みます。
+`tests/convolution.cpp` は、128 bit 整数による愚直な計算と比べます。長さは 0 から数百までの境界付近に加え、8192、16384、$2^{15}+1$ も含みます。`unsigned` の入力は、変換長が 4 の冪の場合と 4 の冪でない場合の両方で、32 bit 全域の値を初段が直接読む長さも確かめます。法は $1$、$2$、$257$、$10^4$、$998244353$、$10^9+7$、$2^{31}-1$、$1073741825$、$1811939329$ などです。整数 4 型、`ModInt.hpp` の固定・動的 modint と外部 ACL v1.6 の固定・動的 modint（固定の $998244353$ は ACL の結果とも比較）、`convolution_mod` の不正な法、`convolution_ll` の `LLONG_MIN` と `LLONG_MAX` を含む入力や、符号が既知の係数がちょうど素数の積に達する境界も確かめます。`std::uint32_t` を右辺値で渡す版は、`reserve` 済みの入力と自己積について、法 $998244353$、$167772161$、$10^9+7$ で愚直な計算と比べます。長さには、変換長が 4 の冪でない $256\times256$ や、長い側が変換長の半分を超える $513\times493$ も含みます。
 
 `ConvolutionWorkspace` は、法 $998244353$、$10^9+7$、$1$ で、`multiply` と `multiply_reduced`（入力を $[0,\mathrm{Mod})$ に直したもの）を愚直な計算と比べます。長さは $(0,0)$、$(0,7)$、$(9,0)$ から $(97,2051)$、$(1024,1024)$ までで、領域の拡張と再利用、片側だけが変換長の半分を超える組を含みます。非空の結果では、`data()` が `a().data()` と一致することも確かめます。`reset` が長さの超過で `std::length_error` になっても、長さと入力が変わらず、続けて `multiply` できることも確かめます。`benchmarks/convolution.cpp` の `workspace` ケースは、領域を使い回し、呼び出しごとに入力を全て書き戻す使い方の例です（計測用で、検証には含みません）。
 

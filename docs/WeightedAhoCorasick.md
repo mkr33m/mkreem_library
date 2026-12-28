@@ -54,20 +54,20 @@ $V$ を状態数、$A$ を登録数、$N$ を本文の長さ、$L$ を登録文�
 | 操作 | 内容 | 時間 |
 | --- | --- | --- |
 | `add(s, weight = T(1))` | `build` 前。`s` を登録して ID を返す。ID は $0$ から順（最小未使用 ID）。範囲外の文字は `std::out_of_range`。空文字列も可 | 密版の `add` と同じ |
-| `build()` | 一度だけ。以後は `add` 不可 | $O(\mathrm{siz}\,V+A\log(V+1))$ |
+| `build()` | 一度だけ。以後は `add` 不可。登録ごとの区間を保存し、差分を子から親へ一度ずつ集約して Fenwick Tree を線形時間で作る | $O(\mathrm{siz}\,V+A)$ |
 | `size()` | 登録数 $A$ | $O(1)$ |
 | `weight(id)`、`is_enabled(id)` | 現在の重み、有効かどうか | $O(1)$ |
 | `set_weight(id, x)` | 重みを `x` にする | $O(\log(V+1))$ |
 | `add_weight(id, d)` | 重みに `d` を足す | $O(\log(V+1))$ |
 | `disable(id)`、`enable(id)`、`set_enabled(id, on)` | ID の無効化、有効化。重みは保たれ、再び有効にすると現在の重みで復活する | $O(\log(V+1))$ |
 | `score(v)` | 状態 $v$ で終わる一致（$v$ の接尾辞である有効な登録）の重みの合計。`build` 後 | $O(\log(V+1))$ |
-| `count(s)` | 本文 `s` の全一致の重みの合計。範囲外の文字で根に戻る | $O((N+1)\log(V+1))$ |
+| `count(s)` | 本文 `s` の全一致の重みの合計。範囲外の文字で根に戻る。長さが分かり、$V\ge32$ かつ $N\ge\lceil V/2\rceil$ かつ（$N\ge1024$ または $N\ge2V$）のときは前置和を一括で復元して $O(V+N)$ 時間、追加空間 $O(V)$。文字列なら [AhoCorasick](https://mkr33m.github.io/mkreem_library/String/AhoCorasick.hpp.html) の分割走査を共有する。それ以外は 1 文字ずつ `score` を求める | 上記の条件で $O(V+N)$、それ以外は $O((N+1)\log(V+1))$ |
 | `automaton()` | 内部の `AhoCorasick<siz, base>` への `const` 参照。`step`、`move`、`getID`、`subtree_range` などに使う | $O(1)$ |
 | `reserve_nodes(n)` | 状態数の領域を確保（`add` 前） | |
 
 - `id` は $0\le id<A$ とします。範囲外は検査しません。
 - 重みの更新は、左端と右端の経路が合流する手前で止まるため、$O(\log(V+1))$ の範囲で追加の加算が少なくなります。`score` は 1 点の前置和で $O(\log(V+1))$ です。
-- 有効な登録が 0 件のまま `build` した場合は、最初の `score`、`count`、または `enable` で、Euler Tour の作成に $O(V)$ が別に一度だけかかります。
+- Euler Tour は登録の有無によらず `build` の中で作られ、`build` 後の最初の照会に作成時間は残りません。
 - 重みは ID（登録）ごとです。同じ文字列を二度登録すると別々の重みを持ち、どちらも一致します。
 - 無効な ID の重みは `count` と `score` に含まれません。`build` 前の `set_weight` や `disable` は設定だけを変え、`build` でまとめて反映されます。
 - 空文字列の登録（重みが有効なとき）は根の `score` に入り、`count` では $N+1$ 回分加わります。

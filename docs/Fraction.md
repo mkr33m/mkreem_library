@@ -80,17 +80,17 @@ int main() {
 }
 ```
 
-連分数と、modint への変換です。ACL の `atcoder/modint` を使います。
+連分数と、modint への変換です。このライブラリの `Math/ModInt.hpp` を使います。
 
 ```cpp
-#include <atcoder/modint>
 #include <cassert>
 #include <vector>
 #include "Math/Fraction.hpp"
+#include "Math/ModInt.hpp"
 
 int main() {
     using F = Fraction<>;
-    using mint = atcoder::modint998244353;
+    using mint = ModInt998244353;
 
     // 415/93 = [4; 2, 6, 7]
     auto cf = F(415, 93).continued_fraction();
@@ -205,9 +205,9 @@ int main() {
 
 ### to_mod
 
-`Mint(num()) / Mint(den())` を返します。`Mint` には、`Mint(T)` で構築でき、`/` が使える modint を渡します（ACL の `modint998244353` や `atcoder::modint` など）。
+`Mint(num()) / Mint(den())` を返します。`Mint` には、`Mint(T)` で構築でき、`/` が使える modint を渡します（`ModInt998244353`、`ModInt`、`StaticModInt<M>`、`DynamicModInt<Id>` など）。
 
-- **分母が法と互いに素**であることが条件です。法が素数なら `den() % p != 0` です。`Fraction` 側では検査しません。満たさないと、ACL の modint は `assert` で止まります（`assert` を無効にすると結果は不定です）。
+- **分母が法と互いに素**であることが条件です。法が素数なら `den() % p != 0` です。`Fraction` 側では検査しません。満たさないときの挙動は `Mint` の `inv()` に従います。このライブラリの modint では逆元の計算が失敗し、`NDEBUG` では結果が不定です。
 - 判定に使うのは**約分後**の分母です。分子・分母に法の倍数があっても、約分で消えれば計算できます。
 - $\pm\infty$ は `domain_error` です。
 

@@ -11,8 +11,8 @@ documentation_of: //Math/Binom.hpp
 | --- | --- | --- |
 | $n\le 66$ で正確な整数を何度も求める | `Binom c(n)` | `long long` |
 | 正確な整数を 1 回求める。$n$ が大きくてもよい | `binom_exact(n, k)` または `try_binom_exact(n, k)` | `long long` または `std::optional<long long>` |
-| 法がコンパイル時に決まる modint（ACL の `modint998244353` など） | `BinomMod<mint> c(n)` | `mint` |
-| 法を実行時に決める（`atcoder::modint` で `set_mod` 済み、または整数で指定） | `BinomMod<atcoder::modint> c(n)` または `BinomModLL c(n, m)` | `mint` または `long long` |
+| 法がコンパイル時に決まる modint（[ModInt](https://mkr33m.github.io/mkreem_library/Math/ModInt.hpp.html) の `ModInt998244353` など） | `BinomMod<mint> c(n)` | `mint` |
+| 法を実行時に決める（`ModInt` で `set_mod` 済み、または整数で指定） | `BinomMod<ModInt> c(n)` または `BinomModLL c(n, m)` | `mint` または `long long` |
 | 法が 64 bit の整数 | `BinomModLL c(n, m)` | `long long` |
 | 整数版で $n$ が巨大、$r=\min(k,n-k)$ が小さい | `Binom` の `c.comb_large(n, k)`（`binom_exact` と同じ） | `long long` |
 | 法が既知の剰余版（`BinomMod<mint>`、`BinomModLL`）で $n$ が巨大、$r$ が小さい。法は素数でも合成数でもよい | `c.comb_large(n, k)`。$r!$ が法と互いに素であること | `mint` または `long long` |
@@ -26,8 +26,8 @@ documentation_of: //Math/Binom.hpp
 
 ```cpp
 #include <cassert>
-#include <atcoder/modint>
 #include "Math/Binom.hpp"
+#include "Math/ModInt.hpp"
 
 int main() {
     const Binom exact(10);
@@ -35,7 +35,7 @@ int main() {
     assert(binom_exact(1000000, 2) == 499999500000LL);
     assert(!try_binom_exact(67, 33));
 
-    using mint = atcoder::modint998244353;
+    using mint = ModInt998244353;
     BinomMod<mint> c(10);
     c.ensure(100);
     assert(c.max_n() >= 100 && c.comb(10, 3).val() == 120);
@@ -53,11 +53,11 @@ int main() {
 
 ```cpp
 #include <cassert>
-#include <atcoder/modint>
 #include "Math/Binom.hpp"
+#include "Math/ModInt.hpp"
 
 int main() {
-    using mint = atcoder::modint;
+    using mint = ModInt;
     mint::set_mod(13);
     const BinomMod<mint> c(12);        // 12! まで前計算（13 は素数なので n <= 12）
     assert(c(12, 6).val() == 1);       // 924 mod 13
