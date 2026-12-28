@@ -118,10 +118,11 @@ class Ntt {
     CONVOLUTION_AVX2 static void put(void* p, V v) {
         std::memcpy(p, &v, sizeof(V));
     }
-    // Shoup 乗算。x < 4P < 2^32, q = floor(2^32 w/P) から出力は [0,2P)。
+    // Shoup 乗算。x < 2^32, P < 2^30, q = floor(2^32 w/P) から出力は [0,2P)。
+    template<bool Uniform = false>
     CONVOLUTION_AVX2 static V mul(V x, V w, V q) {
         V even = _mm256_mul_epu32(x, q);
-        V odd = _mm256_mul_epu32(_mm256_srli_epi64(x, 32), _mm256_srli_epi64(q, 32));
+        V odd = _mm256_mul_epu32(_mm256_srli_epi64(x, 32), Uniform ? q : _mm256_srli_epi64(q, 32));
         V hi = _mm256_blend_epi32(_mm256_srli_epi64(even, 32), odd, 0xaa);
         return _mm256_sub_epi32(_mm256_mullo_epi32(x, w),
                                 _mm256_mullo_epi32(hi, _mm256_set1_epi32(P)));
@@ -199,6 +200,13 @@ class Ntt {
     struct Factor {
         U w, q;
         explicit Factor(U v = 1) : w(v), q((W(v) << 32) / P) {}
+        // 0 < w < P なので floor(2^32 (P-w)/P) は q のビット反転。
+        Factor negative() const {
+            Factor x;
+            x.w = P - w;
+            x.q = ~q;
+            return x;
+        }
     };
 
     // u, v はそれぞれ偶数・奇数係数の 64 bit 積和 (< 8P^2)。
@@ -217,11 +225,11 @@ class Ntt {
     }
 
     template<int I>
-    CONVOLUTION_AVX2 static void accumulate(V lo, V mid, V hi, V y, V prev, V& even, V& odd) {
+    CONVOLUTION_AVX2 static void accumulate(V lo, V mid, V hi, const U* y, V prev, V& even, V& odd) {
         V w;
         if constexpr (I <= 4) w = _mm256_alignr_epi8(lo, mid, (4 - I) * 4);
         else w = _mm256_alignr_epi8(mid, hi, (8 - I) * 4);
-        V t = _mm256_permutevar8x32_epi32(y, _mm256_set1_epi32(I));
+        V t = _mm256_set1_epi32(y[I]);
         even = _mm256_add_epi64(even, _mm256_mul_epu32(t, w));
         odd = _mm256_add_epi64(odd, _mm256_mul_epu32(t, prev));
         if constexpr (I < 7) accumulate<I + 1>(lo, mid, hi, y, w, even, odd);
@@ -230,26 +238,38 @@ class Ntt {
     CONVOLUTION_AVX2 static void leaf(U* a, const U* b, Factor f) {
         V p = _mm256_set1_epi32(P);
         V lo = get(a);
-        V hi = mul(lo, _mm256_set1_epi32(f.w), _mm256_set1_epi32(f.q));
+        V hi = mul<true>(lo, _mm256_set1_epi32(f.w), _mm256_set1_epi32(f.q));
         hi = _mm256_min_epu32(hi, _mm256_sub_epi32(hi, p));
-        lo = _mm256_min_epu32(lo, _mm256_sub_epi32(lo, p));
         // hi の後半と lo の前半をつなぎ、各積に必要な 8 項をレジスタ内でずらす。
         V mid = _mm256_permute2x128_si256(hi, lo, 0x21);
-        V y = get(b);
-        y = _mm256_min_epu32(y, _mm256_sub_epi32(y, p));
-        V t = _mm256_permutevar8x32_epi32(y, _mm256_setzero_si256());
+        V t = _mm256_set1_epi32(b[0]);
         V even = _mm256_mul_epu32(t, lo);
         V odd = _mm256_mul_epu32(t, _mm256_srli_epi64(lo, 32));
-        accumulate<1>(lo, mid, hi, y, lo, even, odd);
+        accumulate<1>(lo, mid, hi, b, lo, even, odd);
         put(a, reduce(even, odd));
     }
 
+    // 逆変換は [0, 2P) を保つ。正変換は左項だけを縮約し、出力は [0, 4P)。
+    CONVOLUTION_AVX2 static void backward(V& a, V& b, V w, V q) {
+        V p2 = _mm256_set1_epi32(2 * P);
+        V sum = _mm256_add_epi32(a, b);
+        b = mul<true>(_mm256_add_epi32(_mm256_sub_epi32(a, b), p2), w, q);
+        a = _mm256_min_epu32(sum, _mm256_sub_epi32(sum, p2));
+    }
+    CONVOLUTION_AVX2 static void forward(V& a, V& b, V w, V q) {
+        V p2 = _mm256_set1_epi32(2 * P);
+        V x = _mm256_min_epu32(a, _mm256_sub_epi32(a, p2));
+        V y = mul<true>(b, w, q);
+        a = _mm256_add_epi32(x, y);
+        b = _mm256_add_epi32(_mm256_sub_epi32(x, y), p2);
+    }
     template<bool Inv>
     CONVOLUTION_AVX2 static void layer(U* a, int h, Factor f) {
         V w = _mm256_set1_epi32(f.w), q = _mm256_set1_epi32(f.q);
         for (int i = 0; i < h; i += 8) {
             V x = get(a + i), y = get(a + i + h);
-            step<!Inv>(x, y, w, q);
+            if constexpr (Inv) backward(x, y, w, q);
+            else forward(x, y, w, q);
             put(a + i, x);
             put(a + i + h, y);
         }
@@ -258,8 +278,13 @@ class Ntt {
     struct Pair {
         Factor f, g;
     };
-    template<bool Inv>
-    CONVOLUTION_AVX2 static void four(U* a, int h, int k, const Pair* r) {
+    CONVOLUTION_AVX2 static V canonical(V x) {
+        x = _mm256_min_epu32(x, _mm256_sub_epi32(x, _mm256_set1_epi32(2 * P)));
+        return _mm256_min_epu32(x, _mm256_sub_epi32(x, _mm256_set1_epi32(P)));
+    }
+    template<bool Inv, bool Canonical = false>
+    CONVOLUTION_AVX2 __attribute__((always_inline)) static inline void four(
+            U* a, int h, int k, const Pair* r) {
         const Factor t = Inv ? r[k].g : r[k].f;
         const Factor u = Inv ? r[2 * k].g : r[2 * k].f;
         const Factor v = Inv ? r[2 * k + 1].g : r[2 * k + 1].f;
@@ -270,15 +295,21 @@ class Ntt {
             V x = get(a + j), y = get(a + j + h);
             V z = get(a + j + 2 * h), d = get(a + j + 3 * h);
             if constexpr (Inv) {
-                step<false>(x, y, w1, q1);
-                step<false>(z, d, w2, q2);
-                step<false>(x, z, w0, q0);
-                step<false>(y, d, w0, q0);
+                backward(x, y, w1, q1);
+                backward(z, d, w2, q2);
+                backward(x, z, w0, q0);
+                backward(y, d, w0, q0);
             } else {
-                step<true>(x, z, w0, q0);
-                step<true>(y, d, w0, q0);
-                step<true>(x, y, w1, q1);
-                step<true>(z, d, w2, q2);
+                forward(x, z, w0, q0);
+                forward(y, d, w0, q0);
+                forward(x, y, w1, q1);
+                forward(z, d, w2, q2);
+            }
+            if constexpr (Canonical) {
+                x = canonical(x);
+                y = canonical(y);
+                z = canonical(z);
+                d = canonical(d);
             }
             put(a + j, x);
             put(a + j + h, y);
@@ -299,11 +330,33 @@ class Ntt {
                 step<true, 0>(y, d, w, q);
             }
             step<true, 0>(x, y, w, q);
-            step<true>(z, d, w, q);
+            forward(z, d, w, q);
             put(a + j, x);
             put(a + j + h, y);
             put(a + j + 2 * h, z);
             put(a + j + 3 * h, d);
+        }
+    }
+
+    CONVOLUTION_AVX2 static void last(U* a, int h, Factor f) {
+        // 還元と逆変換の倍率を同時に補正する。n/8 = h/2 は 2^32 の約数。
+        const Factor scale(((W(1) << 32) / (h / 2)) % P);
+        V w = _mm256_set1_epi32(f.w), q = _mm256_set1_epi32(f.q);
+        V s = _mm256_set1_epi32(scale.w), t = _mm256_set1_epi32(scale.q);
+        V p = _mm256_set1_epi32(P), p2 = _mm256_set1_epi32(2 * P);
+        for (int j = 0; j < h; j += 8) {
+            V x = get(a + j), y = get(a + j + h);
+            V z = get(a + j + 2 * h), d = get(a + j + 3 * h);
+            step<true, 0>(x, y, w, q);
+            backward(z, d, w, q);
+            V a0 = mul<true>(_mm256_add_epi32(x, z), s, t);
+            V a1 = mul<true>(_mm256_add_epi32(y, d), s, t);
+            V a2 = mul<true>(_mm256_add_epi32(_mm256_sub_epi32(x, z), p2), s, t);
+            V a3 = mul<true>(_mm256_add_epi32(_mm256_sub_epi32(y, d), p2), s, t);
+            put(a + j, _mm256_min_epu32(a0, _mm256_sub_epi32(a0, p)));
+            put(a + j + h, _mm256_min_epu32(a1, _mm256_sub_epi32(a1, p)));
+            put(a + j + 2 * h, _mm256_min_epu32(a2, _mm256_sub_epi32(a2, p)));
+            put(a + j + 3 * h, _mm256_min_epu32(a3, _mm256_sub_epi32(a3, p)));
         }
     }
     // 各分割で X^(2h) - w² を X^h ± w に分け、逆順の合成で 2 倍になる。
@@ -322,19 +375,27 @@ class Ntt {
             layer<false>(a, n / 2, r[k].f);
             if (a != b) layer<false>(b, n / 2, r[k].f);
         }
-        for (int h = n / (odd ? 8 : 4); h >= 8; h /= 4) {
+        for (int h = n / (odd ? 8 : 4); h > 8; h /= 4) {
             int t = k * (n / (4 * h));
             for (int i = 0; i < n; i += 4 * h, ++t) {
                 four<false>(a + i, h, t, r);
                 if (a != b) four<false>(b + i, h, t, r);
             }
         }
+        // 最終段で係数を [0, P) に戻し、直接積でメモリから 1 項ずつブロードキャストする。
+        int p = k * (n / 32);
+        for (int i = 0; i < n; i += 32, ++p) {
+            if (a != b) four<false, true>(a + i, 8, p, r);
+            four<false, true>(b + i, 8, p, r);
+        }
         int t = k * (n / 16);
         for (int i = 0; i < n; i += 16, ++t) {
             leaf(a + i, b + i, r[t].f);
-            leaf(a + i + 8, b + i + 8, Factor(P - r[t].f.w));
+            leaf(a + i + 8, b + i + 8, r[t].f.negative());
         }
-        for (int h = 8; h <= n / 4; h *= 4) {
+        p = k * (n / 32);
+        for (int i = 0; i < n; i += 32, ++p) four<true>(a + i, 8, p, r);
+        for (int h = 32; h <= n / 4; h *= 4) {
             int j = k * (n / (4 * h));
             for (int i = 0; i < n; i += 4 * h, ++j) four<true>(a + i, h, j, r);
         }
@@ -380,34 +441,50 @@ class Ntt {
 #endif
 
 public:
-    static bool fused(std::vector<U>& a, std::vector<U>& b, int na, int nb) {
+#ifdef CONVOLUTION_AVX2
+    CONVOLUTION_AVX2 static V scale(V x, U w) {
+        return mul<true>(x, _mm256_set1_epi32(w), _mm256_set1_epi32((W(w) << 32) / P));
+    }
+#endif
+    static bool can_fuse(int n) {
+#ifdef CONVOLUTION_AVX2
+        if constexpr (Simd && P < (1u << 30)) return n >= 128 && __builtin_cpu_supports("avx2");
+#endif
+        (void)n;
+        return false;
+    }
+    static void fused(U* a, U* b, int n, int na, int nb) {
 #ifdef CONVOLUTION_AVX2
         if constexpr (Simd && P < (1u << 30)) {
-            if (a.size() < 2048 || !__builtin_cpu_supports("avx2")) return false;
-            const int n = int(a.size());
             // r[k] はブロック番号 k のビット反転順の根とその逆元。
+            static constexpr auto base = [] {
+                std::array<U, 28> table{};
+                for (int i = 0; i < 28 && (P - 1) % (4u << i) == 0; ++i)
+                    table[i] = power(G, (P - 1) / (4u << i), P);
+                return table;
+            }();
             std::vector<Pair> r(n / 16);
-            for (int j = 1; j < n / 16; j *= 2) {
-                U z = power(G, (P - 1) / (4 * j), P), iz = power(z, P - 2, P);
+            for (int j = 1, k = 0; j < n / 16; j *= 2, ++k) {
+                U z = base[k];
                 for (int i = 0; i < j; ++i) {
                     r[i + j].f = Factor(W(r[i].f.w) * z % P);
-                    r[i + j].g = Factor(W(r[i].g.w) * iz % P);
+                    // 反転順の左右対称な 2 根の積は -1。
+                    r[2 * j - i - 1].g = r[i + j].f.negative();
                 }
             }
             const int h = n / 4;
-            first(a.data(), h, na, r[1].f);
-            if (&a != &b) first(b.data(), h, nb, r[1].f);
+            first(a, h, na, r[1].f);
+            if (a != b) first(b, h, nb, r[1].f);
             for (int i = 0; i < 4; ++i)
-                chunks(a.data() + i * h, b.data() + i * h, h, i, r.data());
-            four<true>(a.data(), h, 0, r.data());
-            return true;
+                chunks(a + i * h, b + i * h, h, i, r.data());
+            last(a, h, r[1].g);
         }
 #endif
         (void)a;
         (void)b;
+        (void)n;
         (void)na;
         (void)nb;
-        return false;
     }
     template<bool Inv = false, bool Lazy = false>
     static void transform(std::vector<T>& a) {
