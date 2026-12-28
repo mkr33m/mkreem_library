@@ -65,7 +65,7 @@ t=4 size(0)=3 components=2 diff(2,0)=7
 ## 規約
 
 - 頂点は 0-indexed で、$0\le v<n$ です。
-- テンプレート引数 `Group` は、要素の型 `Group::S` と、静的関数 `e()`（単位元）、`op(a, b)`（結合的な演算。群の積 $ab$）、`inv(a)`（逆元）を持ちます。可換でなくても使えます。加法群 `PotentialAdditiveGroup<T>`（`T` の既定は `long long`）と XOR 群 `PotentialXorGroup<T>`（既定は `int`）は、このヘッダーが読み込む [Potentialized_UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/Potentialized_UnionFind.hpp.html) にあります。`atcoder::modint998244353` なども `PotentialAdditiveGroup` に渡せます。
+- テンプレート引数 `Group` は、要素の型 `Group::S` と、静的関数 `e()`（単位元）、`op(a, b)`（結合的な演算。群の積 $ab$）、`inv(a)`（逆元）を持ちます。可換でなくても使えます。加法群 `PotentialAdditiveGroup<T>`（`T` の既定は `long long`）と XOR 群 `PotentialXorGroup<T>`（既定は `int`）は、このヘッダーが読み込む [Potentialized_UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/Potentialized_UnionFind.hpp.html) にあります。`ModInt998244353`（`Math/ModInt.hpp`）なども `PotentialAdditiveGroup` に渡せます。
 - 頂点 $v$ のポテンシャルを $p(v)$ とします。`merge(u, v, d)` などが加える制約は $p(v)^{-1}p(u)=d$、つまり $p(u)=p(v)\,d$ です（`d` は右から掛けます）。加法群では $p(u)-p(v)=d$ です。
 - `diff(u, v)` は $p(v)^{-1}p(u)$ を返します。加法群では $p(u)-p(v)$ です。
 - 根からの重み（`find(v).second`、`weight(v)`、`potential(v)`）は $p(\operatorname{root}(v))^{-1}p(v)$ です。加法群では $p(v)-p(\operatorname{root}(v))$ です。根は結合で変わるため、時刻をまたいで比べる値には `diff` を使います。
@@ -174,6 +174,6 @@ $n$ を頂点数、$m$ を `reset` 前の頂点数、群の演算を $O(1)$ と�
 
 ## Verify
 
-- [Library Checker Unionfind with Potential](https://judge.yosupo.jp/problem/unionfind_with_potential): `tests/verify/potentialized_unionfind/partial.test.cpp`。`PotentialAdditiveGroup<atcoder::modint998244353>` を使い、更新は `add_constraint` で最新の状態に加えます。差を聞くクエリは、その時点の `time()` を控えておき、すべての更新のあとに `try_diff(u, v, t)` で答えます。
+- [Library Checker Unionfind with Potential](https://judge.yosupo.jp/problem/unionfind_with_potential): `tests/verify/potentialized_unionfind/partial.test.cpp`。`PotentialAdditiveGroup<ModInt998244353>` を使い、更新は `add_constraint` で最新の状態に加えます。差を聞くクエリは、その時点の `time()` を控えておき、すべての更新のあとに `try_diff(u, v, t)` で答えます。
 - `tests/perf_PartiallyPersistentPotentializedUnionFind.cpp`: 引数なしで、重複・矛盾する更新を含む小さな入力について、全時刻の `find`、`size`、`component_count` と最新の状態の照会を素朴な計算と突き合わせます。`--check` と `--bench` は、頂点数 $2^{17}$ の `random`、`balanced`、`star` で同じ入力を使い、構築、最新の状態の照会、時刻指定の照会に分けてチェックサムと時間を出力します（`--bench` だけが時間を出力します）。
 - `tests/potentialized_history.cpp`: 非可換群（4 要素の置換）で、3 種類の更新、全時刻の照会、`first_connected` を、制約グラフの幅優先探索による素朴な計算と突き合わせています。

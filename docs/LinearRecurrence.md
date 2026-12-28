@@ -156,7 +156,7 @@ int main() {
 - `berlekamp_massey` と `from_sequence` 以外の `T` の条件は次のとおりです。`T(0)` と `T(1)` を作れ、`+` と `*` が使えて、乗法が可換で単位元があることです。`prefix_sum` と `sum` は `-` も使います。`==`、除算、`+=` は使いません。
 - `berlekamp_massey` と `from_sequence` の `T` は体です。`==`、`-`、`/` が必要で、`ModInt` 系の型なら素数の法に限ります。
 - `StaticModInt<M>`（`ModInt998244353` など）と `DynamicModInt<Id>`（`ModInt` など）には高速な経路があります。外部の modint でも、`mod()`、`raw`、`val()`、`inv()`、`pow` など、`Math/detail/modint_traits.hpp` が検出する公開演算がそろえば同じ経路を使えます。それ以外の型には一般の計算（Kitamasa 法）を使います。
-- 素数の法での NTT による高速化の条件（下の $e$ と $2d\le2^e$）は、法が定数の `StaticModInt<M>` に当てはまります。`DynamicModInt<Id>` は法が実行時に決まるので、3 素数 CRT か内積を使います。
+- 素数の法での NTT による高速化の条件（下の $e$ と $2d\le2^e$）は、法が定数の `StaticModInt<M>` に当てはまります。`DynamicModInt<Id>` は法が実行時に決まるので、最大 3 素数の CRT か内積を使います。
 
 | 場面 | 結果 |
 | --- | --- |
@@ -216,22 +216,22 @@ $m$ を法として、素数の `StaticModInt<M>` に限り、$2^e$ を $m-1$ �
 | $d\le3$ | Kitamasa 法 | $O(\log n)$ |
 | 小〜中次数 | 内積による Bostan–Mori 法 | $O(d^2\log n)$ |
 | 素数の `StaticModInt<M>`、$e\ge7$、$2d\le2^e$ | 変換領域の Bostan–Mori 法 | $O(d\log d\log n)$ |
-| 上記以外で $d\le2^{22}$ | 3 素数 CRT の Bostan–Mori 法 | $O(d\log d\log n)$ |
+| 上記以外で $d\le2^{22}$ | 最大 3 素数の CRT による Bostan–Mori 法 | $O(d\log d\log n)$ |
 | 上記以外で $d>2^{22}$ | Kitamasa 法（`coefficients` と同じ） | 最後の箇条書き |
 
 - 「小〜中次数」は $d<214$（AVX2 が使えて $m<2^{30}$ なら $d<107$）です。変換長が 2 倍になった直後の次数（$257\le d<320$。AVX2 では $129\le d<160$）も内積を使います。NTT に向かない法（素数でない、動的、$2d>2^e$）では $d\le768$ まで内積を使います。これらは速度調整用の値で、変わることがあります。
 - 変換領域の方法の条件は $2d\le2^e$ です。$998244353$ なら $d\le2^{22}$、$469762049$（$e=26$）なら $d\le2^{25}$ です。
-- CRT は、$469762049$、$754974721$、$167772161$ の NTT で畳み込み、法 $m$ に戻します。係数の絶対値の上界 $(m-1)^2d$ に応じて、必要な 1〜3 個の素数だけを使います。$m<2^{31}$ なら成立するので、$10^9+7$、動的な法、素数でない法でも使えます。符号付きの積の上界から $d\le2^{22}$ に制限されます。変換領域の方法より定数が大きくなります。
-- `coefficients(n)` は Kitamasa 法です。$n<d$ なら単位ベクトル、$n-d<8$ なら項を順に展開します。素数の `StaticModInt<M>` で $e\ge7$、$d\ge96$、$2d\le2^e$ なら変換領域の乗算で、そうでなくても $512\le d\le2^{23}$ なら多項式の積（`convolution.hpp` と共通の NTT による直接の畳み込み、または 3 素数 CRT）で、どちらも $O(d\log d\log n)$ です。それ以外は $O(d^2\log n)$ です。
+- CRT は、$469762049$、$754974721$、$167772161$ の NTT で畳み込み、法 $m$ に戻します。分母が $d+1$ 項なので、係数の絶対値の上界 $(d+1)(m-1)^2$ に応じて、必要な 1〜3 個（最大 3 素数）だけを使います。$m<2^{31}$ なら成立するので、$10^9+7$、動的な法、素数でない法でも使えます。符号付きの積の上界から $d\le2^{22}$ に制限されます。変換領域の方法より定数が大きくなります。
+- `coefficients(n)` は Kitamasa 法です。$n<d$ なら単位ベクトル、$n-d<8$ なら項を順に展開します。素数の `StaticModInt<M>` で $e\ge7$、$d\ge96$、$2d\le2^e$ なら変換領域の乗算で、そうでなくても $512\le d\le2^{23}$ なら多項式の積（`convolution.hpp` と共通の NTT による直接の畳み込み、または最大 3 素数の CRT）で、どちらも $O(d\log d\log n)$ です。それ以外は $O(d^2\log n)$ です。
 
 ### AVX2
 
-x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれば、NTT に AVX2 を自動で使います。対象は、3 素数 CRT の変換と、法 $m<2^{30}$ のときの変換領域の方法・`coefficients` の変換です。$m<2^{30}$ なら、内積を使う次数の境界も下げます。自前の動的な法（`ModInt`、`DynamicModInt<Id>`）では、長さ 128 以上の内積にも AVX2 を使います。NTT の AVX2 は自前の `ModInt` 系にだけ使い、外部の modint は内部表現を仮定しないので使いません。コンパイルオプションは要りません。無効にするには、`#include` より前に `#define MKREEM_RECURRENCE_PORTABLE` を書くか、`-DMKREEM_RECURRENCE_PORTABLE` を付けます。共通の NTT 側の `CONVOLUTION_PORTABLE` を定義しても、NTT の AVX2 のコードは読み込まれなくなります。`MODINT_PORTABLE` や `CONVOLUTION_PORTABLE` を定義すると、動的な法の内積の AVX2 も使いません。それ以外の環境では最初から使いません。答えは同じで、変わるのは速度だけです。回帰テストの CI 用スクリプトは、通常の設定（GCC）と `-DMKREEM_RECURRENCE_PORTABLE`（Clang）の両方でビルドして実行する構成です。
+x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれば、NTT に AVX2 を自動で使います。対象は、最大 3 素数の CRT の変換と、法 $m<2^{30}$ のときの変換領域の方法・`coefficients` の変換です。$m<2^{30}$ なら、内積を使う次数の境界も下げます。自前の動的な法（`ModInt`、`DynamicModInt<Id>`）では、長さ 128 以上の内積にも AVX2 を使います。外部の modint は内部表現を仮定しないので、外部型の配列を直接変換する NTT には AVX2 を使いません。自前の補助素数による CRT の変換と、共通の `convolution` の内部では AVX2 を使えます。コンパイルオプションは要りません。無効にするには、`#include` より前に `#define MKREEM_RECURRENCE_PORTABLE` を書くか、`-DMKREEM_RECURRENCE_PORTABLE` を付けます。共通の NTT 側の `CONVOLUTION_PORTABLE` を定義しても、NTT の AVX2 のコードは読み込まれなくなります。`MODINT_PORTABLE` や `CONVOLUTION_PORTABLE` を定義すると、動的な法の内積の AVX2 も使いません。それ以外の環境では最初から使いません。答えは同じで、変わるのは速度だけです。回帰テストの CI 用スクリプトは、通常の設定（GCC）と `-DMKREEM_RECURRENCE_PORTABLE`（Clang）の両方でビルドして実行する構成です。
 
 ## アルゴリズムの要点
 
 - Kitamasa 法: $P(x)=x^d-c_0x^{d-1}-\cdots-c_{d-1}$ として、$x^n\bmod P(x)=\sum_iw_ix^i$ を求めると $a_n=\sum_iw_ia_i$ です。$n$ の上位ビットから、二乗して $P$ で割り、ビットが 1 なら $x$ 倍します。
-- Bostan–Mori 法: $Q(x)=1-c_0x-\cdots-c_{d-1}x^d$、$P(x)=A(x)Q(x)\bmod x^d$ とすると $\sum_na_nx^n=P(x)/Q(x)$ です。分子と分母に $Q(-x)$ を掛けると、分母は $x^2$ の多項式 $V(x^2)$ になります。分子は $n$ の偶奇に応じた側だけを残すので、次数を $d$ に保ったまま $n$ が半分になります。この積を、内積、変換領域、3 素数 CRT のいずれかで計算します。
+- Bostan–Mori 法: $Q(x)=1-c_0x-\cdots-c_{d-1}x^d$、$P(x)=A(x)Q(x)\bmod x^d$ とすると $\sum_na_nx^n=P(x)/Q(x)$ です。分子と分母に $Q(-x)$ を掛けると、分母は $x^2$ の多項式 $V(x^2)$ になります。分子は $n$ の偶奇に応じた側だけを残すので、次数を $d$ に保ったまま $n$ が半分になります。この積を、内積、変換領域、最大 3 素数の CRT のいずれかで計算します。
 - `prefix_sum`: $S_r=a_0+\cdots+a_{r-1}$ は、元の特性多項式に $(x-1)$ を掛けた次数 $d+1$ の漸化式を満たします。初期値は $S_0,\ldots,S_d$ です。
 - `berlekamp_massey`: 先頭から 1 項ずつ予測の誤差を調べ、誤差が出るたびに係数を直します。最小の次数が必要な場合だけ係数の長さを伸ばします。
 

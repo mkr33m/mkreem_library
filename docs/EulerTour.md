@@ -33,4 +33,4 @@ int main() {
 | 値の更新と、部分木・パスの積（可換群）。和用の `EulerTourSum`、XOR 用の `EulerTourXor` もある | [EulerTour_AbelianGroup](https://mkr33m.github.io/mkreem_library/Graph/EulerTour_AbelianGroup.hpp.html) |
 | 部分木への一括作用と、部分木の積 | [EulerTour_Lazy](https://mkr33m.github.io/mkreem_library/Graph/EulerTour_Lazy.hpp.html) |
 
-どのクラスも `Tree<W>`（[Tree](https://mkr33m.github.io/mkreem_library/Graph/Tree.hpp.html)）から $O(N)$ で構築でき、`tree.build()` は不要です。値を持つクラスは `EulerTourIndex` を継承するので、`lca` や `jump` も使えます。`Graph/EulerTour.hpp` は 5 つのヘッダをすべて読み込み、`EulerTour_Lazy` のために AtCoder Library の遅延セグメント木も必要とします。必要なクラスだけなら個別のヘッダを include してください。
+どのクラスも `Tree<W>`（[Tree](https://mkr33m.github.io/mkreem_library/Graph/Tree.hpp.html)）から $O(N)$ で構築でき、`tree.build()` は不要です。値を持つクラスは `EulerTourIndex` を継承するので、`lca` や `jump` も使えます。`Graph/EulerTour.hpp` は 5 つのヘッダをすべて読み込み、`EulerTour_Lazy` のためにこのライブラリの `DataStructure/LazySegtree.hpp` も読み込みます。外部ライブラリは不要です。必要なクラスだけなら個別のヘッダを include してください。

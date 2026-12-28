@@ -37,7 +37,7 @@ int main() {
 
 ## 型と構築
 
-- テンプレート引数は `S, op, e, F, mapping, composition, id` の順で、意味と条件は `LazySegtree` と同じです。`composition(f, g)` は先に `g`、あとに `f` を作用させる合成です。`mapping` は `mapping(f, x)` のほかに、区間の長さを受け取る `mapping(f, x, len)` も使えます。使用例は前者なので、区間和への加算では `S` に要素数を持たせています。
+- テンプレート引数は `S, op, e, F, mapping, composition, id` の順で、意味と条件は `LazySegtree` と同じですが、自前の `LazySegtree` と違って第 7 引数の `id` は省略できません。`composition(f, g)` は先に `g`、あとに `f` を作用させる合成です。`mapping` は `mapping(f, x)` のほかに、区間の長さを受け取る `mapping(f, x, len)` も使えます。使用例は前者なので、区間和への加算では `S` に要素数を持たせています。
 - コンストラクタは `(tree)`、`(tree, vertex_values)`、`(tree, vertex_values, edge_values)` です。`tree` は `Tree<W>` で、`build()` は不要です。根は `tree.get_root()`、辺 ID は `add_edge` の呼び出し順に $0,\ldots,N-2$ で、辺は子側の頂点に対応します。
 - `vertex_values` は頂点番号順で長さ $N$、`edge_values` は辺 ID 順で長さ $N-1$ です。省略した頂点は `e()` です。省略した辺は、`std::is_constructible_v<S, const W&>` が真なら `tree` のコスト、偽なら `e()` です。辺を使うなら明示するのが確実です。構築は $O(N)$ です。
 

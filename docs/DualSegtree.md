@@ -68,7 +68,7 @@ int main() {
 }
 ```
 
-アフィンの例で要素 1 は、$\times2$、$+5$、$\times3+1$ の順に作用して $28$ になります。作用の順序が変わると結果も変わります（$+5$ を先にすると $43$）。この順序をそのまま保つのが既定の動作です。`{0, c}` は $x\leftarrow c$ なので、代入も表せます。例は mod を取らないので、値が大きくなる問題では `S` と `Affine` の成分に modint などを使います（Verify では `atcoder::modint998244353` を使っています）。
+アフィンの例で要素 1 は、$\times2$、$+5$、$\times3+1$ の順に作用して $28$ になります。作用の順序が変わると結果も変わります（$+5$ を先にすると $43$）。この順序をそのまま保つのが既定の動作です。`{0, c}` は $x\leftarrow c$ なので、代入も表せます。例は mod を取らないので、値が大きくなる問題では `S` と `Affine` の成分に modint などを使います（Verify では `ModInt998244353` を使っています）。
 
 `DualSegtree` でよく使う作用は次のとおりです。`std::min` などは直接渡せないので、関数を定義して渡します。
 
@@ -180,5 +180,5 @@ $n$ は長さ、$a_i$ は要素 $i$ の現在値です。作用 `f` を要素に
 ## テスト
 
 - `tests/segtree_1d.cpp`: `std::string` の連結で、$n=1,\ldots,12$ のすべての区間について、`apply_all`・`apply`・`set`・`clear` の順序を愚直な配列と比べます（空の木も確認します）。符号なし 64 ビット整数のアフィン変換（乗数 $0$ の代入を含む）と、可換な加算を、長さ $0$ から $257$ までで、区間作用・一点作用・`set`・`clear(value)`・`materialize()` を愚直な配列と比べます。負の長さの `std::length_error` も確認します。可換な作用では、単一配列になる最小値の更新・ビット反転（`DualSegtree`、`DualSegtreeAction` の `S = F` で `mapping` と `composition` が同じ関数の場合）と、`S` と `F` が別の型で一般の仕組みになる平行移動を、区間作用・`set`・`clear`・`materialize()` で愚直な配列と比べます。`set` は、上書きする葉の兄弟が内部節点になる奇数長も含めて確認します。さらに、葉の深さが変わる境界をまたぐ長さ（$100003$、$131071$、$131073$）で区間を重ねます。
-- Verify: Library Checker の Range Affine Point Get（`tests/verify/segtree_1d/range_affine_point_get.test.cpp`）。値の型 `S` を `atcoder::modint998244353`、作用をアフィン変換にした `DualSegtreeAction` で、区間へのアフィン変換と一点の取得を行います。
+- Verify: Library Checker の Range Affine Point Get（`tests/verify/segtree_1d/range_affine_point_get.test.cpp`）。値の型 `S` を `ModInt998244353`、作用をアフィン変換にした `DualSegtreeAction` で、区間へのアフィン変換と一点の取得を行います。
 - Verify: AtCoder ABC 340 E「Mancala 2」（`tests/verify/segtree_1d/abc340_e.test.cpp`）。`DualSegtree<long long, add, zero, true>` で、`get` で取り出した個数を `set` で $0$ にし、`apply_all` と最大 2 つの区間への `apply` で円環状に配り、最後に `materialize()` で全要素を出力します。

@@ -140,7 +140,7 @@ $N$ は頂点数で、頂点番号は $[0,N)$ です。時間は `combine`・`re
 
 - `UF_ComponentSum uf(5)` は 5 頂点（値は 0）、`UF_ComponentSum uf{5}` は値 5 の 1 頂点です。`uf{n, x}` は値 `n`、`x` の 2 頂点なので、$n$ 頂点・値 `x` は丸括弧の `uf(n, x)` と書きます。
 - `UnionFind::merge` は代表元の `int` を返しますが、`UF_ComponentSum` の `merge` は成否の `bool` です。`int r = uf.merge(u, v);` は通りますが、`r` は 0 か 1 になります。残った代表元は `merge_info(u, v).first`、または併合後の `root(u)` で得ます。
-- 桁あふれは検査しません。`merge`・`add` の結果が `T` に収まるようにします。既定の `long long` で足りないときは、`T` に別の型を指定します。`std::vector<atcoder::modint998244353>` を渡すと mod 付きの成分和になります。符号付き整数の通常和なら、`set` は更新前後の成分の値が収まれば途中で桁あふれしません。
+- 桁あふれは検査しません。`merge`・`add` の結果が `T` に収まるようにします。既定の `long long` で足りないときは、`T` に別の型を指定します。`std::vector<ModInt998244353>`（[ModInt](https://mkr33m.github.io/mkreem_library/Math/ModInt.hpp.html)）を渡すと mod 付きの成分和になります。符号付き整数の通常和なら、`set` は更新前後の成分の値が収まれば途中で桁あふれしません。
 - 頂点数は `int` の範囲です。`n` が負、要素数が `INT_MAX` 超、頂点数が `INT_MAX` のときの `add_vertex` は `std::length_error` を投げます。頂点番号が範囲外なら `assert` に当たり、`NDEBUG` では未定義動作です。
 - `combine` は結合的かつ可換にします。`apply`・`add` は頂点の値と成分の値のそれぞれに `x` を 1 回だけ合成します。`set(v, x)` は `combine(remove(成分の値, 頂点の古い値), x)` を成分の値にします。通常和は `std::minus` が自動で入り、XOR は `remove` にも同じ演算を渡します。min・max・gcd など取り除けない演算では `set` を使えず、コンパイルエラー（`set requires remove(total, old_value)`）になります。
 - `UF_ComponentSum uf(n)` と `add_vertex()` の値は `T{}` です。min のように `T{}` が単位元でない演算では、値を明示します。

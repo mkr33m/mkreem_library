@@ -108,7 +108,7 @@ int main() {
 | 上のどれでもない型 | `<unprintable>` |
 
 - 整数の絶対値が `1000390039` か `1000000039000000039` のとき、`INF`・`LLINF`（負なら `-INF`・`-LLINF`）と表示します。[macros](https://mkr33m.github.io/mkreem_library/Others/macros.hpp.html) の `INF`・`LLINF` と同じ値で、型を問わず、容器の要素にも働きます。値そのものを見たいときは `set_symbolic(false)` にします。
-- `__int128_t` と `__uint128_t` は、`Debug.hpp` が自分で十進数にして表示します。[INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) は不要で、`#include` の前後も問いません。INT128 は、`std::cin`・`std::cout` で符号付き `__int128_t` を読み書きしたいときだけ使います（符号なしには対応しません）。`Debug.hpp` の表示は符号なしにも対応します。ACL の `modint`（`modint998244353`、`static_modint<m>` など）は `val()` の値を表示します。`T::mod()` と、整数を返す `const` の `val()` を持つ自作の型も同じです。
+- `__int128_t` と `__uint128_t` は、`Debug.hpp` が自分で十進数にして表示します。[INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) は不要で、`#include` の前後も問いません。INT128 は、`std::cin`・`std::cout` で符号付き `__int128_t` を読み書きしたいときだけ使います（符号なしには対応しません）。`Debug.hpp` の表示は符号なしにも対応します。`Math/ModInt.hpp` の `ModInt998244353` や `StaticModInt<M>` などの modint は `val()` の値を表示します。`T::mod()` と、整数を返す `const` の `val()` を持つ型（外部の ACL の modint を含む）も同じです。
 - `tests/verify/debug/many_aplusb_128bit.test.cpp` は、`set_symbolic(false)` にして `debug::debug_print(a + b)` で 128 bit の和を出力します。答えそのものを出すときは、`INF` への置き換えを止めてください。
 
 ### 自作の構造体

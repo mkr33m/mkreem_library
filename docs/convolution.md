@@ -265,7 +265,7 @@ x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれ�
 
 32 bit 整数（`int`、`unsigned`）の入力を使う素数で正規化する処理にも AVX2 を使います。ただし、長い側を分割する経路では使いません。
 
-3 素数を全て使うときの CRT 復元にも AVX2 を使います。対象は、法がコンパイル時に決まり（`::convolution<Mod>` と法が固定の modint）、$469762049\le\mathrm{Mod}<2^{30}$ のときだけです。実行時にのみ分かる法（`convolution_mod` や動的な modint）は、この復元には使いません。
+3 素数を全て使うときの CRT 復元にも AVX2 を使います。対象は、法がコンパイル時に決まり（`::convolution<Mod>` と法が固定の modint）、$469762049\le\mathrm{Mod}<2^{30}$ のときだけです。実行時にのみ分かる法（`convolution_mod` や動的な modint）は、この復元には使いません。ただし、実行時に指定した法が $998244353$ の場合は法が固定の経路を使うため、3 素数を使う長さなら AVX2 による復元の対象になり得ます。
 
 無効にするには、`#include` より前に `#define CONVOLUTION_PORTABLE` を書くか、`-DCONVOLUTION_PORTABLE` を付けます。この指定は、同じ NTT を使う [LinearRecurrence](LinearRecurrence.hpp.html) の変換にも効きます。答えは同じで、変わるのは速度だけです。`ConvolutionWorkspace` も動きますが、直接変換の経路は使わず、通常版と同じ計算になります。Linux で、変換長が $2^{18}$ 以上の領域に対して行うヒュージページの助言（`madvise`）も行いません（助言の成否は結果に影響しません）。翻訳単位が複数あるときは、全てで同じ指定にします。それ以外の環境では最初から使いません。
 

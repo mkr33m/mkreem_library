@@ -78,13 +78,13 @@ struct LazySegtree_arith : lazy {
 ## 基底の LazySegtree から継承する操作
 
 ```cpp
-void set(int p, S x);
-S get(int p);
-S prod(int l, int r);
-S all_prod();
-template <bool (*g)(S)> int max_right(int l);
+void set(int p, const S& x);
+S get(int p) const;
+S prod(int l, int r) const;
+S all_prod() const;
+template <auto pred> int max_right(int l);
 template <class G> int max_right(int l, G g);
-template <bool (*g)(S)> int min_left(int r);
+template <auto pred> int min_left(int r);
 template <class G> int min_left(int r, G g);
 ```
 
@@ -92,4 +92,4 @@ template <class G> int min_left(int r, G g);
 
 `max_right` は固定した左端から条件 `g` を満たす最大の右端、`min_left` は固定した右端から条件を満たす最小の左端を返します。端点は $[0,N]$ に属し、`g(e())` は真で、対象区間を伸ばすと真から偽に高々一度だけ変わる、副作用のない述語とします。
 
-`all_prod` は $O(1)$ 時間、その他は $O(\log(N+1))$ 時間です。基底の `apply(int p, F f)` と `apply(int l, int r, F f)` は派生側の名前で隠れます。基底型 `lazy` を通して直接呼ぶ場合、作用の係数は絶対添字に対する指定です。
+`all_prod` は $O(1)$ 時間、その他は $O(\log(N+1))$ 時間です。基底の `apply(int p, const F& f)` と `apply(int l, int r, const F& f)` は派生側の名前で隠れます。基底型 `lazy` を通して直接呼ぶ場合、作用の係数は絶対添字に対する指定です。
