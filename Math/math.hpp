@@ -18,12 +18,13 @@
 
 namespace math::detail {
 
-    template<class Mul>
-    constexpr std::uint64_t modular_power(std::uint64_t x, std::uint64_t n, Mul mul) {
+    // 2 の冪を法とする場合は、最後に必要な下位ビットだけを取り出す。
+    constexpr std::uint64_t power_low(std::uint64_t x, std::uint64_t n) {
+        if (!(x & 1) && n >= 64) return 0;
         std::uint64_t r = 1;
         while (n) {
-            r ^= (r ^ mul(r, x)) & -(n & 1);
-            x = mul(x, x);
+            r *= 1 + ((x - 1) & -(n & 1));
+            x *= x;
             n >>= 1;
         }
         return r;
@@ -47,8 +48,13 @@ namespace math::detail {
             if constexpr (Lazy) return hi + m - sub;
             else return hi - sub + (hi < sub ? m : 0);
         };
-        const auto base = std::uint64_t((__uint128_t(x) << 64) % m);
-        const auto r = modular_power(base, n, mul);
+        auto base = std::uint64_t((__uint128_t(x) << 64) % m);
+        std::uint64_t r = 1;
+        while (n) {
+            r ^= (r ^ mul(r, base)) & -(n & 1);
+            base = mul(base, base);
+            n >>= 1;
+        }
         return r < m ? r : r - m;
     }
 
@@ -256,6 +262,7 @@ namespace math {
     constexpr ll pow_mod(ll x, ll n, int m) {
         assert(n >= 0 && m > 0);
         if (m == 1 || !n) return m != 1;
+        if (!(m & (m - 1))) return detail::power_low(x, n) & (m - 1);
         std::uint32_t base = detail::residue(x, m);
         if (base <= 1 || n == 1) return base;
         const std::uint32_t mod = m;
@@ -281,17 +288,16 @@ namespace math {
         assert(n >= 0 && m > 0 && std::uint64_t(m) <= LLONG_MAX);
         if (m <= INT_MAX) return pow_mod(x, n, int(m));
         if (!n) return 1;
+        const std::uint64_t two = std::uint64_t(m) & -std::uint64_t(m);
+        if (two == std::uint64_t(m)) return detail::power_low(x, n) & (two - 1);
         const std::uint64_t base = detail::residue(x, m);
         if (base <= 1 || n == 1) return base;
-        const std::uint64_t two = std::uint64_t(m) & -std::uint64_t(m);
         const std::uint64_t odd = std::uint64_t(m) >> detail::log2_floor_u64(two);
         const auto inv = detail::inverse_odd(odd);
         const auto r = odd < (1ULL << 62) ? detail::power_odd<true>(base, n, odd, inv)
                                           : detail::power_odd<false>(base, n, odd, inv);
         if (two == 1) return r;
-        const auto low = detail::modular_power(base, n, [](std::uint64_t a, std::uint64_t b) {
-            return a * b;
-        });
+        const auto low = detail::power_low(base, n);
         return r + odd * (((low - r) * inv) & (two - 1));
     }
 

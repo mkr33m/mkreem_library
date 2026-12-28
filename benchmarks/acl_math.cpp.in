@@ -48,9 +48,11 @@ int main() {
     std::vector<Query> data(100000);
     for (auto& q : data) {
         q.x = static_cast<long long>(rng());
+        if (q.x % ((1LL << 61) - 1) == 0) ++q.x;
         q.n = rng() >> 1;
         q.m = 1 + rng() % INT_MAX;
         q.a = rng() % q.m;
+        if (q.a == INT_MAX - 1) --q.a;
         q.b = rng() % q.m;
         q.r = {q.a, q.b};
         q.moduli = {q.m, 1 + static_cast<long long>(rng() % INT_MAX)};
@@ -61,6 +63,9 @@ int main() {
     compare(data, "pow_mod 998244353",
         [](const Query& q) { return atcoder::pow_mod(q.x, q.n, 998244353); },
         [](const Query& q) { return math::pow_mod(q.x, q.n, 998244353); });
+    compare(data, "pow_mod 2^30",
+        [](const Query& q) { return atcoder::pow_mod(q.x, q.n, 1 << 30); },
+        [](const Query& q) { return math::pow_mod(q.x, q.n, 1 << 30); });
     compare(data, "inv_mod 32-bit",
         [](const Query& q) { return atcoder::inv_mod(q.a + 1, 2147483647); },
         [](const Query& q) { return math::inv_mod(q.a + 1, 2147483647); });

@@ -1,15 +1,14 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/sum_of_floor_of_linear
-#include <iostream>
 #include "../../../Math/floor_sum.hpp"
+#include "../../../Others/FastIO.hpp"
 
 int main() {
-    std::ios::sync_with_stdio(false);
-    std::cin.tie(nullptr);
+    FastIO io;
     int t;
-    std::cin >> t;
+    if (!io.read(t)) return 1;
     while (t--) {
-        long long n, m, a, b;
-        std::cin >> n >> m >> a >> b;
-        std::cout << math::floor_sum(n, m, a, b) << '\n';
+        unsigned n, m, a, b;
+        if (!io.read(n, m, a, b)) return 1;
+        io.write(math::floor_sum(n, m, a, b));
     }
 }

@@ -22,6 +22,8 @@ constexpr Int moduli[] = {1, 2, 3, 4, 6, 998244353, INT_MAX, 1LL << 31, UINT32_M
                           1LL << 62, (1LL << 62) + 1, LLONG_MAX - 1, LLONG_MAX};
 
 static_assert(math::pow_mod(-2, 3, 4294967297ULL) == 4294967289LL);
+static_assert(math::pow_mod(-3, 3, 1LL << 62) == (1LL << 62) - 27);
+static_assert(math::pow_mod(2, 64, 1 << 30) == 0);
 static_assert(math::inv_mod(-3, 10) == 3 && !math::try_inv_mod(4, 6));
 static_assert(math::crt(2, 6, 5, 9) == Solution{14, 18});
 static_assert(math::linear_congruence(4, 6, 10) == Solution{4, 5});
