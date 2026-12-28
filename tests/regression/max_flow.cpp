@@ -196,6 +196,92 @@ void bipartite() {
     }
 }
 
+template<class Cap = int>
+void check_matching(int l, int r, const vector<std::pair<int, int>>& edges, int optimum) {
+    const vector<int> mate = MaxFlow<Cap>::bipartite_matching(l, r, edges);
+    assert(int(mate.size()) == l);
+    vector<bool> valid(l), used(r);
+    for (auto [u, v] : edges) if (mate[u] == v) valid[u] = true;
+    int count = 0;
+    for (int u = 0; u < l; ++u) {
+        if (mate[u] == -1) continue;
+        assert(valid[u] && !used[mate[u]]);
+        used[mate[u]] = true;
+        ++count;
+    }
+    assert(count == optimum);
+}
+
+void matching_core() {
+    // 左 2 点を次数 2 の右 1 点で結ぶ。縮約後は最小次数 3 以上で、
+    // 左右の点数が (19,18), (18,19) の 2 成分。密な場合と左右反転も試す。
+    constexpr int k = 37, s = 4 * k, t = s + 1;
+    for (int d : {3, 18}) for (bool flip : {false, true}) {
+        vector<Arc> arcs;
+        vector<std::pair<int, int>> edges;
+        auto link = [&](int u, int v) {
+            if (flip) std::swap(u, v);
+            arcs.push_back({u, 2 * k + v, 1});
+            edges.emplace_back(u, v);
+        };
+        for (int i = 0; i < 2 * k; ++i) {
+            link(i, i / 2);
+            int base = i / 2 < 19 ? 0 : 18;
+            for (int j = 0; j < d; ++j)
+                link(i, k + base + (i / 2 - base + j) % (base ? 19 : 18));
+            arcs.push_back({s, i, 1});
+            arcs.push_back({2 * k + i, t, 1});
+        }
+        link(0, k);  // 平行辺
+        check_matching(2 * k, 2 * k, edges, 2 * k - 1);
+        MaxFlow<int> g(t + 1);
+        for (auto [u, v, c] : arcs) g.add_edge(u, v, c);
+        for (int limit : {k - 1, k + 1, 2 * k}) {
+            g.reset();
+            int f = g.flow(s, t, limit);
+            assert(f == std::min(limit, 2 * k - 1));
+            auto copy = g;
+            check(copy, s, t, arcs, f, 2 * k - 1);
+        }
+        link(36, k + 18);  // 不足する 1 組を成分間の辺で補う
+        check_matching(2 * k, 2 * k, edges, 2 * k);
+        g.add_edge(arcs.back().u, arcs.back().v);
+        assert(g.flow(s, t) == 1);
+        check(g, s, t, arcs, 2 * k, 2 * k);
+    }
+}
+
+void matching_boundaries() {
+    // 縮約も次数 1 の処理も起きず、貪欲に組を作った後に長さ 5 の増加路が必要になる。
+    check_matching(3, 3, {{0, 1}, {0, 1}, {0, 0}, {1, 2}, {1, 2}, {1, 2},
+                          {1, 1}, {2, 0}, {2, 0}, {2, 0}}, 3);
+    check_matching(0, 0, {}, 0);
+    check_matching(0, 10, {}, 0);
+    check_matching(10, 0, {}, 0);
+    check_matching(1, 10000, {{0, 9999}, {0, 9999}}, 1);
+    check_matching(10000, 1, {{9999, 0}, {0, 0}}, 1);
+    // マッチングの大きさと頂点番号は容量型の最大値に制限されない。
+    vector<std::pair<int, int>> edges;
+    for (int i = 0; i < 300; ++i) edges.emplace_back(i, 300 - i);
+    check_matching<unsigned char>(301, 301, edges, 300);
+}
+
+void alternating_path() {
+    constexpr int k = 128, s = 2 * k, t = s + 1;
+    MaxFlow<int> g(t + 1);
+    for (int i = 0; i < k; ++i) {
+        g.add_edge(s, i);
+        g.add_edge(k + i, t);
+        if (i + 1 < k) g.add_edge(i, k + i);
+    }
+    assert(g.flow(s, t, k - 1) == k - 1);
+    // 追加後の増加路は既存の k-1 組を全て取り消す 1 本だけ。
+    int first = g.edge_count();
+    for (int i = 0; i < k; ++i) g.add_edge((i + 1) % k, k + i);
+    assert(g.flow(s, t) == 1);
+    for (int i = 0; i < k; ++i) assert(g.get_edge(first + i).flow == 1);
+}
+
 template<class Cap>
 void limits() {
     const Cap hi = std::numeric_limits<Cap>::max();
@@ -226,6 +312,9 @@ int main() {
     randomized();
     unit_terminals();
     bipartite();
+    matching_core();
+    matching_boundaries();
+    alternating_path();
     limits<long long>();
     limits<unsigned long long>();
 
