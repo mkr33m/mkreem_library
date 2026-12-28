@@ -6,6 +6,9 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
+#if defined(__linux__) && !defined(CONVOLUTION_PORTABLE)
+#include <sys/mman.h>
+#endif
 
 namespace convolution_detail {
 using Vec = std::vector<U>;
@@ -408,7 +411,7 @@ std::vector<std::uint32_t> convolution(std::vector<std::uint32_t>&& a,
             // 偏りが大きい積と末尾の分離が有利な積は通常の判定に任せる。
             if (unsigned(z) <= cap && a.capacity() >= unsigned(z) && b.capacity() >= unsigned(z) &&
                 std::min(n, m) > z / 16 && extra * extra > z &&
-                std::max(n, m) <= z / 2 && F::can_fuse(z)) {
+                F::can_fuse(z)) {
                 a.resize(z);
                 if (&a != &b) b.resize(z);
                 F::fused(a.data(), b.data(), z, n, m, a.data(), b.data());
@@ -419,6 +422,93 @@ std::vector<std::uint32_t> convolution(std::vector<std::uint32_t>&& a,
     }
     return ::convolution<Mod>(a, b);
 }
+
+// 係数を直接書き込んで使う。両入力を消費し、結果は左側の領域に残す。
+template<unsigned Mod = 998244353>
+class ConvolutionWorkspace {
+    static_assert(1 <= Mod && Mod <= 2147483647);
+    using U = std::uint32_t;
+    static constexpr U cap = convolution_detail::capacity<Mod>;
+    std::unique_ptr<U[]> storage;
+    std::size_t allocated = 0, offset = 0, stride = 0;
+    int n = 0, m = 0, z = 1;
+
+public:
+    struct View {
+        U* ptr;
+        std::size_t count;
+        U* data() const { return ptr; }
+        std::size_t size() const { return count; }
+        U* begin() const { return ptr; }
+        U* end() const { return ptr + count; }
+        U& operator[](std::size_t i) const { return ptr[i]; }
+    };
+
+    ConvolutionWorkspace(std::size_t n, std::size_t m) { reset(n, m); }
+
+    // 大きさを検査してから領域を確保する。入力の初期化は呼び出し側で行う。
+    void reset(std::size_t left, std::size_t right) {
+        constexpr U limit = std::max(1u << 24, cap);
+        if (left > limit || right > limit || left + right > limit + 1)
+            throw std::length_error("convolution result too long");
+        const std::size_t len = left && right ? left + right - 1 : left + right;
+        U size = 1;
+        while (size < len) size *= 2;
+        // 同じ添字が同じキャッシュセットに集中しないように右側をずらす。
+        const std::size_t pitch = size + (size >= 4096 ? 384 : 16);
+        const std::size_t words = pitch + size;
+        if (!storage || allocated < words) {
+            std::size_t alignment = 64;
+#if defined(__linux__) && defined(MADV_HUGEPAGE) && !defined(CONVOLUTION_PORTABLE)
+            if (size >= (1u << 18)) alignment = 1u << 21;
+#endif
+            storage.reset(new U[words + alignment / sizeof(U) - 1]);
+            offset = (-reinterpret_cast<std::uintptr_t>(storage.get()) & (alignment - 1)) / sizeof(U);
+            allocated = words;
+#if defined(__linux__) && defined(MADV_HUGEPAGE) && !defined(CONVOLUTION_PORTABLE)
+            // 自前の領域に完全に含まれるページだけを対象にする。失敗しても動作は変わらない。
+            if (alignment > 64)
+                ::madvise(storage.get() + offset, words * sizeof(U) / alignment * alignment, MADV_HUGEPAGE);
+#endif
+        }
+        stride = pitch;
+        n = int(left);
+        m = int(right);
+        z = int(size);
+    }
+
+    View a() { return {storage.get() + offset, std::size_t(n)}; }
+    View b() { return {storage.get() + offset + stride, std::size_t(m)}; }
+    View multiply() { return run<false>(); }
+    // 両入力の全要素が [0, Mod) のときだけ使える。
+    View multiply_reduced() { return run<true>(); }
+
+private:
+    template<bool Reduced>
+    View run() {
+        U* x = a().data();
+        U* y = b().data();
+        if (!n || !m) return {x, 0};
+        const int len = n + m - 1;
+        if constexpr (cap && Mod < (1u << 30)) {
+            using F = convolution_detail::Ntt<Mod>;
+            const std::int64_t extra = len - z / 2;
+            if (U(z) <= cap && std::min(n, m) >= 64 && std::min(n, m) > z / 16 &&
+                extra * extra > z && F::can_fuse(z)) {
+                // 初段が参照する部分だけを零埋めする。
+                std::fill(x + n, x + (n <= z / 2 ? z / 2 : z), 0u);
+                std::fill(y + m, y + (m <= z / 2 ? z / 2 : z), 0u);
+                if constexpr (Reduced) F::fused(x, y, z, n, m);
+                else F::fused(x, y, z, n, m, x, y);
+                return {x, std::size_t(len)};
+            }
+        }
+        // 任意法、偏った長さ、非 AVX2 環境などは通常版と同じ判定に任せる。
+        const auto c = ::convolution<Mod>(std::vector<U>(x, x + n), std::vector<U>(y, y + m));
+        std::copy(c.begin(), c.end(), x);
+        return {x, c.size()};
+    }
+};
 
 template<class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
 std::vector<T> convolution_mod(const std::vector<T>& a, const std::vector<T>& b, int mod) {

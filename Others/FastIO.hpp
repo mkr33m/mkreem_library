@@ -3,6 +3,7 @@
 
 #include <array>
 #include <charconv>
+#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -11,6 +12,10 @@
 #include <string_view>
 #include <type_traits>
 #include <vector>
+#ifdef __linux__
+#include <sys/mman.h>
+#include <sys/stat.h>
+#endif
 
 #if defined(__x86_64__) && defined(__BYTE_ORDER__) && (defined(__GNUC__) || defined(__clang__))
 #include <immintrin.h>
@@ -19,7 +24,12 @@
 // 空白区切りの十進整数・文字列用。別の入出力処理とは混在させない。
 class FastIO {
     static constexpr int capacity = 1 << 16;
-    char input[capacity + 8], output[capacity];
+    char buffer[capacity + 8], output[capacity];
+    const char* input = buffer;
+    char* mapped = nullptr;
+#ifdef __linux__
+    int mapped_size = 0;
+#endif
     int pos = 0, end = 0, used = 0;
     std::FILE *in, *out;
 
@@ -27,10 +37,12 @@ class FastIO {
         while (true) {
             if (end - pos < 24) {
                 end -= pos;
-                std::memmove(input, input + pos, end);
+                // mmap の末尾も一度だけ余白付きバッファに移してから読む。
+                std::memmove(buffer, input + pos, end);
+                input = buffer;
                 pos = 0;
-                end += int(std::fread(input + end, 1, capacity - end, in));
-                std::memset(input + end, 0, 8);
+                if (!mapped) end += int(std::fread(buffer + end, 1, capacity - end, in));
+                std::memset(buffer + end, 0, 8);
             }
             if (pos == end) return false;
             if (static_cast<unsigned char>(input[pos]) > ' ') return true;
@@ -106,10 +118,11 @@ class FastIO {
                 ++pos;
                 return true;
             }
+            if (mapped) return true;
             // トークンが境界をまたぐ場合。prepare() は次の空白を飛ばすので使わない。
             pos = 0;
-            end = int(std::fread(input, 1, capacity, in));
-            std::memset(input + end, 0, 8);
+            end = int(std::fread(buffer, 1, capacity, in));
+            std::memset(buffer + end, 0, 8);
             if (!end) return true;
         }
     }
@@ -227,10 +240,10 @@ class FastIO {
 
     template<class T>
     __attribute__((target("avx2")))
-    bool read_wide_batch(std::vector<T>& a) {
+    bool read_wide_batch(T* a, std::size_t n) {
         std::size_t i = 0;
-        while (i < a.size()) {
-            if (i + 1 < a.size() && pos >= 32 && end - pos >= 48 && read_wide_pair(a[i], a[i + 1])) {
+        while (i < n) {
+            if (i + 1 < n && pos >= 32 && end - pos >= 48 && read_wide_pair(a[i], a[i + 1])) {
                 i += 2;
             } else if (!read_one(a[i++])) {
                 return false;
@@ -316,6 +329,13 @@ class FastIO {
         const auto a0 = _mm256_sub_epi8(x, zero);
         const auto a1 = _mm256_sub_epi8(_mm256_loadu_si256((const __m256i*)(q + 8)), zero);
         const unsigned lo = _mm256_movemask_epi8(a0), hi = _mm256_movemask_epi8(a1);
+        if (eight && (lo & 65535) == 0xaaaa) {
+            // 1 桁と区切り文字の繰り返しは偶数バイトを取り出すだけでよい。
+            auto digits = _mm_and_si128(_mm256_castsi256_si128(a0), _mm_set1_epi16(255));
+            _mm256_storeu_si256((__m256i*)p, _mm256_cvtepu16_epi32(digits));
+            pos += 16;
+            return 8;
+        }
         const auto head = lo | (std::uint64_t(hi) << 8);
         const auto entry = table.head[(head * head_mul) >> 56];
         if ((entry >> 8) != head) return 0;
@@ -338,12 +358,75 @@ class FastIO {
         return 4;
     }
 
+    // 8 個の 32 bit 積の上半分。
+    __attribute__((target("avx2")))
+    static __m256i high_product(__m256i x, int c) {
+        auto k = _mm256_set1_epi32(c);
+        auto a = _mm256_mul_epu32(x, k);
+        auto b = _mm256_mul_epu32(_mm256_srli_epi64(x, 32), k);
+        return _mm256_blend_epi32(_mm256_shuffle_epi32(a, 0xb1), b, 0xaa);
+    }
+
+    // 2 桁ずつの整数から 8 桁の文字列へ。先頭の 0 の列にだけ桁上がりを伝える。
+    __attribute__((target("avx2")))
+    static __m256i padded_digits(__m256i x) {
+        auto t = _mm256_mulhi_epu16(x, _mm256_set1_epi16(6554));
+        auto d = _mm256_sub_epi16(_mm256_slli_epi16(x, 8), _mm256_mullo_epi16(t, _mm256_set1_epi16(2559)));
+        auto z = _mm256_cmpeq_epi8(d, _mm256_setzero_si256());
+        auto lead = _mm256_xor_si256(z, _mm256_add_epi64(z, _mm256_set1_epi64x(1)));
+        return _mm256_sub_epi8(_mm256_or_si256(d, _mm256_set1_epi8('0')),
+                                _mm256_and_si256(lead, _mm256_set1_epi8(16)));
+    }
+
+    // 9 桁以内の連続した区間を、8 個ずつ 80 バイトに変換する。
+    __attribute__((target("avx2")))
+    std::size_t write_nine(const std::uint32_t* p, std::size_t n) {
+        std::size_t i = 0;
+        for (; n - i >= 8; i += 8) {
+            auto a = _mm256_loadu_si256((const __m256i*)(p + i));
+            auto mx = _mm256_max_epu32(a, _mm256_set1_epi32(1000000000));
+            if (_mm256_movemask_epi8(_mm256_cmpeq_epi32(a, mx))) break;
+            if (capacity - used < 80) drain();
+            // q = a / 10, h = a / 10^5。上の 8 桁を 4 桁ずつ、次に 2 桁ずつ分ける。
+            auto q = high_product(a, 429496730);
+            auto h = _mm256_srli_epi32(high_product(a, 1407374884), 15);
+            auto t = _mm256_sub_epi32(_mm256_add_epi32(a, _mm256_set1_epi32(0x2030)),
+                                     _mm256_mullo_epi32(q, _mm256_set1_epi32(10)));
+            auto v = _mm256_add_epi32(_mm256_slli_epi32(q, 16),
+                                     _mm256_mullo_epi32(h, _mm256_set1_epi32(1 - 65536 * 10000)));
+            auto x = _mm256_srli_epi16(_mm256_mulhi_epu16(v, _mm256_set1_epi16(5243)), 3);
+            auto y = _mm256_sub_epi16(v, _mm256_mullo_epi16(x, _mm256_set1_epi16(100)));
+            auto u = padded_digits(_mm256_unpacklo_epi16(x, y));
+            auto w = padded_digits(_mm256_unpackhi_epi16(x, y));
+            // 各 128 bit レーンで 4 個分の上位 8 桁と、末尾の 1 桁・空白を合成。
+            auto m = _mm256_alignr_epi8(w, u, 14);
+            auto l = _mm256_or_si256(
+                _mm256_shuffle_epi8(u, _mm256_broadcastsi128_si256(
+                    _mm_setr_epi8(0,1,2,3,4,5,6,7,-1,-1,8,9,10,11,12,13))),
+                _mm256_shuffle_epi8(t, _mm256_broadcastsi128_si256(
+                    _mm_setr_epi8(-1,-1,-1,-1,-1,-1,-1,-1,0,1,-1,-1,-1,-1,-1,-1))));
+            auto r = _mm256_or_si256(
+                _mm256_shuffle_epi8(m, _mm256_broadcastsi128_si256(
+                    _mm_setr_epi8(0,1,-1,-1,2,3,4,5,6,7,8,9,-1,-1,10,11))),
+                _mm256_shuffle_epi8(t, _mm256_broadcastsi128_si256(
+                    _mm_setr_epi8(-1,-1,4,5,-1,-1,-1,-1,-1,-1,-1,-1,8,9,-1,-1))));
+            auto e = _mm256_alignr_epi8(_mm256_shuffle_epi32(t, 0xff), w, 10);
+            char* dst = output + used;
+            _mm_storeu_si128((__m128i*)dst, _mm256_castsi256_si128(l));
+            _mm_storeu_si128((__m128i*)(dst + 16), _mm256_castsi256_si128(r));
+            _mm_storel_epi64((__m128i*)(dst + 32), _mm256_castsi256_si128(e));
+            _mm_storeu_si128((__m128i*)(dst + 40), _mm256_extracti128_si256(l, 1));
+            _mm_storeu_si128((__m128i*)(dst + 56), _mm256_extracti128_si256(r, 1));
+            _mm_storel_epi64((__m128i*)(dst + 72), _mm256_extracti128_si256(e, 1));
+            used += 80;
+        }
+        return i;
+    }
+
     template<class T>
     __attribute__((target("avx2")))
-    bool read_batch(std::vector<T>& a) {
+    bool read_batch(T* p, std::size_t left) {
         constexpr bool sign = std::is_signed_v<T>;
-        T* p = a.data();
-        std::size_t left = a.size();
         while (left >= 4) {
             if (end - pos >= 64) {
                 const char* q = input + pos;
@@ -408,13 +491,7 @@ class FastIO {
 
     template<class T>
     bool read_one(std::vector<T>& a) {
-#if defined(__x86_64__) && defined(__BYTE_ORDER__) && (defined(__GNUC__) || defined(__clang__))
-        if constexpr (std::is_same_v<T, unsigned> || std::is_same_v<T, int>)
-            if (a.size() >= 32 && __builtin_cpu_supports("avx2")) return read_batch(a);
-        if constexpr (wide_integer<T>)
-            if (a.size() >= 32 && __builtin_cpu_supports("avx2")) return read_wide_batch(a);
-#endif
-        return read_range(a);
+        return read_n(a.data(), a.size());
     }
     template<class T, std::size_t N>
     bool read_one(std::array<T, N>& a) { return read_range(a); }
@@ -559,7 +636,42 @@ public:
     explicit FastIO(std::FILE* in = stdin, std::FILE* out = stdout) : in(in), out(out) {}
     FastIO(const FastIO&) = delete;
     FastIO& operator=(const FastIO&) = delete;
-    ~FastIO() { drain(); }
+    ~FastIO() {
+        drain();
+#ifdef __linux__
+        if (mapped) ::munmap(mapped, mapped_size);
+#endif
+    }
+
+    // 読み始める前に呼ぶ。入力ファイルは破棄まで変更せず、他の読み取りとは混在させない。
+    bool try_map_input() {
+#ifdef __linux__
+        if (mapped || end || pos) return false;
+        struct stat st{};
+        const int fd = ::fileno(in);
+        if (fd < 0 || ::fstat(fd, &st) || !S_ISREG(st.st_mode) ||
+            st.st_size <= 0 || st.st_size > INT_MAX || ::ftello(in) != 0) return false;
+        void* p = ::mmap(nullptr, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (p == MAP_FAILED) return false;
+        input = mapped = static_cast<char*>(p);
+        end = mapped_size = int(st.st_size);
+        return true;
+#else
+        return false;
+#endif
+    }
+
+    template<class T>
+    bool read_n(T* p, std::size_t n) {
+#if defined(__x86_64__) && defined(__BYTE_ORDER__) && (defined(__GNUC__) || defined(__clang__))
+        if constexpr (std::is_same_v<T, unsigned> || std::is_same_v<T, int>)
+            if (n >= 32 && __builtin_cpu_supports("avx2")) return read_batch(p, n);
+        if constexpr (wide_integer<T>)
+            if (n >= 32 && __builtin_cpu_supports("avx2")) return read_wide_batch(p, n);
+#endif
+        for (std::size_t i = 0; i < n; ++i) if (!read_one(p[i])) return false;
+        return true;
+    }
 
     template<class... Args>
     bool read(Args&... xs) {
@@ -585,7 +697,7 @@ public:
             std::memcpy(dst, input + pos, k);
             pos += int(k);
         }
-        return k == n ? k : k + std::fread(dst + k, 1, n - k, in);
+        return k == n || mapped ? k : k + std::fread(dst + k, 1, n - k, in);
     }
 
     // read(char&) は従来通り整数。こちらは空白を飛ばして 1 バイト読む。
@@ -633,6 +745,28 @@ public:
     void write(std::string_view s, char sep = '\n') {
         write_bytes(s);
         put(sep);
+    }
+
+    // 各整数を最小幅 width に空白で右寄せし、空白区切りで 1 行出力する。
+    void write_padded(const std::uint32_t* p, std::size_t n, unsigned width) {
+        if (!n) return put('\n');
+#if defined(__x86_64__) && defined(__BYTE_ORDER__) && (defined(__GNUC__) || defined(__clang__))
+        if (width == 9 && n >= 8 && __builtin_cpu_supports("avx2")) {
+            const auto k = write_nine(p, n);
+            if (k == n) {
+                output[used - 1] = '\n';
+                return;
+            }
+            p += k;
+            n -= k;
+        }
+#endif
+        for (std::size_t i = 0; i < n; ++i) {
+            char digits[10];
+            const unsigned len = unsigned(std::to_chars(digits, digits + 10, p[i]).ptr - digits);
+            for (unsigned j = len; j < width; ++j) put(' ');
+            write(std::string_view(digits, len), i + 1 == n ? '\n' : ' ');
+        }
     }
 
     template<class Range>

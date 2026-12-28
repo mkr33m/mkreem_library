@@ -211,6 +211,84 @@ void check_dense_unsigned(std::mt19937_64& gen) {
     });
 }
 
+void check_mapped_input() {
+    std::string digits;
+    for (int i = 0; i < 96; ++i) digits += std::to_string(i % 10) + ' ';
+    check_stream(digits, "", [](FastIO& io) {
+        unsigned a[96];
+        assert(io.read_n(a, 96));
+        for (unsigned i = 0; i < 96; ++i) assert(a[i] == i % 10);
+    });
+    check_stream("", "", [](FastIO& io) {
+        assert(!io.try_map_input() && io.read_n<int>(nullptr, 0));
+    });
+    check_stream("x7 8", "", [](FastIO& io) {
+        char c;
+        int x;
+        assert(io.read_bytes(&c, 1) == 1 && c == 'x' && !io.try_map_input());
+        assert(io.read(x) && x == 7 && !io.try_map_input());
+        assert(io.read(x) && x == 8);
+    });
+    // 長い文字列、NUL を含む生データ、改行なしでページ境界に終わる整数列。
+    const std::string token((1 << 16) + 7, 'x'), raw(" \0!\n", 4);
+    check_stream(token, "", [&](FastIO& io) {
+        io.try_map_input();
+        std::string s;
+        assert(io.read(s) && s == token);
+    });
+    std::string input = "start " + token + " " + raw + " -17 +0 ";
+    const std::string tail = "18446744073709551615 4294967295";
+    input.resize((1 << 17) - tail.size(), ' ');
+    input += tail;
+    for (bool map : {false, true}) check_stream(input, "", [&](FastIO& io) {
+        if (map) {
+#if defined(__linux__)
+            assert(io.try_map_input());
+#else
+            assert(!io.try_map_input());
+#endif
+        }
+        std::string words[2], bytes(4, '?');
+        int v[2];
+        std::uint64_t last[] = {0, 0, 42};
+        assert(io.read_n(words, 2) && words[0] == "start" && words[1] == token);
+        assert(io.read_bytes(bytes.data(), 4) == 4 && bytes == raw);
+        assert(io.read_n(v, 2) && v[0] == -17 && v[1] == 0);
+        assert(!io.read_n(last, 3) && last[0] == UINT64_MAX && last[1] == UINT32_MAX && last[2] == 42);
+        assert(!io.read_bytes(bytes.data(), 1));
+    });
+}
+
+void check_padded(std::mt19937_64& gen) {
+    std::vector<std::uint32_t> a{0, 1, 9, 10, 99, 100, 9999, 10000, 99999999, 100000000, 999999999};
+    for (int i = 0; i < 16000; ++i) a.push_back(gen() % 1000000000);
+    auto check = [&](unsigned width) {
+        std::string input, expected = "\n:";
+        for (auto x : a) {
+            const auto digits = std::to_string(x);
+            input += digits + ' ';
+            if (digits.size() < width) expected.append(width - digits.size(), ' ');
+            expected += digits + ' ';
+        }
+        input.pop_back();
+        expected.back() = '\n';
+        check_stream(input, expected, [&](FastIO& io) {
+            io.try_map_input();
+            std::vector<std::uint32_t> b(a.size());
+            assert(io.read_n(b.data(), b.size()) && b == a);
+            io.write_padded(nullptr, 0, width);
+            io.put(':');
+            io.write_padded(b.data(), b.size(), width);
+        });
+    };
+    check(9);
+    a.resize(16008);
+    check(9);
+    a[8] = a[6553] = 1000000000;
+    a[42] = a.back() = UINT32_MAX;
+    for (unsigned width : {0u, 4u, 9u, 12u}) check(width);
+}
+
 int main() {
     std::mt19937_64 gen(20261226);
     check_numbers<std::int8_t>(gen);
@@ -227,6 +305,8 @@ int main() {
     check_wide_pairs<std::int64_t>();
     check_wide_pairs<std::uint64_t>();
     check_dense_unsigned(gen);
+    check_mapped_input();
+    check_padded(gen);
 
     // 先頭に 32 バイト以上消費し、符号の異なる組と同じ変数への読み込みを試す。
     check_stream(std::string(32, ' ') + "0 18446744073709551615 -9223372036854775808 1 2 "
