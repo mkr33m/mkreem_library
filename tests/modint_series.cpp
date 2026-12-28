@@ -106,6 +106,43 @@ void check_low_degree() {
     }
 }
 
+// 近い項が先にそろい、離れた項がブロックの途中から加わる場合。
+template<class T>
+void check_exp_gaps() {
+    for (int d : {1, 4, 5, 8, 9, 10, 13, 14}) {
+        std::vector<std::pair<int, T>> f;
+        for (int j = 1; j <= d; ++j) f.emplace_back(j, -j);
+        f.emplace_back(4096, 3);
+        f.emplace_back(4097, -1);
+        f.emplace_back(4113, 5);
+        check_exp<T>(8210, f);
+    }
+    for (int n : {1023, 1024, 1025}) {
+        check_exp<T>(n, {{1, -1}, {4, 7}, {5, 2}});
+        check_exp<T>(n, {{1, 1}, {17, -1}, {1019, 5}});
+    }
+    // 17 項以上。積和を分ける境界と、近い項が一つもない場合を含める。
+    for (int first : {1, 16}) {
+        std::vector<std::pair<int, T>> f;
+        for (int i = 0; i < 33; ++i) {
+            const int j = first + i * 17;
+            f.emplace_back(j, -T(inverse(j, T::mod())));
+            if (i == 16 || i == 32) check_exp<T>(8239, f);
+        }
+    }
+    for (int d : {15, 16, 17, 4095, 4096, 4097}) {
+        check_exp<T>(12311, {{d, 2}, {d + 1, -1}, {d + 16, 5}, {8192, 9}, {8193, -3}});
+    }
+    // 0 係数と打ち切り外の次数を除いた gcd は 3。圧縮後の長さは 4095, 4096, 4097。
+    for (int n : {12285, 12286, 12289}) {
+        check_exp<T>(n, {{1, 0}, {3, -1}, {27, 5}, {48, 7}, {INT_MAX, 1}});
+    }
+    // 単項式、途中の係数の打ち消し、末尾の数項だけに届く場合。
+    check_exp<T>(16389, {{4097, -1}});
+    check_exp<T>(32770, {{8191, 2}, {16382, -2}, {32769, 7}});
+    check_exp<T>(32770, {{16385, 2}, {16387, -2}, {32769, 7}});
+}
+
 // 4 要素の組の途中に短い値がある場合、桁境界、ゼロだけの組、バッファの端数を確認。
 void check_output() {
     std::vector<M> a{0, 0, 0, 0, 9999999, 10000000, 99999999, 100000000,
@@ -126,6 +163,8 @@ void check_output() {
 int main() {
     check_output();
     check_low_degree<M>();
+    check_exp_gaps<M>();
+    check_exp_gaps<StaticModInt<1073741789>>();
     check_low_degree<StaticModInt<1073741789>>();
     expect_throw<std::invalid_argument>([] { (void)BinomPrimeBatch<M>{-1}; });
     expect_throw<std::invalid_argument>([] { (void)BinomPrimeBatch<M>{M::mod()}; });

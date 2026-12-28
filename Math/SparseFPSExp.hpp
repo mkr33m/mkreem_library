@@ -11,13 +11,28 @@
 
 #include "ModInt.hpp"
 
-#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(MODINT_PORTABLE)
 namespace sparse_fps_detail {
 
-// D = x*d/dx, A = Df。16 項の区間の先頭を i とし、区間の係数を G、
-// 区間より前からの寄与を H とすると (i+D)G = AG+H (mod x^16)。
+// 各部分和を法で割ってから足す。項数も法も 2^31 未満なので総和も 64 bit に収まる。
+template<class Mint>
+Mint dot(const Mint* g, const std::pair<int, Mint>* a, int count) {
+    const int width = Mint::mod() <= (1 << 30) ? 16 : 4;
+    std::uint64_t total = 0;
+    for (int l = 0; l < count;) {
+        const int r = l + std::min(width, count - l);
+        std::uint64_t s = 0;
+        for (; l < r; ++l) s += std::uint64_t(a[l].second.val()) * g[-a[l].first].val();
+        total += Mint(s).val();
+    }
+    return Mint(total);
+}
+
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(MODINT_PORTABLE)
+
+// D = x*d/dx, A = Df。長さ B (8 または 16) の区間の先頭を i、係数を G、
+// 区間より前からの寄与を H とすると (i+D)G = AG+H (mod x^B)。
 // F = exp(f), Q = 1/F により G = F (i+D)^(-1) Q H。左右の積は固定行列。
-enum class Path { Direct, Composed, Far };
+enum class Path { Direct, Composed, Single, Eight };
 
 template<class Mint>
 struct Block16 {
@@ -36,7 +51,7 @@ struct Block16 {
     }
 
     __attribute__((target("avx2")))
-    void prepare(const std::vector<std::pair<int, Mint>>& terms, bool compose) {
+    void prepare(const std::vector<std::pair<int, Mint>>& terms, bool mixed) {
         op = Mul::make(Mint::mod());
 
         // 左の積と除算で R を 2 回、右の積で 1 回消費する。
@@ -55,9 +70,9 @@ struct Block16 {
             f[i] *= t;
             q[i] *= t;
         }
-        // C は直前の出力 G から QH を作る変換。列 h は G[15-h] の寄与。
+        // C は直前の出力 G から QH を作る変換。列 h は G[B-1-h] の寄与。
         Mint c[16][16]{};
-        const int d = terms.back().first;
+        const int d = mixed ? 0 : terms.back().first;
         for (int h = 0; h < d; ++h) {
             for (auto [j, a] : terms) {
                 if (j <= h) continue;
@@ -68,17 +83,22 @@ struct Block16 {
         // 出力 G を復元する行列 F は下三角。4 行ずつ連続して使う順に並べる。
         for (int h = 0; h < 16; ++h) {
             Mint a[16]{}, b[16]{};
-            if (compose) {
+            if (mixed) {
+                // 区間の外からの寄与 H を直接求めるため、左からは Q だけを掛ける。
+                for (int i = h; i < 16; ++i) a[i] = q[i - h];
+                pack(left[15 - h], a);
+            } else if (d > 4) {
                 for (int k = 0; k < d && k <= h; ++k)
                     for (int i = 0; i < 16; ++i) a[i] += f[h - k] * c[k][i];
                 pack(left[h], a);
-            } else if (h < d) {
+            } else {
                 pack(left[h], c[h]);
             }
             for (int i = h; i < 16; ++i) {
                 // 各 8 行を 0,4,1,5,2,6,3,7 の順にすると lo と hi が各 4 行に対応する。
                 const int row = (i & 8) + 2 * (i & 3) + ((i & 4) >> 2);
-                b[row] = f[i - h] * R;
+                // d=1 の C は 1 列。左の積を右に吸収し、最後に直前の 1 係数を掛ける。
+                b[row] = f[i - h] * (d == 1 ? c[0][h] : R);
             }
             pack(right[h], b);
         }
@@ -112,135 +132,184 @@ struct Block16 {
 
     template<bool First, Path path>
     __attribute__((target("avx2"), always_inline))
-    inline void apply(Mint* dst, const Mint* src, const Mint* inv, int d,
-                      const std::pair<int, Mint>* far = nullptr, V* lanes = nullptr) const {
-        constexpr bool Wide = path == Path::Far;
-        constexpr bool Short = path == Path::Direct;
+    inline void apply(Mint* dst, const Mint* src, const Mint* inv, V* lanes = nullptr) const {
+        constexpr bool Small = path == Path::Eight;
+        constexpr bool Short = path == Path::Direct || Small;
+        constexpr int parts = Small ? 1 : 2;
         V x[2]{}, y[2]{};
         const Column* mat = First ? left : right;
+        // 直接計算は 4 列までを固定幅にし、不足する列には 0 を詰める。
+        constexpr int columns = Small ? 8 : (First && Short ? 4 : 16);
         #pragma GCC unroll 16
-        for (int h = 0; h < (First ? (Short ? 8 : d) : 16); ++h) {
-            if (Short && First && h >= d) break;
+        for (int h = 0; h < columns; ++h) {
             V a;
             if constexpr (Short) {
-                const int k = First ? 15 - h : h;
+                const int k = First ? (Small ? 7 : 15) - h : h;
                 a = _mm256_permutevar8x32_epi32(lanes[k / 8], _mm256_set1_epi32(k % 8));
             } else {
-                a = _mm256_set1_epi32(Wide ? far[h].second.val() : src[First ? -1 - h : h].val());
+                a = _mm256_set1_epi32(src[First ? -1 - h : h].val());
             }
-            for (int j = 0; j < 2; ++j) {
+            for (int j = 0; j < parts; ++j) {
                 if (!First && h >= 8 * (j + 1)) continue;
-                V lo, hi;
-                if constexpr (Wide) {
-                    lo = Mul::load(src - far[h].first + 8 * j);
-                    hi = _mm256_srli_epi64(lo, 32);
-                } else {
-                    lo = mat[h].lo[j];
-                    hi = mat[h].hi[j];
-                }
+                const V lo = mat[h].lo[j], hi = mat[h].hi[j];
                 if (First || h < 8 * j + 4)
                     x[j] = _mm256_add_epi64(x[j], _mm256_mul_epu32(lo, a));
                 y[j] = _mm256_add_epi64(y[j], _mm256_mul_epu32(hi, a));
             }
         }
-        for (int part = 0; part < 2; ++part) {
-            // d <= 8 では次の区間が読むのは後半の 8 項だけ。先に復元する。
-            const int j = Short && !First ? 1 - part : part;
+        for (int part = 0; part < parts; ++part) {
+            // 直接計算では次の区間が読むのは後半の 8 項だけ。先に復元する。
+            const int j = path == Path::Direct && !First ? 1 - part : part;
             V z;
-            if constexpr (First && !Wide) {
+            if constexpr (First) {
                 V v = Mul::load(inv + 8 * j);
                 V lo = divide(x[j], v);
                 V hi = divide(y[j], _mm256_srli_epi64(v, 32));
                 z = _mm256_blend_epi32(_mm256_srli_epi64(lo, 32), hi, 0xaa);
             } else {
-                V lo = reduce(x[j], First);
-                V hi = reduce(y[j], First || j == 1);
+                V lo = reduce(x[j], false);
+                V hi = reduce(y[j], j == 1);
                 z = _mm256_blend_epi32(_mm256_srli_epi64(lo, 32), hi, 0xaa);
             }
-            if constexpr (Wide) z = op.mul(z, Mul::load(inv + 8 * j));
+            // 単項式では z < 4m かつ直前の係数 < m なので、積は mR 未満。
+            if constexpr (path == Path::Single)
+                z = op.mul(z, _mm256_set1_epi32(src[-1].val()));
             else z = _mm256_min_epu32(z, _mm256_sub_epi32(z, _mm256_add_epi32(op.m, op.m)));
             if constexpr (!First)
                 z = _mm256_permutevar8x32_epi32(z, _mm256_setr_epi32(0, 2, 4, 6, 1, 3, 5, 7));
-            if constexpr (Short) lanes[j] = _mm256_min_epu32(z, _mm256_sub_epi32(z, op.m));
+            if constexpr (Short && (!Small || First)) lanes[j] = op.norm(z);
             if constexpr (!Short || !First) op.store(dst + 8 * j, z);
+        }
+    }
+
+    // 16 係数への寄与を、積和が 64 bit に収まる 16 項ずつ加える。
+    template<bool Mixed>
+    __attribute__((target("avx2"), always_inline))
+    inline void history(Mint* g, const std::pair<int, Mint>* taps, int count) const {
+        V total[2]{};
+        for (int l = 0; l < count;) {
+            const int r = l + std::min(16, count - l);
+            V x[2]{}, y[2]{};
+            for (; l < r; ++l) {
+                const auto [d, c] = taps[l];
+                V a = _mm256_set1_epi32(c.val());
+                for (int j = 0; j < 2; ++j) {
+                    V v = Mul::load(g - d + 8 * j);
+                    x[j] = _mm256_add_epi64(x[j], _mm256_mul_epu32(v, a));
+                    y[j] = _mm256_add_epi64(y[j], _mm256_mul_epu32(_mm256_srli_epi64(v, 32), a));
+                }
+            }
+            for (int j = 0; j < 2; ++j) {
+                V z = _mm256_blend_epi32(_mm256_srli_epi64(reduce(x[j]), 32), reduce(y[j]), 0xaa);
+                z = _mm256_min_epu32(z, _mm256_sub_epi32(z, _mm256_add_epi32(op.m, op.m)));
+                // 両方 2m 未満のまま足し、2m だけで補正する。
+                z = _mm256_add_epi32(total[j], z);
+                total[j] = _mm256_min_epu32(z, _mm256_sub_epi32(z, _mm256_add_epi32(op.m, op.m)));
+            }
+        }
+        for (int j = 0; j < 2; ++j) {
+            V z = total[j];
+            if constexpr (!Mixed) z = op.mul(z, Mul::load(g + 8 * j));
+            op.store(g + 8 * j, z);
         }
     }
 };
 
 template<class Mint>
-__attribute__((target("avx2")))
-void dense(std::vector<Mint>& g, const std::vector<std::pair<int, Mint>>& terms) {
-    Block16<Mint> kernel;
-    const int n = int(g.size()), d = terms.back().first;
-    // 最小次数が 16 以上なら区間内に依存がなく、H を直接求めて i+D で割る。
-    const bool wide = terms.front().first >= 16;
-    // 次数が小さいと C の非零列が少なく、合成でかえって乗算が増える。
-    const bool compose = !wide && d > 8;
-    kernel.prepare(terms, compose);
-    // 最初の区間は g[1] から。直前は g[0] = 1 だけなので F K = K = x^15。
+__attribute__((target("avx2"), noinline))
+int composed(const Block16<Mint>& kernel, Mint* g, int n) {
+    int i = 1;
+    // G = F K。開始時の K = x^15 から、K だけを次の区間へ渡す。
     alignas(32) Mint state[16]{};
     state[15] = 1;
-    std::pair<int, Mint> far[16];
-    if (wide) {
-        const Mint R = 1ULL << 32;
-        for (int h = 0; h < int(terms.size()); ++h)
-            far[h] = {terms[h].first, terms[h].second * (R * R)};
+    for (; i + 16 <= n; i += 16) {
+        kernel.template apply<true, Path::Composed>(state, state + 16, g + i);
+        kernel.template apply<false, Path::Composed>(g + i, state, nullptr);
     }
-    // 直接計算では未計算の出力領域を逆元表に使い、読んだ順に答えで上書きする。
-    if (!wide && !compose) {
-        modular::detail::inverse_sequence_avx2(g.data(), n);
+    return i;
+}
+
+template<class Mint>
+__attribute__((target("avx2")))
+void dense(std::vector<Mint>& g, int n, const std::vector<std::pair<int, Mint>>& terms) {
+    Block16<Mint> kernel;
+    const int d = terms.back().first;
+    kernel.prepare(terms, false);
+    int i = 1;
+    if (d == 1) {
+        for (; i + 16 <= n; i += 16)
+            kernel.template apply<false, Path::Single>(g.data() + i, g.data() + i, nullptr);
+    } else if (d <= 4) {
         __m256i lanes[2]{_mm256_setzero_si256(), _mm256_setr_epi32(0, 0, 0, 0, 0, 0, 0, 1)};
-        int i = 1;
         for (; i + 16 <= n; i += 16) {
-            kernel.template apply<true, Path::Direct>(
-                nullptr, nullptr, g.data() + i, d, nullptr, lanes);
-            kernel.template apply<false, Path::Direct>(
-                g.data() + i, nullptr, nullptr, 16, nullptr, lanes);
+            kernel.template apply<true, Path::Direct>(nullptr, nullptr, g.data() + i, lanes);
+            kernel.template apply<false, Path::Direct>(g.data() + i, nullptr, nullptr, lanes);
         }
-        for (; i < n; ++i) {
-            unsigned long long sum = 0;
-            for (auto [j, x] : terms) sum += 1ULL * x.val() * g[i - j].val();
-            g[i] *= Mint(sum);
+    } else if (d <= 8) {
+        // 8 項の区間なら C F の先頭 8 行 8 列で足りる。K を 2 回進めてから出力を復元。
+        __m256i state = _mm256_setr_epi32(0, 0, 0, 0, 0, 0, 0, 1);
+        for (; i + 16 <= n; i += 16) {
+            auto p = g.data() + i;
+            kernel.template apply<true, Path::Eight>(nullptr, nullptr, p, &state);
+            __m256i first = state;
+            kernel.template apply<true, Path::Eight>(nullptr, nullptr, p + 8, &state);
+            kernel.template apply<false, Path::Eight>(p, nullptr, nullptr, &first);
+            kernel.template apply<false, Path::Eight>(p + 8, nullptr, nullptr, &state);
         }
-        return;
+    } else {
+        i = composed(kernel, g.data(), n);
     }
+    for (; i < n; ++i) {
+        std::uint64_t sum = 0;
+        for (auto [j, x] : terms) sum += std::uint64_t(x.val()) * g[i - j].val();
+        g[i] *= Mint(sum);
+    }
+}
+
+template<bool Mixed, class Mint>
+__attribute__((target("avx2")))
+void general(std::vector<Mint>& g, const std::vector<std::pair<int, Mint>>& terms) {
+    Block16<Mint> kernel;
+    const int n = int(g.size()), k = int(terms.size());
+    int start = 1;
+    if constexpr (Mixed) {
+        // 混在時は必ず次数 16 を超える項がある。その直前までは低次数だけでよい。
+        auto it = std::find_if(terms.begin(), terms.end(), [](auto t) { return t.first > 16; });
+        if (it->first >= 1024) {
+            start = it->first;
+            sparse_fps_detail::dense(g, start, {terms.begin(), it});
+        }
+    }
+    kernel.prepare(terms, Mixed);
+    // 混在時は H を通常の剰余で渡す。遠い項だけなら続けて逆元を掛ける分の R も含める。
+    const Mint R = 1ULL << 32;
+    auto taps = terms;
+    for (auto& t : taps) t.second *= Mixed ? R : R * R;
     int count = 0;
-    std::vector<Mint> a;
-    for (int l = 1; l < n; l += 4096) {
-        const int r = std::min(n, l + 4096);
-        a.resize(r - l);
-        for (int i = l; i < r; ++i) a[i - l] = Mint::raw(i);
-        const auto inv = batch_inv(a);
-        for (int i = l; i < r;) {
-            int end = r;
-            if (wide) {
-                while (count < int(terms.size()) && terms[count].first <= i) ++count;
-                if (count < int(terms.size())) end = std::min(end, terms[count].first);
-                for (; i + 16 <= end; i += 16)
-                    kernel.template apply<true, Path::Far>(g.data() + i, g.data() + i, inv.data() + (i - l), count, far);
+    for (int i = start; i < n;) {
+        while (count < k && terms[count].first <= i) ++count;
+        const int end = count == k ? n : terms[count].first;
+        for (; i + 16 <= end; i += 16) {
+            auto p = g.data() + i;
+            if constexpr (Mixed) {
+                // 区間内への参照は A G 側で処理する。H の計算中は未確定の 16 項を 0 にする。
+                alignas(32) Mint inv[16];
+                std::copy_n(p, 16, inv);
+                std::fill_n(p, 16, Mint(0));
+                kernel.template history<true>(p, taps.data(), count);
+                kernel.template apply<true, Path::Composed>(p, p + 16, inv);
+                kernel.template apply<false, Path::Composed>(p, p, nullptr);
             } else {
-                // 4096 は 16 の倍数なので、端数処理は最後の区間だけ。
-                for (; i + 16 <= end; i += 16) {
-                    kernel.template apply<true, Path::Composed>(state, state + 16, inv.data() + (i - l), 16);
-                    kernel.template apply<false, Path::Composed>(g.data() + i, state, inv.data() + (i - l), 16);
-                }
+                kernel.template history<false>(p, taps.data(), count);
             }
-            for (; i < end; ++i) {
-                unsigned long long sum = 0;
-                for (auto [j, x] : terms) {
-                    if (j > i) break;
-                    sum += 1ULL * x.val() * g[i - j].val();
-                }
-                g[i] = Mint(sum) * inv[i - l];
-            }
+        }
+        for (; i < end; ++i) {
+            g[i] *= sparse_fps_detail::dot(g.data() + i, terms.data(), count);
         }
     }
 }
 
-} // namespace sparse_fps_detail
 #endif
-
-namespace sparse_fps_detail {
 
 // j f_j を係数として保持。積和が 64 bit に収まる範囲では剰余をまとめる。
 template<class Mint>
@@ -309,10 +378,7 @@ void scalar(std::vector<Mint>& g, const std::vector<std::pair<int, Mint>>& a) {
                     }
                 } else {
                     for (; i < end; ++i) {
-                        Mint s = 0;
-                        for (int j = 0; j < active; ++j)
-                            s += a[j].second * g[i - a[j].first];
-                        g[i] = s * inv[i - l];
+                        g[i] = sparse_fps_detail::dot(g.data() + i, a.data(), active) * inv[i - l];
                     }
                 }
             }
@@ -326,11 +392,13 @@ void solve(std::vector<Mint>& g, const std::vector<std::pair<int, Mint>>& a) {
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(MODINT_PORTABLE)
     if constexpr (modular::detail::native<Mint> && sizeof(Mint) == 4 &&
                   std::is_trivially_copyable_v<Mint>) {
-        const bool nearby = a.back().first <= 16;
-        const bool separate = 16 <= a.front().first && a.front().first < 4096;
-        if (g.size() >= 4096 && a.size() <= 16 && (nearby || separate) &&
+        if (g.size() >= 1024 && a.front().first < 4096 &&
             Mint::mod() < (1 << 30) && (Mint::mod() & 1) && __builtin_cpu_supports("avx2")) {
-            sparse_fps_detail::dense(g, a);
+            // 逆元表を未計算の出力領域に置き、係数が決まるたびに上書きする。
+            modular::detail::inverse_sequence_avx2(g.data(), int(g.size()));
+            if (a.back().first <= 16) sparse_fps_detail::dense(g, int(g.size()), a);
+            else if (a.front().first >= 16) sparse_fps_detail::general<false>(g, a);
+            else sparse_fps_detail::general<true>(g, a);
             return;
         }
     }
