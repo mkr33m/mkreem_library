@@ -81,78 +81,183 @@ struct Trial : sparse_fps_detail::Block16 {
             }
         }
     }
-    template<int D, class Mint>
+    // s = hi*R + lo。先に v = inv/R (mod m) を求め、(hi*inv + lo*v)/R を計算する。
+    // v <= m、hi, lo < R より中間値は 2mR 未満、Montgomery 剰余後は 3m 未満。
+    __attribute__((target("avx2"), always_inline))
+    inline V divide(V s, V inv) const {
+        V v = _mm256_mul_epu32(_mm256_mul_epu32(inv, op.neg_inv), op.m);
+        // inv は下位 32 bit だけ使う。0 < inv < m より補正で必ず繰り上がる。
+        v = _mm256_add_epi64(_mm256_srli_epi64(v, 32), _mm256_set1_epi64x(1));
+        V z = _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(s, 32), inv),
+                                _mm256_mul_epu32(s, v));
+        return _mm256_add_epi64(z, _mm256_mul_epu32(_mm256_mul_epu32(z, op.neg_inv), op.m));
+    }
+    __attribute__((target("avx2"), always_inline))
+    inline V short_reduce(V s) const {
+        return _mm256_add_epi64(s, _mm256_mul_epu32(_mm256_mul_epu32(s, op.neg_inv), op.m));
+    }
+    template<bool Output, bool Fast, class Mint>
+    __attribute__((target("avx2"), always_inline))
+    inline void transform(Mint* dst, const Mint* src, const Mint* inv, int d) const {
+        V x[2]{}, y[2]{};
+        const Column* mat = Output ? right : left;
+        #pragma GCC unroll 16
+        for (int h = 0; h < (Output ? 16 : d); ++h) {
+            V w = _mm256_set1_epi32(src[Output ? h : -1-h].val());
+            for (int j = 0; j < 2; ++j) {
+                if (!Output || h < 8 * j + 4) x[j] = _mm256_add_epi64(x[j], _mm256_mul_epu32(mat[h].lo[j], w));
+                if (!Output || h < 8 * j + 8) y[j] = _mm256_add_epi64(y[j], _mm256_mul_epu32(mat[h].hi[j], w));
+            }
+        }
+        for (int j = 0; j < 2; ++j) {
+            V l,r;
+            if constexpr (!Output && Fast) {
+                V v = Mul::load(inv + 8*j);
+                l = divide(x[j], v);
+                r = divide(y[j], _mm256_srli_epi64(v,32));
+            } else {
+                l = Output ? short_reduce(x[j]) : reduce(x[j]);
+                r = Output && !j ? short_reduce(y[j]) : reduce(y[j]);
+            }
+            V z = _mm256_blend_epi32(_mm256_srli_epi64(l,32),r,0xaa);
+            if constexpr (!Output && !Fast) z = op.mul(z, Mul::load(inv+8*j));
+            else z = _mm256_min_epu32(z, _mm256_sub_epi32(z, _mm256_add_epi32(op.m, op.m)));
+            if constexpr(Output)
+                z = _mm256_permutevar8x32_epi32(z, _mm256_setr_epi32(0,2,4,6,1,3,5,7));
+            op.store(dst+8*j,z);
+        }
+    }
+    template<bool Fast, int D, class Mint>
     __attribute__((target("avx2")))
-    void split(Mint* dst, int n, const Mint* inv, unsigned* state) const {
-        for (int i=0; i<n; i+=16) {
+    void cube(Mint* dst, int n, const Mint* inv, int d) const {
+        for(int i=0;i<n;i+=16) {
             Mint tmp[16];
-            apply<true>(tmp, dst+i, inv+i, D);
-            apply<false>(dst+i, tmp, inv+i, 16);
+            transform<false,Fast>(tmp,dst+i,inv+i,i==0?1:(D?D:d));
+            transform<true,Fast>(dst+i,tmp,inv+i,16);
+        }
+    }
+    __attribute__((target("avx2")))
+    void rearrange() {
+        for(int h=0;h<16;++h) {
+            M a[16],b[16];
+            for(int j=0;j<2;++j) op.store(a+8*j,right[h].lo[j]);
+            for(int j=0;j<16;++j) b[(j&8) + 2*(j&3) + ((j&4)>>2)] = a[j];
+            pack(right[h],b);
         }
     }
 
 };
 struct Print : io::Output {
-    // 7〜9 桁なら上位の 1〜3 桁と、下位の 3 桁ずつを分けて書く。
-    template<class Mint>
-    void space(const std::vector<Mint>& a) {
-        char triple[4004];
-        for (int j = 0; j < 1000; ++j) {
-            triple[4 * j] = char('0' + j / 100);
-            triple[4 * j + 1] = char('0' + j / 10 % 10);
-            triple[4 * j + 2] = char('0' + j % 10);
-            triple[4 * j + 3] = ' ';
-        }
-        const int n = int(a.size());
-        for (int i = 0; i < n;) {
-            const int end = i + std::min(1024, n - i);
-            if (pos + 11 * (end - i) > int(sizeof(buf))) flush();
-            for (; i < end; ++i) {
-                const unsigned x = a[i].val();
-                if (x < 1000000) {
-                    if (x == 0) {
-                        std::memcpy(buf + pos, "0 ", 2);
-                        pos += 2;
-                    } else write(x, ' ');
-                    continue;
-                }
-                const unsigned h = x / 1000000, skip = (h < 100) + (h < 10);
-                char* p = buf + pos;
-                std::memcpy(p, triple + 4 * h + skip, 4);
-                p += 3 - skip;
-                std::memcpy(p, triple + 4 * (x / 1000 % 1000), 4);
-                std::memcpy(p + 3, triple + 4 * (x % 1000), 4);
-                pos += 10 - skip;
-            }
-        }
-        if (n) buf[pos - 1] = '\n';
+    // x < 10^9。4 桁の組を 2 桁ずつに分解して ASCII に変換する。
+    __attribute__((target("avx2"), always_inline))
+    static inline __m256i eight(__m256i x) {
+        auto q = _mm256_srli_epi64(_mm256_mul_epu32(x, _mm256_set1_epi32(3518437209U)), 45);
+        auto h = _mm256_srli_epi64(_mm256_mul_epu32(x, _mm256_set1_epi32(1441151881)), 57);
+        auto u = _mm256_or_si256(_mm256_slli_epi64(x, 32), q);
+        auto v = _mm256_or_si256(_mm256_slli_epi64(q, 32), h);
+        auto g = _mm256_sub_epi32(u, _mm256_mullo_epi32(v, _mm256_set1_epi32(10000)));
+        auto a = _mm256_srli_epi16(_mm256_mulhi_epu16(g, _mm256_set1_epi16(5243)), 3);
+        auto b = _mm256_sub_epi16(g, _mm256_mullo_epi16(a, _mm256_set1_epi16(100)));
+        auto c = _mm256_or_si256(a, _mm256_slli_epi32(b, 16));
+        auto t = _mm256_mulhi_epu16(c, _mm256_set1_epi16(6554));
+        return _mm256_add_epi16(_mm256_set1_epi16(0x3030),
+            _mm256_add_epi16(_mm256_slli_epi16(c, 8), _mm256_mullo_epi16(t, _mm256_set1_epi16(-2559))));
     }
-    template<class Mint>
-    void quad(const std::vector<Mint>& a) {
+    template<int Method,class Mint>
+    __attribute__((target("avx2")))
+    void format(const std::vector<Mint>& a) {
+        char tri[4004]{};
+        for(int i=0;i<1000;++i) {
+            std::memcpy(tri+4*i,digits+4*i+1,3);
+            tri[4*i+3]=' ';
+        }
         const int n = int(a.size());
         for (int i = 0; i < n;) {
             const int end = i + std::min(1024, n - i);
             if (pos + 11 * (end - i) > int(sizeof(buf))) flush();
-            for (; i < end; ++i) {
-                const unsigned x = a[i].val();
-                if (x < 10000000) {
-                    if (x == 0) {
-                        std::memcpy(buf + pos, "0 ", 2);
-                        pos += 2;
-                    } else write(x, ' ');
+            char* p = buf + pos;
+            if constexpr(Method == 2 || Method == 3) {
+                for(;i+4<=end;i+=4){
+                    unsigned v[4];
+                    for(int j=0;j<4;++j) v[j]=a[i+j].val();
+                    __m128i s; __builtin_memcpy(&s,v,16);
+                    const auto w=eight(_mm256_cvtepu32_epi64(s));
+                    unsigned long long packed[4];
+                    __builtin_memcpy(packed,&w,32);
+                    #pragma GCC unroll 4
+                    for(int j=0;j<4;++j) {
+                        unsigned x=v[j];
+                        const unsigned h=x/100000000;
+                        if constexpr(Method==2) {
+                            *p=char('0'+h);
+                            p+=h!=0;
+                            if(x<10000000){
+                                pos=int(p-buf);
+                                write(x,' ');
+                                p=buf+pos;
+                            } else {
+                                std::memcpy(p,packed+j,8);
+                                p[8]=' ';
+                                p+=9;
+                            }
+                        } else {
+                            if(x<10000000) {
+                                pos=int(p-buf);
+                                write(x,' ');
+                                p=buf+pos;
+                            } else {
+                                *p=char('0'+h);
+                                p+=h!=0;
+                                std::memcpy(p,packed+j,8);
+                                p[8]=' ';
+                                p+=9;
+                            }
+                        }
+                    }
+                }
+            }
+            for(;i<end;++i){
+                const unsigned x=a[i].val();
+                if (x < (Method==0?1000000:10000000)) {
+                    pos=int(p-buf);
+                    write(x, ' ');
+                    p=buf+pos;
                     continue;
                 }
-                const unsigned h = x / 100000000;
-                char* p = buf + pos;
-                *p = char('0' + h);
-                p += h != 0;
-                std::memcpy(p, digits + 4 * (x / 10000 % 10000), 4);
-                std::memcpy(p + 4, digits + 4 * (x % 10000), 4);
-                p[8]=' ';
-                pos += 9 + (h!=0);
+                if constexpr(Method==0){
+                    unsigned h=x/1000000,skip=(h<100)+(h<10);
+                    std::memcpy(p,tri+4*h+skip,4);
+                    p+=3-skip;
+                    std::memcpy(p,tri+4*(x/1000%1000),4);
+                    std::memcpy(p+3,tri+4*(x%1000),4);
+                    p+=7;
+                } else if constexpr(Method==4) {
+                    unsigned h=x/100000000;
+                    *p=char('0'+h);
+                    p+=h!=0;
+                    unsigned long long l,r;
+                    unsigned q=x/10000;
+                    unsigned A,B;
+                    std::memcpy(&A,digits+4*(q-h*10000),4);
+                    std::memcpy(&B,digits+4*(x-q*10000),4);
+                    l=A; r=B;
+                    l|=r<<32;
+                    std::memcpy(p,&l,8);
+                    p[8]=' ';
+                    p+=9;
+                } else {
+                    unsigned h=x/100000000;
+                    *p=char('0'+h);
+                    p+=h!=0;
+                    std::memcpy(p,digits+4*(x/10000%10000),4);
+                    std::memcpy(p+4,digits+4*(x%10000),4);
+                    p[8]=' ';
+                    p+=9;
+                }
             }
+            pos=int(p-buf);
         }
-        if (n) buf[pos - 1] = '\n';
+        if (n) buf[pos-1]='\n';
     }
 
 };
@@ -178,16 +283,19 @@ int main() {
         Array a(n-1);
         std::iota(a.begin(),a.end(),M(1));
         auto inv=batch_inv(a);
-        Trial direct;
+        Trial direct{};
         direct.prepare(b);
         t.prepare(b);
         t.compose<M>(d);
+        Trial a3=direct;
+        a3.rearrange();
+        for(int j=d;j<16;++j) a3.left[j]=Trial::Column{};
         Array g(n);
         g[0]=1;
         int len = (n-1)/16*16;
-        std::vector<int> order={0,1,2,3,4,5,6,7,8,9,10};
-        Bench table[11];
-        const char* names[]={"total","inverse","blocks","register","memory","delayedReg","delayedMem","constD","output","triple","quad"};
+        std::vector<int> order={0,1,2,3,4,5,6,7,8,9,10,11,12,13};
+        Bench table[14];
+        const char* names[]={"total","inverse","blocks","4row","4rowMul","fixed","fixedMul","memory","output","tri","quad","simd","simd2","quad64"};
         for(int r=0;r<rep;++r) {
             std::shuffle(order.begin(),order.end(),gen);
             for(int v : order) {
@@ -199,31 +307,38 @@ int main() {
                 if(v==1) {
                     for(int i=0;i<n-1;i+=4096) {
                         a.resize(std::min(n-1-i,4096));
-                        std::iota(a.begin(),a.end(),M(i+1));
+                        for(int j=0;j<int(a.size());++j) a[j]=M::raw(j+i+1);
                         auto tmp=batch_inv(a);
                         asm volatile(""::"r"(tmp.data()):"memory");
                     }
                 }
-                if(v==2 || v==7) {
+                if(v==2) {
                     int end = v==2?len+1:17;
                     for(int i=1;i<end;i+=16){
                         M tmp[16];
                         direct.apply<true>(tmp, g.data()+i, inv.data()+i-1,std::min(d,i));
                         direct.apply<false>(g.data()+i, tmp, inv.data()+i-1,16);
                     }
-                    if(v==7) {
-                        if(d==10) direct.split<10>(g.data()+17,len-16,inv.data()+16,state);
-                        if(d==16) direct.split<16>(g.data()+17,len-16,inv.data()+16,state);
-                        if(d==4) direct.split<4>(g.data()+17,len-16,inv.data()+16,state);
-                    }
                 }
-                if(v==3) t.chain<false,false>(g.data()+1,len,inv.data(),state);
-                if(v==4) t.chain<true,false>(g.data()+1,len,inv.data(),state);
-                if(v==5) t.chain<false,true>(g.data()+1,len,inv.data(),state);
-                if(v==6) t.chain<true,true>(g.data()+1,len,inv.data(),state);
+                if(v==3) a3.cube<false,0>(g.data()+1,len,inv.data(),d);
+                if(v==4) a3.cube<true,0>(g.data()+1,len,inv.data(),d);
+                if(v==5) {
+                    if(d==10) a3.cube<false,10>(g.data()+1,len,inv.data(),d);
+                    else if(d==4) a3.cube<false,4>(g.data()+1,len,inv.data(),d);
+                    else a3.cube<false,16>(g.data()+1,len,inv.data(),d);
+                }
+                if(v==6) {
+                    if(d==10) a3.cube<true,10>(g.data()+1,len,inv.data(),d);
+                    else if(d==4) a3.cube<true,4>(g.data()+1,len,inv.data(),d);
+                    else a3.cube<true,16>(g.data()+1,len,inv.data(),d);
+                }
+                if(v==7) t.chain<true,false>(g.data()+1,len,inv.data(),state);
                 if(v==8) printer.write_many(want,' ');
-                if(v==9) printer.space(want);
-                if(v==10) printer.quad(want);
+                if(v==9) printer.format<0>(want);
+                if(v==10) printer.format<1>(want);
+                if(v==11) printer.format<2>(want);
+                if(v==12) printer.format<3>(want);
+                if(v==13) printer.format<4>(want);
                 if(v>=8) printer.flush();
                 auto stop=Clock::now();
                 table[v].a[r]=std::chrono::duration<double,std::milli>(stop-start).count();
@@ -235,7 +350,7 @@ int main() {
             }
         }
         std::fprintf(stderr,"sparse-exp d=%d",d);
-        for(int v=0;v<=10;++v)std::fprintf(stderr," %s=%.3f",names[v],table[v].median());
+        for(int v=0;v<=13;++v)std::fprintf(stderr," %s=%.3f",names[v],table[v].median());
         std::fprintf(stderr,"\n");
     }
 }
