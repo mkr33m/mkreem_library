@@ -253,6 +253,30 @@ int main() {
     });
 
     constexpr int cap = 1 << 16;
+    // 整数の直後に NUL を含むバイト列を置き、先読み済みの部分と 64 KiB 境界をまたぐ。
+    {
+        std::string block(2 * cap + 37, '\0');
+        for (std::size_t i = 0; i < block.size(); ++i) block[i] = char(i % 251);
+        const std::string tail(" \0!", 3);
+        check_stream("17 " + block + "-29 " + tail, "17:" + block + "|-29;" + tail, [&](FastIO& io) {
+            int x;
+            assert(io.read(x) && x == 17);
+            io.write(x, ':');
+            std::string copy(block.size(), '?');
+            assert(io.read_bytes(copy.data(), 0) == 0 && copy.front() == '?');
+            assert(io.read_bytes(copy.data(), copy.size()) == copy.size() && copy == block);
+            io.write_bytes({});
+            io.write_bytes(copy);
+            io.put('|');
+            assert(io.read(x) && x == -29);
+            io.write(x, ';');
+            char buf[4] = {'?', '?', '?', '?'};
+            assert(io.read_bytes(buf, sizeof(buf)) == 3 && buf[3] == '?');
+            io.write_bytes(std::string_view(buf, 3));
+            assert(io.read_bytes(buf, 1) == 0);
+        });
+    }
+
     check_stream("", "", [](FastIO&) {});
     check_stream(std::string(cap + 1, '\t'), "", [](FastIO&) {});
     check_stream("-0 +0007 \r\n", "0 7\n", [](FastIO& io) {

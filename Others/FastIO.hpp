@@ -179,9 +179,10 @@ class FastIO {
     __attribute__((target("avx2")))
     bool read_wide_pair(T& a, U& b) {
         const char* q = input + pos;
+        // ASCII の数字・符号・空白では、33 を引くと空白の符号ビットだけが立つ。
         const auto limit = _mm256_set1_epi8(' ' + 1);
         const auto x = _mm256_loadu_si256((const __m256i*)q);
-        const unsigned lo = _mm256_movemask_epi8(_mm256_cmpgt_epi8(limit, x));
+        const unsigned lo = _mm256_movemask_epi8(_mm256_sub_epi8(x, limit));
         if ((lo & 15) == 10) {
             a = T(q[0] - '0');
             b = U(q[2] - '0');
@@ -189,7 +190,7 @@ class FastIO {
             return true;
         }
         const auto y = _mm256_loadu_si256((const __m256i*)(q + 16));
-        const unsigned hi = _mm256_movemask_epi8(_mm256_cmpgt_epi8(limit, y));
+        const unsigned hi = _mm256_movemask_epi8(_mm256_sub_epi8(y, limit));
         // 2 個の番兵を立て、区切りが足りないときも ctz(0) を避ける。
         const std::uint64_t mask = lo | (std::uint64_t(hi) << 16) | (3ULL << 48);
         const int i = __builtin_ctzll(mask), j = __builtin_ctzll(mask & (mask - 1));
@@ -575,6 +576,18 @@ public:
         return (read_one(xs) && ...);
     }
 
+    // 空白や NUL も区別せず、先読み済みの部分から順に取り出す。
+    std::size_t read_bytes(char* dst, std::size_t n) {
+        if (!n) return 0;
+        const std::size_t left = end - pos;
+        const std::size_t k = left < n ? left : n;
+        if (k) {
+            std::memcpy(dst, input + pos, k);
+            pos += int(k);
+        }
+        return k == n ? k : k + std::fread(dst + k, 1, n - k, in);
+    }
+
     // read(char&) は従来通り整数。こちらは空白を飛ばして 1 バイト読む。
     bool read_char(char& c) {
         if (!prepare()) return false;
@@ -604,15 +617,21 @@ public:
         used = int(p - output);
     }
 
-    void write(std::string_view s, char sep = '\n') {
-        while (!s.empty()) {
-            if (used >= capacity) drain();
-            const std::size_t room = capacity - used;
-            const std::size_t len = room < s.size() ? room : s.size();
-            std::memcpy(output + used, s.data(), len);
-            used += int(len);
-            s.remove_prefix(len);
+    // 区切りなし。大きな文字列は出力バッファを経由せずに書く。
+    void write_bytes(std::string_view s) {
+        if (s.empty()) return;
+        if (s.size() >= capacity) {
+            drain();
+            std::fwrite(s.data(), 1, s.size(), out);
+            return;
         }
+        if (s.size() > std::size_t(capacity - used)) drain();
+        std::memcpy(output + used, s.data(), s.size());
+        used += int(s.size());
+    }
+
+    void write(std::string_view s, char sep = '\n') {
+        write_bytes(s);
         put(sep);
     }
 
