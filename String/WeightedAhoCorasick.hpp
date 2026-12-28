@@ -97,30 +97,29 @@ public:
     T score(int v) const {
         assert(built);
         U sum = 0;
-        for (int i = ac.subtree_range(v).first + 1; i; i &= i - 1) sum += delta[i - 1];
+        for (int i = ac.in[v] + 1; i; i &= i - 1) sum += delta[i - 1];
         return T(sum);
     }
     template<class S>
     T count(const S& s) const {
-        int v = 0;
         const auto& text = aho_corasick_detail::sequence(s);
         assert(built);
         if constexpr (HasSize<std::remove_reference_t<decltype(text)>>::value) {
             // 長い本文では各点をその都度照会せず、Fenwick Tree の前置和を一括復元する。
-            if (delta.size() >= 32 && std::size_t(std::size(text)) / 2 >= delta.size()) {
+            const std::size_t n = std::size(text), states = delta.size();
+            if (states >= 32 && n >= (states + 1) / 2 && (n >= 1024 || n / 2 >= states)) {
                 std::vector<U> sums(delta.size() + 1, U(0));
                 for (std::size_t i = 1; i <= delta.size(); ++i) {
                     sums[i] = sums[i & (i - 1)];
                     sums[i] += delta[i - 1];
                 }
-                U result = sums[1];
-                for (auto x : text) {
-                    v = ac.step(v, x);
-                    result += sums[ac.subtree_range(v).first + 1];
-                }
+                U result = U(0);
+                // 文字列なら通常の AhoCorasick と同じ分割走査を共有する。
+                ac.tally(text, [&](int v) { result += sums[ac.in[v] + 1]; });
                 return T(result);
             }
         }
+        int v = 0;
         U result = U(score(0));
         for (auto x : text) {
             v = ac.step(v, x);

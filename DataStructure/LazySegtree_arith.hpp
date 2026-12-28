@@ -62,6 +62,8 @@ private:
 
 public:
     using lazy::lazy;
+    // 葉ごとに異なる端点が必要なので、同じ S を全葉に複製する初期化は禁止する。
+    LazySegtree_arith(int, const S&) = delete;
     LazySegtree_arith(int n)
         : lazy(std::in_place, checked_size(n), [](int i) { return leaf(i, 0); }) {}
     LazySegtree_arith(const std::vector<T>& values)

@@ -1,4 +1,5 @@
 #include "Math/ModInt.hpp"
+#include "Math/detail/modint_traits.hpp"
 #include <atcoder/modint>
 #include <cassert>
 #include <climits>
@@ -10,6 +11,9 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+
+static_assert(modular::detail::fixed<atcoder::modint998244353>);
+static_assert(modular::detail::dynamic<atcoder::modint>);
 
 using S = StaticModInt<12>;
 using D = DynamicModInt<>;

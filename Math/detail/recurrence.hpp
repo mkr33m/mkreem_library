@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -11,6 +12,12 @@
 #include "modint_traits.hpp"
 #include "../convolution.hpp"
 #include "../ModInt.hpp"
+
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && \
+        !defined(MKREEM_RECURRENCE_PORTABLE) && !defined(CONVOLUTION_PORTABLE) && !defined(MODINT_PORTABLE)
+#include <immintrin.h>
+#define MKREEM_RECURRENCE_DYNAMIC_AVX2
+#endif
 
 namespace recurrence_detail {
 using std::size_t;
@@ -40,10 +47,42 @@ constexpr size_t ntt_limit() {
     return 0;
 }
 
+#ifdef MKREEM_RECURRENCE_DYNAMIC_AVX2
+// 動的な法 m の内積を 4 レーンで集計する。1 回に 2 積 < F = m·2^32 を加える。
+// 加算後も 2F < 2^64。F の下位 32 bit は 0 なので上位だけの比較で [0,F) に戻せる。
+template<class T>
+__attribute__((target("avx2")))
+T wide_dot(const T* a, const T* b, size_t len) {
+    const auto limit = _mm256_set1_epi64x(U64(T::mod()) << 32);
+    auto sum = _mm256_setzero_si256();
+    while (len >= 8) {
+        __m256i x, y;
+        std::memcpy(&x, a, sizeof(x));
+        std::memcpy(&y, b, sizeof(y));
+        const auto hi = _mm256_mul_epu32(_mm256_srli_epi64(x, 32), _mm256_srli_epi64(y, 32));
+        sum = _mm256_add_epi64(sum, _mm256_add_epi64(_mm256_mul_epu32(x, y), hi));
+        sum = _mm256_min_epu32(sum, _mm256_sub_epi64(sum, limit));
+        a += 8;
+        b += 8;
+        len -= 8;
+    }
+    U64 lane[4];
+    std::memcpy(lane, &sum, sizeof(sum));
+    for (size_t i = 0; i < len; ++i) lane[i & 3] += U64(a[i].val()) * b[i].val();
+    return T(lane[0]) + T(lane[1]) + T(lane[2]) + T(lane[3]);
+}
+#endif
+
 // modint の積を 64 bit に収まる個数だけまとめてから剰余を取る。
 template<class T>
 T dot(const T* a, const T* b, size_t len) {
     if constexpr (mint<T>) {
+#ifdef MKREEM_RECURRENCE_DYNAMIC_AVX2
+        if constexpr (modular::detail::native<T> && modular::detail::dynamic<T> &&
+                      sizeof(T) == 4 && std::is_trivially_copyable_v<T>) {
+            if (len >= 128 && __builtin_cpu_supports("avx2")) return wide_dot(a, b, len);
+        }
+#endif
         const U64 mod = T::mod();
         const size_t block = mod <= 65536 ? 1u << 30 : mod <= 1000000009 ? 18 : 4;
         U64 s = 0;
@@ -64,6 +103,8 @@ T dot(const T* a, const T* b, size_t len) {
         return s;
     }
 }
+
+#undef MKREEM_RECURRENCE_DYNAMIC_AVX2
 
 // 符号付きの積は 2^22+1 項までに制限し、
 // 絶対値を 3 素数の積の 1/3 未満にして最上位の桁から符号を判定する。

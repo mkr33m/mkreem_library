@@ -580,6 +580,14 @@ void split_scan() {
                     ++total;
                 }
             }
+            WeightedAhoCorasick<4, 0> weighted;
+            for (int i = 0; i < int(p.size()); ++i) weighted.add(p[i], i - 3);
+            weighted.build();
+            long long expected = 0;
+            for (int i = 0; i < int(p.size()); ++i) expected += freq[i] * (i - 3);
+            check(weighted.count(text) == expected);
+            weighted.disable(1);
+            check(weighted.count(text) == expected + 2 * freq[1]);
             check(ac.count(text) == total && ac.count_each(text) == freq);
             check(ac.count(std::string_view(text)) == total);
             check(ac.count_distinct(text) == int(p.size()));

@@ -11,6 +11,7 @@
 #include <numeric>
 #include <random>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,16 @@ void check(bool value, int line) {
 #define CHECK(expr) check((expr), __LINE__)
 
 void arithmetic() {
+    using Assign = arith::LazySegtree_arith<int>;
+    using Add = arith_add::LazySegtree_arith<int>;
+    static_assert(!std::is_constructible_v<Assign, int, const arith::S&>);
+    static_assert(!std::is_constructible_v<Add, int, const arith_add::S&>);
+    Assign from_assign_leaves(std::vector<arith::S>{{0, 0, 0, 0, 1}, {0, 0, 0, 1, 2}});
+    Add from_add_leaves(std::vector<arith_add::S>{{0, 0, 1}, {0, 1, 2}});
+    from_assign_leaves.apply(0, 2, {1, 1});
+    from_add_leaves.apply(0, 2, {1, 1});
+    CHECK(from_assign_leaves.all_prod().sum == 3 && from_assign_leaves.get(1).sum == 2);
+    CHECK(from_add_leaves.all_prod().sum == 3 && from_add_leaves.get(1).sum == 2);
     for (int n = 0; n <= 60; ++n) {
         std::vector<long long> a(n);
         for (auto& x : a) x = int(rng() % 201) - 100;

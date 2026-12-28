@@ -1,4 +1,4 @@
-"""Keep reference-only dependencies out of the contest headers and Verify."""
+"""Keep reference-only dependencies out of the contest headers and examples."""
 from pathlib import Path
 import re
 
@@ -8,9 +8,9 @@ if (root / "ac-library").exists():
     raise SystemExit("Do not vendor the comparison library in the source tree")
 
 forbidden = re.compile(r'^\s*#\s*include\s*[<"](?:[^>"]*/)?(?:ac-library|atcoder)/')
-for folder in ("Algorithm", "DataStructure", "Geometry", "Graph", "Math", "Others", "String", "tests/verify"):
+for folder in ("Algorithm", "DataStructure", "Geometry", "Graph", "Math", "Others", "String", "tests/verify", "docs"):
     for path in (root / folder).rglob("*"):
-        if path.suffix not in {".hpp", ".cpp", ".h"}:
+        if path.suffix not in {".hpp", ".cpp", ".h", ".md"}:
             continue
         for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if forbidden.match(line):

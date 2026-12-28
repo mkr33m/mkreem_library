@@ -32,6 +32,8 @@ public:
     }
 };
 
+template<int, int, class> class WeightedAhoCorasick;
+
 namespace aho_corasick_detail {
 
 template<class S>
@@ -175,6 +177,7 @@ struct Dense {
 
 template<class Edges, bool Store, class Mapper>
 class Automaton {
+    template<int, int, class> friend class ::WeightedAhoCorasick;
     using Symbol = typename Edges::Symbol;
     struct Registration { int state, id, length; };
     Edges edges;
