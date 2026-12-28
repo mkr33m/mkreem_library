@@ -72,17 +72,26 @@ Vec multiply(const std::vector<T>& a, const std::vector<T>& b) {
     x.reserve(std::max(len, z));
     x.resize(z);
     std::transform(a.begin(), a.end(), x.begin(), read);
-    F::template transform<false, true>(x);
+    bool fused = false;
     if (&a == &b) {
-        for (U& v : x) v = W(v) * v % P;
+        fused = F::fused(x, x, n, n);
+        if (!fused) {
+            F::template transform<false, true>(x);
+            for (U& v : x) v = W(v) * v % P;
+        }
     } else {
         Vec y(z);
         std::transform(b.begin(), b.end(), y.begin(), read);
-        F::template transform<false, true>(y);
-        for (int i = 0; i < z; ++i) x[i] = W(x[i]) * y[i] % P;
+        fused = F::fused(x, y, n, m);
+        if (!fused) {
+            F::template transform<false, true>(x);
+            F::template transform<false, true>(y);
+            for (int i = 0; i < z; ++i) x[i] = W(x[i]) * y[i] % P;
+        }
     }
-    F::template transform<true, true>(x);
-    const U inv = power(z, P - 2, P);
+    if (!fused) F::template transform<true, true>(x);
+    // 8 項の直接積を使った場合は、合成の倍率 z/8 と Montgomery 還元を同時に補正する。
+    const U inv = fused ? (W(power(z / 8, P - 2, P)) << 32) % P : power(z, P - 2, P);
     x.resize(len);
     for (int i = 0; i < std::min(z, len); ++i) x[i] = W(x[i]) * inv % P;
     if (fold) {
