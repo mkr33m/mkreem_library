@@ -142,6 +142,13 @@ int main() {
     check_mod(4660046610375530309LL, LLONG_MIN, LLONG_MAX, 7540113804746346429LL);
     check_sums(UINT32_MAX, UINT32_MAX, 0, -1);
 
+    // 小さい法の表で使う全ての (m,a,b,n mod m) と長い反復を検査。
+    for (int m = 1; m <= 12; ++m) for (int a = 0; a < m; ++a) {
+        for (int b = 0; b < m; ++b) for (int d = 0; d < m; ++d) {
+            check_sums(2 * m + d, m, a, b);
+            check_sums(1LL * (UINT32_MAX / m - 1) * m + d, m, a, b);
+        }
+    }
     std::mt19937_64 rng(20261228);
     for (int i = 0; i < 12000; ++i) {
         const Int a = Int(rng()), b = Int(rng());

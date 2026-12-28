@@ -1,10 +1,37 @@
 #ifndef floor_sum_HPP
 #define floor_sum_HPP
 
+#include <array>
 #include <cassert>
 #include <cstdint>
 
 namespace math::detail {
+
+    // H(n) = 2F(n) - q(n-1) + n。m が小さくなったら、残りを周期 m で一括計算する。
+    // q = floor((an+b)/m)、r = (an+b) mod m とすると
+    // H(n+m) - H(n) = r + 2F(m) - a(m-1) + m-b。r は周期ごとに同じ。
+    inline constexpr int floor_table_limit = 12;
+    inline constexpr auto floor_table = [] {
+        constexpr int side = floor_table_limit * (floor_table_limit + 1) / 2;
+        std::array<std::uint16_t, side * side> table{};
+        int pos = 0;
+        for (int m = 1; m <= floor_table_limit; ++m) {
+            for (int a = 0; a < m; ++a) for (int b = 0; b < m; ++b) {
+                int f = 0;
+                for (int d = 0; d < m; ++d) {
+                    const int q = (a * d + b) / m;
+                    const int h = 2 * f - q * (d - 1) + d;
+                    assert(0 <= h && h < 256);
+                    table[pos++] = h;
+                    f += q;
+                }
+                const int step = 2 * f - a * (m - 1) + m - b;
+                assert(0 <= step && step < 256);
+                for (int d = 0; d < m; ++d) table[pos - m + d] |= step << 8;
+            }
+        }
+        return table;
+    }();
 
     // 0 <= a, b < m。両端 i = 0, n の余り b, r を持ち、反復内の除算を
     // 互いに独立な 32 bit の 3 組にする。2 * F <= n * (n - 1) < 2^64。
@@ -17,6 +44,12 @@ namespace math::detail {
         U q = y / m, r = y % m;
         W twice = W(q) * (n - 1) - n;
         do {
+            if (m <= floor_table_limit) {
+                // 法が m 未満のブロックは合計 1^3 + ... + (m-1)^3 個。
+                const U side = (m - 1) * m / 2;
+                const U entry = floor_table[side * side + (a * m + b) * m + n % m];
+                return (twice + (entry & 255) + W(n / m) * (r + (entry >> 8))) / 2;
+            }
             const U k = m / a, u = m % a;
             const U t = r / a, right = r % a;
             const U v = b / a, left = b % a;
