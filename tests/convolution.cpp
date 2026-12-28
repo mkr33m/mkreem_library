@@ -111,6 +111,24 @@ void check_large() {
     }
 }
 
+// 変換の段数の偶奇を変えながら根の表を拡張・再利用する。右辺が全て 1 なら
+// 32 bit 全域の入力でも区間和で各係数を独立に確認できる。
+template<unsigned Mod>
+void check_roots() {
+    for (int n : {256, 8192, 16384, 32768, 512, 256}) {
+        const auto a = values<unsigned>(n);
+        const vector<unsigned> b(n, 1);
+        const auto c = ::convolution<Mod>(a, b);
+        assert(int(c.size()) == 2 * n - 1);
+        ll sum = 0;
+        for (int i = 0; i < 2 * n - 1; ++i) {
+            if (i < n) sum += a[i];
+            else sum -= a[i - n];
+            assert(c[i] == sum % Mod);
+        }
+    }
+}
+
 void check_exact() {
     // 係数の符号が既知なら [0,P) または (-P,0]。ちょうど P に達すると次の法が必要。
     for (ll mod : {469762049LL, 469762049LL * 754974721}) {
@@ -152,6 +170,8 @@ void check_exact() {
 }
 
 int main() {
+    check_roots<65537>();
+    check_roots<998244353>();
     for (int n : {0, 1, 2, 7, 59, 60, 61, 64, 65, 128, 129, 511, 512, 513}) {
         check_mod<998244353>(n, n);
         check_mod<1000000007, ll>(n, n);
@@ -200,6 +220,8 @@ int main() {
     check_mint<998244353>(149, 364);
     check_mint<1000000007>(211, 311);
     check_move<998244353>(512, 512);
+    check_move<998244353>(256, 256);
+    check_move<998244353>(255, 233);
     check_move<998244353>(477, 499);
     check_move<998244353>(0, 75);
     check_move<998244353>(513, 493);

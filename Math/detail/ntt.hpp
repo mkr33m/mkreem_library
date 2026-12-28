@@ -123,7 +123,7 @@ class Ntt {
     CONVOLUTION_AVX2 static V mul(V x, V w, V q) {
         V even = _mm256_mul_epu32(x, q);
         V odd = _mm256_mul_epu32(_mm256_srli_epi64(x, 32), Uniform ? q : _mm256_srli_epi64(q, 32));
-        V hi = _mm256_blend_epi32(_mm256_srli_epi64(even, 32), odd, 0xaa);
+        V hi = _mm256_blend_epi32(_mm256_shuffle_epi32(even, 0xb1), odd, 0xaa);
         return _mm256_sub_epi32(_mm256_mullo_epi32(x, w),
                                 _mm256_mullo_epi32(hi, _mm256_set1_epi32(P)));
     }
@@ -199,7 +199,8 @@ class Ntt {
     // 下位 3 段を変換せず X^8 - w の剰余環で直接掛ける。
     struct Factor {
         U w, q;
-        explicit Factor(U v = 1) : w(v), q((W(v) << 32) / P) {}
+        Factor() {}  // resize 後に全要素を書き込む。
+        explicit Factor(U v) : w(v), q((W(v) << 32) / P) {}
         // 0 < w < P なので floor(2^32 (P-w)/P) は q のビット反転。
         Factor negative() const {
             Factor x;
@@ -208,6 +209,28 @@ class Ntt {
             return x;
         }
     };
+
+    // R = 2^32, c = floor(R² z/P)。表の各 x から w = xz mod P と
+    // Q = floor(Rw/P) を同時に作る。各 64 bit の下位が x、上位がその商。
+    CONVOLUTION_AVX2 static void extend(Factor* a, int n, U z) {
+        static_assert(sizeof(Factor) == 2 * sizeof(U));
+        const Factor hi(z), lo((W(z) << 32) % P);
+        const V high = _mm256_set1_epi32(hi.q), low = _mm256_set1_epi32(lo.q);
+        const V p = _mm256_set1_epi32(P), one = _mm256_set1_epi32(1);
+        for (int i = 0; i < n; i += 4) {
+            V x = get(a + i);
+            // x < R より q = floor(xc/R) mod R は Q または Q-1。
+            V q = _mm256_add_epi32(_mm256_mul_epu32(x, high),
+                                   _mm256_srli_epi64(_mm256_mul_epu32(x, low), 32));
+            // w は非零。t = (q+1)P は Rw の上下 P 未満の範囲にあり、
+            // 下位の最上位ビットが 1 なら t < Rw、すなわち q = Q-1。
+            V t = _mm256_mul_epu32(_mm256_add_epi32(q, one), p);
+            V inc = _mm256_srli_epi32(t, 31);
+            V w = _mm256_add_epi32(_mm256_srli_epi64(t, 32), inc);
+            q = _mm256_add_epi32(q, inc);
+            put(a + i + n, _mm256_blend_epi32(w, _mm256_slli_epi64(q, 32), 0xaa));
+        }
+    }
 
     // Shoup 乗算の入力 lo < P より hi < P(1 + P/2^32) < 5P/4。
     // 各積和は 10P^2 未満。還元後に P を足しても 7P/2 未満なので 2P を 1 回引けばよい。
@@ -228,14 +251,20 @@ class Ntt {
     }
 
     template<int I>
-    CONVOLUTION_AVX2 static void accumulate(V lo, V mid, V hi, const U* y, V prev, V& even, V& odd) {
+    CONVOLUTION_AVX2 __attribute__((always_inline)) static inline void accumulate(
+            V lo, V mid, V hi, const U* y, V prev, V& even, V& odd) {
         V w;
-        if constexpr (I == 4) w = mid;
+        // 積に使うのは各 64 bit の下位だけ。3, 7 は次の位置の上位から取り出せる。
+        if constexpr (I == 3) w = _mm256_srli_epi64(mid, 32);
+        else if constexpr (I == 7) w = _mm256_srli_epi64(hi, 32);
+        else if constexpr (I == 4) w = mid;
         else if constexpr (I < 4) w = _mm256_alignr_epi8(lo, mid, (4 - I) * 4);
         else w = _mm256_alignr_epi8(mid, hi, (8 - I) * 4);
         V t = _mm256_set1_epi32(y[I]);
         even = _mm256_add_epi64(even, _mm256_mul_epu32(t, w));
         odd = _mm256_add_epi64(odd, _mm256_mul_epu32(t, prev));
+        // 積和の再結合で多数の積が一度に生存し、レジスタからあふれるのを防ぐ。
+        if constexpr (I == 2 || I == 5) __asm__("" : "+x"(even), "+x"(odd));
         if constexpr (I < 7) accumulate<I + 1>(lo, mid, hi, y, w, even, odd);
     }
 
@@ -259,9 +288,10 @@ class Ntt {
         b = mul<true>(_mm256_add_epi32(Reverse ? _mm256_sub_epi32(b, a) : _mm256_sub_epi32(a, b), p2), w, q);
         a = _mm256_min_epu32(sum, _mm256_sub_epi32(sum, p2));
     }
+    template<bool Reduced = false>
     CONVOLUTION_AVX2 static void forward(V& a, V& b, V w, V q) {
         V p2 = _mm256_set1_epi32(2 * P);
-        V x = _mm256_min_epu32(a, _mm256_sub_epi32(a, p2));
+        V x = Reduced ? a : _mm256_min_epu32(a, _mm256_sub_epi32(a, p2));
         V y = mul<true>(b, w, q);
         // 乗算内の差を後続の和・差に展開すると命令が増えるので、ここで値を確定する。
         __asm__("" : "+x"(y));
@@ -324,8 +354,13 @@ class Ntt {
             put(a + j + 3 * h, d);
         }
     }
-    // 8 分割の先頭で上半分が全て 0 なら、最初の 2 分割の両側は同じ。
-    // 4 本を 1 回読み、回転因子だけが異なる 2 組の 4 分割を同時に作る。
+    // 右側は次段でそのまま Shoup 乗算するため、[0, 4P) のまま渡せる。
+    CONVOLUTION_AVX2 static void split(V& a, V& b) {
+        const V p2 = _mm256_set1_epi32(2 * P);
+        V sum = _mm256_add_epi32(a, b);
+        b = _mm256_add_epi32(_mm256_sub_epi32(a, b), p2);
+        a = _mm256_min_epu32(sum, _mm256_sub_epi32(sum, p2));
+    }
     template<bool Raw>
     CONVOLUTION_AVX2 static V input(const U* a) {
         V x = get(a);
@@ -339,6 +374,8 @@ class Ntt {
         }
         return x;
     }
+    // 8 分割の先頭で上半分が全て 0 なら、最初の 2 分割の両側は同じ。
+    // 4 本を 1 回読み、回転因子だけが異なる 2 組の 4 分割を同時に作る。
     template<bool Raw>
     CONVOLUTION_AVX2 static void first_eight(U* dst, const U* a, int h, const Factor* r) {
         const V zero = _mm256_setzero_si256();
@@ -350,15 +387,15 @@ class Ntt {
             V z = input<Raw>(a + j + 2 * h), d = input<Raw>(a + j + 3 * h);
             V s = x, t = y, u = z, v = d;
             step<true, 0>(s, u, zero, zero);
-            step<true, 0>(t, v, zero, zero);
+            split(t, v);
             step<true, 0>(s, t, zero, zero);
-            forward(u, v, w, q);
+            forward<true>(u, v, w, q);
             put(dst + j, s);
             put(dst + j + h, t);
             put(dst + j + 2 * h, u);
             put(dst + j + 3 * h, v);
-            forward(x, z, w, q);
-            forward(y, d, w, q);
+            forward<true>(x, z, w, q);
+            forward<true>(y, d, w, q);
             forward(x, y, w2, q2);
             forward(z, d, w3, q3);
             put(dst + j + 4 * h, x);
@@ -400,24 +437,26 @@ class Ntt {
             finish(a + j + 3 * h, 4 * h, d, e, sw, sq);
         }
     }
-    // 初段の 3 つの係数は 1。上半分が零なら加減算も不要。
-    CONVOLUTION_AVX2 static void first(U* a, int h, int size, Factor f) {
+    // 初段の 3 つの係数は 1。上半分が零なら最初の加減算を省き、
+    // 入力を 2 本だけ読む。生の uint32_t もここで縮約できる。
+    template<bool Half = false, bool Raw = false>
+    CONVOLUTION_AVX2 static void first(U* dst, const U* a, int h, Factor f) {
         V w = _mm256_set1_epi32(f.w), q = _mm256_set1_epi32(f.q);
         for (int j = 0; j < h; j += 8) {
-            V x = get(a + j), y = get(a + j + h);
+            V x = input<Raw>(a + j), y = input<Raw>(a + j + h);
             V z = x, d = y;
-            if (size > 2 * h) {
+            if constexpr (!Half) {
                 z = get(a + j + 2 * h);
                 d = get(a + j + 3 * h);
                 step<true, 0>(x, z, w, q);
-                step<true, 0>(y, d, w, q);
+                split(y, d);
             }
             step<true, 0>(x, y, w, q);
-            forward(z, d, w, q);
-            put(a + j, x);
-            put(a + j + h, y);
-            put(a + j + 2 * h, z);
-            put(a + j + 3 * h, d);
+            forward<true>(z, d, w, q);
+            put(dst + j, x);
+            put(dst + j + h, y);
+            put(dst + j + 2 * h, z);
+            put(dst + j + 3 * h, d);
         }
     }
 
@@ -450,8 +489,8 @@ class Ntt {
         if (n > 4096) {
             int h = n / 4;
             if (k == 0) {
-                first(a, h, n, r[1]);
-                if (a != b) first(b, h, n, r[1]);
+                first(a, a, h, r[1]);
+                if (a != b) first(b, b, h, r[1]);
             } else {
                 four<false>(a, h, k, r);
                 if (a != b) four<false>(b, h, k, r);
@@ -570,10 +609,12 @@ public:
             const int start = std::max(1, int(storage.size()) - 2);
             if (start < n / 16) storage.resize(n / 16 + 2);
             Factor* r = storage.data() + 2;
+            if (start == 1) r[0] = Factor(1);
             for (int j = start, k = __builtin_ctz(start); j < n / 16; j *= 2, ++k) {
                 U z = base[k];
-                for (int i = 0; i < j; ++i) {
-                    r[i + j] = Factor(W(r[i].w) * z % P);
+                if (j >= 16) extend(r, j, z);
+                else {
+                    for (int i = 0; i < j; ++i) r[i + j] = Factor(W(r[i].w) * z % P);
                 }
             }
             r[-1] = Factor(P - 1);
@@ -592,8 +633,13 @@ public:
                 return;
             }
             const int h = n / 4;
-            first(a, h, na, r[1]);
-            if (a != b) first(b, h, nb, r[1]);
+            auto begin = [&](U* dst, const U* src, int size) {
+                if (src) first<true, true>(dst, src, h, r[1]);
+                else if (size <= 2 * h) first<true>(dst, dst, h, r[1]);
+                else first(dst, dst, h, r[1]);
+            };
+            begin(a, src_a, na);
+            if (a != b) begin(b, src_b, nb);
             for (int i = 0; i < 4; ++i)
                 chunks(a + i * h, b + i * h, h, i, r);
             merge_zero<true>(a, h, r[1].negative());
