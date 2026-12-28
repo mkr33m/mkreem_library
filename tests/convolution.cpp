@@ -96,6 +96,19 @@ void check_large() {
 }
 
 void check_exact() {
+    // 係数の符号が既知なら [0,P) または (-P,0]。ちょうど P に達すると次の法が必要。
+    for (ll mod : {469762049LL, 469762049LL * 754974721}) {
+        for (ll v : {mod / 2, mod / 2 + 1, mod - 1, mod, mod + 1}) {
+            for (ll sign : {-1LL, 1LL}) {
+                vector<ll> a(130), b(129);
+                a[0] = v * sign;
+                b[128] = -1;
+                assert(::convolution_ll(a, b) == naive(a, b, 0));
+                a.back() = -sign;
+                assert(::convolution_ll(a, b) == naive(a, b, 0));
+            }
+        }
+    }
     for (ll d : {0LL, 100LL, 100000LL}) {
         vector<ll> a(193, -d), b(193, d);
         assert(::convolution_ll(a, b) == naive(a, b, 0));
@@ -142,6 +155,16 @@ int main() {
     check_mod<998244353>(1357, 667);
     check_mod<998244353>(1800, 1800);
     check_mod<1000000007, unsigned>(1345, 1030);
+    // 0 列、1・2・3 素数、正規化が必要な列、SIMD の端数。
+    for (unsigned limit : {0u, 30u, 10000u, 1000000006u, UINT_MAX}) {
+        vector<unsigned> a(1379), b(1257);
+        for (auto& v : a) v = rng() % (1ULL + limit);
+        for (auto& v : b) v = rng() % (1ULL + limit);
+        a.front() = b.back() = limit;
+        assert(::convolution<1000000007>(a, b) == naive(a, b, 1000000007));
+        assert(::convolution<1000000007>(a, a) == naive(a, a, 1000000007));
+    }
+    check_mod<1073741823, unsigned>(1339, 1238);
     check_mod<2>(182, 293);
     check_mod<257>(128, 129);
     check_mod<257>(129, 129);

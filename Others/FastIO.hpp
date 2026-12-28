@@ -12,6 +12,10 @@
 #include <type_traits>
 #include <vector>
 
+#if defined(__x86_64__) && defined(__BYTE_ORDER__) && (defined(__GNUC__) || defined(__clang__))
+#include <immintrin.h>
+#endif
+
 // 空白区切りの十進整数・文字列用。別の入出力処理とは混在させない。
 class FastIO {
     static constexpr int capacity = 1 << 16;
@@ -97,8 +101,75 @@ class FastIO {
         }
     }
 
+#if defined(__x86_64__) && defined(__BYTE_ORDER__) && (defined(__GNUC__) || defined(__clang__))
+    __attribute__((target("avx2")))
+    bool read_batch(std::vector<unsigned>& a) {
+        unsigned* p = a.data();
+        std::size_t left = a.size();
+        // n 桁を 16 バイトの右端に寄せる。上位ビットが立つ要素は shuffle で 0 になる。
+        static constexpr signed char shifts[26] = {
+            -16,-15,-14,-13,-12,-11,-10,-9,-8,-7,-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6,7,8,9
+        };
+        while (left >= 4) {
+            if (end - pos >= 64) {
+                const char* q = input + pos;
+                const auto x = _mm256_loadu_si256((const __m256i*)q);
+                const auto y = _mm256_loadu_si256((const __m256i*)(q + 32));
+                const auto zero = _mm256_set1_epi8('0');
+                const unsigned lo = _mm256_movemask_epi8(_mm256_cmpgt_epi8(zero, x));
+                const unsigned hi = _mm256_movemask_epi8(_mm256_cmpgt_epi8(zero, y));
+                // 最大 44 バイト。末尾に番兵を立て、区切りが不足しても ctz(0) を避ける。
+                std::uint64_t mask = lo | (std::uint64_t(hi) << 32) | (15ULL << 60);
+                const int i = __builtin_ctzll(mask);
+                mask &= mask - 1;
+                const int j = __builtin_ctzll(mask);
+                mask &= mask - 1;
+                const int k = __builtin_ctzll(mask);
+                const int l = __builtin_ctzll(mask & (mask - 1));
+                if (unsigned(i - 1) < 10 && unsigned(j - i - 2) < 10 &&
+                    unsigned(k - j - 2) < 10 && unsigned(l - k - 2) < 10) {
+                    auto u = _mm256_inserti128_si256(x, _mm_loadu_si128((const __m128i*)(q + i + 1)), 1);
+                    auto v = _mm256_set_m128i(_mm_loadu_si128((const __m128i*)(q + k + 1)),
+                                              _mm_loadu_si128((const __m128i*)(q + j + 1)));
+                    auto s = _mm256_set_m128i(_mm_loadu_si128((const __m128i*)(shifts + (j - i - 1))),
+                                              _mm_loadu_si128((const __m128i*)(shifts + i)));
+                    auto t = _mm256_set_m128i(_mm_loadu_si128((const __m128i*)(shifts + (l - k - 1))),
+                                              _mm_loadu_si128((const __m128i*)(shifts + (k - j - 1))));
+                    u = _mm256_shuffle_epi8(_mm256_sub_epi8(u, zero), s);
+                    v = _mm256_shuffle_epi8(_mm256_sub_epi8(v, zero), t);
+                    // 2・4・8 桁ずつまとめ、上位 2 桁と下位 8 桁を合成する。
+                    auto u2 = _mm256_maddubs_epi16(u, _mm256_set1_epi16(0x010a));
+                    auto v2 = _mm256_maddubs_epi16(v, _mm256_set1_epi16(0x010a));
+                    auto u4 = _mm256_madd_epi16(u2, _mm256_set1_epi32(0x10064));
+                    auto v4 = _mm256_madd_epi16(v2, _mm256_set1_epi32(0x10064));
+                    auto w = _mm256_madd_epi16(_mm256_packs_epi32(u4, v4), _mm256_set1_epi32(0x12710));
+                    auto z = _mm256_add_epi32(_mm256_mullo_epi32(w, _mm256_set1_epi32(100000000)),
+                                              _mm256_srli_epi64(w, 32));
+                    const auto order = _mm256_setr_epi32(0, 4, 2, 6, 0, 0, 0, 0);
+                    _mm_storeu_si128((__m128i*)p, _mm256_castsi256_si128(_mm256_permutevar8x32_epi32(z, order)));
+                    pos += l + 1;
+                    p += 4;
+                    left -= 4;
+                    continue;
+                }
+            }
+            // 連続する空白、+ 符号、先頭の 0 が多い数、バッファ境界。
+            if (!read_one(*p++)) return false;
+            --left;
+        }
+        while (left--) if (!read_one(*p++)) return false;
+        return true;
+    }
+#endif
+
     template<class T>
-    bool read_one(std::vector<T>& a) { return read_range(a); }
+    bool read_one(std::vector<T>& a) {
+#if defined(__x86_64__) && defined(__BYTE_ORDER__) && (defined(__GNUC__) || defined(__clang__))
+        if constexpr (std::is_same_v<T, unsigned>)
+            if (a.size() >= 32 && __builtin_cpu_supports("avx2")) return read_batch(a);
+#endif
+        return read_range(a);
+    }
     template<class T, std::size_t N>
     bool read_one(std::array<T, N>& a) { return read_range(a); }
     template<class T, std::size_t N>
@@ -128,6 +199,43 @@ class FastIO {
         }
     }
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && defined(__GNUC__) && __SIZEOF_INT__ == 4
+    static char* decimal32(char* p, unsigned x) {
+        static constexpr auto groups = [] {
+            std::array<std::uint32_t, 10000> tab{};
+            for (unsigned i = 0; i < 10000; ++i)
+                tab[i] = 0x30303030u + i / 1000 + (i / 100 % 10 << 8)
+                    + (i / 10 % 10 << 16) + (i % 10 << 24);
+            return tab;
+        }();
+        // 最上位ビットごとに十進の桁数は高々 2 通り。10 の冪を境に桁上がりさせる。
+        static constexpr auto digits = [] {
+            std::array<std::uint64_t, 32> tab{};
+            std::uint64_t base = 10, len = 1;
+            for (int i = 0; i < 32; ++i) {
+                if ((1ULL << i) >= base) {
+                    base *= 10;
+                    ++len;
+                }
+                tab[i] = ((len + 1) << 32) - (base < (1ULL << 32) ? base : (1ULL << 32));
+            }
+            return tab;
+        }();
+        const unsigned n = (digits[31 - __builtin_clz(x | 1)] + x) >> 32;
+        if (x < 10000) {
+            auto part = groups[x] >> ((4 - n) * 8);
+            std::memcpy(p, &part, 4);
+        } else {
+            const auto low = groups[x % 10000], mid = groups[x / 10000 % 10000];
+            const std::uint64_t upper = (std::uint64_t(mid) << 32) | groups[x / 100000000];
+            auto front = upper >> ((12 - n) * 8);
+            std::memcpy(p, &front, 8);
+            std::memcpy(p + n - 4, &low, 4);
+        }
+        return p + n;
+    }
+#endif
+
 public:
     explicit FastIO(std::FILE* in = stdin, std::FILE* out = stdout) : in(in), out(out) {}
     FastIO(const FastIO&) = delete;
@@ -156,7 +264,12 @@ public:
     void write(T x, char sep = '\n') {
         static_assert(std::is_integral_v<T> && sizeof(T) <= 8 && !std::is_same_v<T, bool>);
         if (capacity - used < 22) drain();
-        auto p = std::to_chars(output + used, output + capacity, x).ptr;
+        char* p;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && defined(__GNUC__) && __SIZEOF_INT__ == 4
+        if constexpr (std::is_unsigned_v<T> && sizeof(T) <= 4) p = decimal32(output + used, x);
+        else
+#endif
+            p = std::to_chars(output + used, output + capacity, x).ptr;
         *p++ = sep;
         used = int(p - output);
     }
@@ -175,6 +288,28 @@ public:
 
     template<class Range>
     void write_range(const Range& a, char sep = ' ', char last = '\n') {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && defined(__GNUC__) && __SIZEOF_INT__ == 4
+        if constexpr (std::is_same_v<Range, std::vector<unsigned>>) {
+            if (a.empty()) return put(last);
+            const unsigned* p = a.data();
+            std::size_t n = a.size();
+            while (n) {
+                if (capacity - used < 11) drain();
+                const std::size_t room = (capacity - used) / 11;
+                const std::size_t k = n < room ? n : room;
+                char* buffer = output + used;
+                for (std::size_t j = 0; j < k; ++j) {
+                    buffer = decimal32(buffer, p[j]);
+                    *buffer++ = sep;
+                }
+                p += k;
+                n -= k;
+                used = int(buffer - output);
+            }
+            output[used - 1] = last;
+            return;
+        }
+#endif
         using std::begin;
         using std::end;
         auto i = begin(a), stop = end(a);
