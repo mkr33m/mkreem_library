@@ -137,7 +137,7 @@ void check_large_batch() {
     std::mt19937 rng(m);
     std::vector<M> a{1, -1};
     a.reserve(65001);
-    for (std::size_t n : {31, 32, 33, 64, 127, 128, 129, 511, 512, 513, 543, 1000, 2048,
+    for (std::size_t n : {31, 32, 33, 63, 64, 65, 71, 72, 79, 80, 87, 88, 95, 96, 127, 128, 129, 511, 512, 513, 543, 1000, 2048,
                           4095, 4096, 4097, 30000, 65001}) {
         while (a.size() < n) {
             const unsigned v = rng() % m;
@@ -162,6 +162,9 @@ void check_pair(unsigned a, unsigned b) {
     assert((x + y).val() == (a + b) % m);
     assert((x - y).val() == (a + m - b) % m);
     assert((x * y).val() == (U64(a) * b) % m);
+    M t = x;
+    assert((t += y) == x + y && (t -= y) == x);
+    assert((t *= y) == x * y);
     assert(a + y == x + b && a - y == x - b && a * y == x * b);
     M z = x;
     assert(z++ == x && z.val() == (a + 1) % m);
@@ -181,10 +184,19 @@ void check_pair(unsigned a, unsigned b) {
         assert(*inv == y.inv() && y.pow(-3) == inv->pow(3));
         assert((U64(y.inv().val()) * b) % m == 1 % m);
         assert((x / y).val() == (ax / ay).val());
+        assert((t /= y) == x);
         assert(a / y == x / b);
         z = y;
         assert((z /= z) == 1);
     }
+}
+
+// 最大の法での繰り上がり・繰り下がりと、互除法が長く続く連続 Fibonacci 数。
+template<class M, class A>
+void check_edges() {
+    const unsigned m = M::mod();
+    const unsigned v[] = {0, 1 % m, m / 2, (m / 2 + 1) % m, m - 1, 1134903170u % m};
+    for (unsigned a : v) for (unsigned b : v) check_pair<M, A>(a, b);
 }
 
 template<int m>
@@ -194,13 +206,26 @@ void check_static(std::mt19937_64& rng) {
     check_constructors<M>();
     check_powers_and_batch<M>();
     check_large_batch<M>();
-    check_pair<M, A>(0, 0);
-    check_pair<M, A>(0, m - 1);
-    check_pair<M, A>(m - 1, m - 1);
+    check_edges<M, A>();
     for (int i = 0; i < 1000; ++i) {
         const U64 a = rng(), b = rng();
         assert(M(a).val() == a % m);
         check_pair<M, A>(a % m, b % m);
+    }
+}
+
+// 0 番の番兵と、通常の一括逆元との一致を独立した整数の積でも検算。
+template<class M>
+void check_table(int n) {
+    const auto t = inverse_table<M>(n);
+    assert(t.size() == std::size_t(n + 1) && t[0].val() == 0);
+    if (!n) return;
+    std::vector<M> a(n);
+    std::iota(a.begin(), a.end(), M::raw(1));
+    const auto b = batch_inv(a);
+    for (int i = 1; i <= n; ++i) {
+        assert(t[i] == b[i - 1] && t[i].val() < unsigned(M::mod()));
+        assert(U64(i) * t[i].val() % M::mod() == 1);
     }
 }
 
@@ -212,6 +237,11 @@ int main() {
     check_static<998244353>(rng);
     check_static<1000000007>(rng);
     check_static<INT_MAX>(rng);
+    for (int n = 511; n <= 544; ++n) check_table<ModInt998244353>(n);
+    for (int n : {0, 1, 31, 32, 33, 127, 128, 129, 4095, 4096, 4097, 65536}) {
+        check_table<ModInt998244353>(n);
+        check_table<StaticModInt<INT_MAX>>(n);
+    }
     check_large_batch<StaticModInt<(1 << 30) - 1>>();
     check_large_batch<StaticModInt<(1 << 30) + 1>>();
 
@@ -219,6 +249,18 @@ int main() {
     assert(D::mod() == 998244353);
     DynamicModInt<42>::set_mod(17);
     const DynamicModInt<42> keep = -1;
+    D::set_mod(1009 * 1013);
+    check_table<D>(1008); // 合成数でも、この範囲には非可逆元がない。
+    D::set_mod(65537);
+    check_table<D>(65536);
+    for (int m = 1; m <= 129; ++m) {
+        D::set_mod(m);
+        for (int x = 0; x < m; ++x) {
+            auto v = D::raw(x).try_inv();
+            assert(bool(v) == (std::gcd(x, m) == 1));
+            if (v) assert(U64(v->val()) * x % m == 1u % m);
+        }
+    }
     for (int m = 1; m <= 32; ++m) {
         D::set_mod(m);
         A::set_mod(m);
@@ -232,13 +274,15 @@ int main() {
         }
     }
     for (int m : {1, 2, 256, 998244353, 1000000007, (1 << 30) - 1, 1 << 30, (1 << 30) + 1,
-                  2000000000, INT_MAX - 1, INT_MAX, 999999999, 998244353}) {
+                  1836311903, 2000000000, INT_MAX - 1, INT_MAX, 999999999, 998244353}) {
         D::set_mod(m);
         A::set_mod(m);
         check_constructors<D>();
         check_powers_and_batch<D>();
         check_large_batch<D>();
-        check_pair<D, A>(m - 1, m - 1);
+        check_edges<D, A>();
+        if (m <= 2) check_table<D>(m - 1);
+        if (m == 998244353 || m == INT_MAX) check_table<D>(65537);
     }
     for (int i = 0; i < 20000; ++i) {
         const int m = 1 + int(rng() % INT_MAX);
@@ -246,6 +290,9 @@ int main() {
         A::set_mod(m);
         const U64 a = rng(), b = rng();
         assert(D::mod() == m && D(a).val() == a % m);
+        const long long x = static_cast<long long>(rng() >> 1);
+        for (long long y : {x, -x, LLONG_MIN, LLONG_MAX})
+            assert(D(y).val() == unsigned((y % m + m) % m));
         const U128 wide = (U128(a) << 64) | b;
         assert(D(wide).val() == wide % m);
         const I128 negative = -I128(wide >> 1);

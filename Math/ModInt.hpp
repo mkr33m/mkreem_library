@@ -72,8 +72,11 @@ protected:
             // m の倍数を足して符号付き除算と符号による分岐を避ける。
             return reduce(U64(x) + (U64(m) << 32));
         } else {
-            const unsigned r = reduce(x < 0 ? -U64(x) : U64(x));
-            return x < 0 && r ? m - r : r;
+            // 符号付き 64 bit の近似商を最近整数に丸める。逆数の誤差は
+            // 2^-64 以下、|x| <= 2^63 より -m <= x - q*m < m。
+            const U128 z = U128(x) * reciprocal + (U128(1) << 63);
+            const unsigned r = unsigned(x) - unsigned(z >> 64) * m;
+            return r + ((r >> 31) ? m : 0);
         }
     }
 public:
@@ -85,18 +88,44 @@ public:
     }
 };
 
+// a > b > 0、p*a - q*b = 1 となる非負の p,q。互いに素でなければ (0,0)。
+// 小さい余りに対する Euclid 法の末尾をまとめて処理する。
+struct BezoutTable {
+    static constexpr unsigned limit = 128;
+    struct Pair { unsigned char p, q; };
+    Pair pairs[limit * (limit - 1) / 2]{};
+
+    static constexpr unsigned index(unsigned a, unsigned b) { return a * (a - 1) / 2 + b - 1; }
+    constexpr BezoutTable() {
+        for (unsigned a = 2; a < limit; ++a) {
+            pairs[index(a, 1)] = {1, static_cast<unsigned char>(a - 1)};
+            for (unsigned b = 2; b < a; ++b) {
+                const unsigned r = a % b;
+                if (!r) continue;
+                const auto [p, q] = pairs[index(b, r)];
+                if (p) pairs[index(a, b)] = {static_cast<unsigned char>(b - q),
+                                              static_cast<unsigned char>(a - p - q * (a / b))};
+            }
+        }
+    }
+};
+inline constexpr BezoutTable bezout{};
+
 // a ≡ -u*x, b ≡ v*x (mod m)。係数の絶対値は m 以下。逆元がなければ m。
 constexpr unsigned inverse(unsigned x, unsigned m) {
     if (!x) return m == 1 ? 0 : m;
     unsigned a = m, b = x, u = 0, v = 1;
-    while (b > 1) {
+    while (a >= BezoutTable::limit && b > 1) {
         u += a / b * v;
         a %= b;
         if (a <= 1) return a ? m - u : m;
         v += b / a * u;
         b %= a;
     }
-    return b ? v : m;
+    if (b <= 1) return b ? v : m;
+    const auto [p, q] = bezout.pairs[BezoutTable::index(a, b)];
+    // a*v + b*u = m、p <= b、q < a より u*p + v*q <= m。
+    return m - (u * p + v * q);
 }
 
 template<class Policy>
@@ -234,44 +263,54 @@ using ModInt1000000007 = modular::modint1000000007;
 using ModInt = modular::modint;
 
 namespace modular::detail {
-template<class Mint>
-void batch_scalar(const Mint* a, Mint* b, std::size_t n) {
-    // 6 本の累積積を独立に進め、長い乗算の依存を切る。端数は先頭の列に足す。
+template<class Mint, class Sequence>
+void batch_scalar(const Sequence& a, Mint* b, std::size_t n) {
+    // 6 本の累積積を独立に進め、長い乗算の依存を切る。端数も独立に処理する。
     constexpr std::size_t width = 6;
-    const std::size_t k = n < width ? n : width;
+    if (n < width) {
+        b[0] = a[0];
+        for (std::size_t j = 1; j < n; ++j) b[j] = b[j - 1] * a[j];
+        auto inv = b[n - 1].inv();
+        for (std::size_t j = n; j-- > 1;) {
+            b[j] = b[j - 1] * inv;
+            inv *= a[j];
+        }
+        b[0] = inv;
+        return;
+    }
     Mint p[width], q[width];
-    for (std::size_t j = 0; j < k; ++j) p[j] = a[j];
-    std::size_t i = k;
+    for (std::size_t j = 0; j < width; ++j) p[j] = a[j];
+    std::size_t i = width;
     for (; i + width <= n; i += width) {
         for (std::size_t j = 0; j < width; ++j) {
             b[i + j] = p[j];
             p[j] *= a[i + j];
         }
     }
-    for (std::size_t j = i; j < n; ++j) {
-        b[j] = p[0];
-        p[0] *= a[j];
+    for (std::size_t j = 0; j < n - i; ++j) {
+        b[i + j] = p[j];
+        p[j] *= a[i + j];
     }
-    // 各列の総積の逆元をまとめて求める。
-    q[0] = 1;
-    for (std::size_t j = 1; j < k; ++j) q[j] = q[j - 1] * p[j - 1];
-    Mint inv = (q[k - 1] * p[k - 1]).inv();
-    for (std::size_t j = k; j-- > 0;) {
-        q[j] *= inv;
-        inv *= p[j];
+    // 6 列の総積を 3 段でまとめ、逆順にたどって各列の逆元を復元する。
+    const Mint u = p[0] * p[1], v = p[2] * p[3], w = p[4] * p[5];
+    const Mint t = u * v, inv = (t * w).inv();
+    const Mint it = inv * w, iw = inv * t;
+    const Mint iu = it * v, iv = it * u;
+    q[0] = iu * p[1]; q[1] = iu * p[0];
+    q[2] = iv * p[3]; q[3] = iv * p[2];
+    q[4] = iw * p[5]; q[5] = iw * p[4];
+    for (std::size_t j = 0; j < n - i; ++j) {
+        b[i + j] *= q[j];
+        q[j] *= a[i + j];
     }
-    for (std::size_t j = n; j-- > i;) {
-        b[j] *= q[0];
-        q[0] *= a[j];
-    }
-    while (i > k) {
+    while (i > width) {
         i -= width;
         for (std::size_t j = 0; j < width; ++j) {
             b[i + j] *= q[j];
             q[j] *= a[i + j];
         }
     }
-    for (std::size_t j = 0; j < k; ++j) b[j] = q[j];
+    for (std::size_t j = 0; j < width; ++j) b[j] = q[j];
 }
 
 #ifdef MODINT_USE_AVX2
@@ -297,6 +336,19 @@ struct BatchMul {
         y = _mm256_add_epi64(y, _mm256_mul_epu32(_mm256_mul_epu32(y, neg_inv), m));
         return _mm256_blend_epi32(_mm256_srli_epi64(x, 32), y, 0xaa);
     }
+    // 4 個を 64 bit 幅で保持する場合。返り値は各レーンの下位 32 bit。
+    __attribute__((target("avx2"), always_inline))
+    V mul4(V a, V b) const {
+        V x = _mm256_mul_epu32(a, b);
+        V t = _mm256_mul_epu32(_mm256_mul_epu32(x, neg_inv), m);
+        return _mm256_srli_epi64(_mm256_add_epi64(x, t), 32);
+    }
+    __attribute__((target("avx2"), always_inline))
+    static V widen(const void* p) {
+        __m128i x;
+        __builtin_memcpy(&x, p, sizeof(x));
+        return _mm256_cvtepu32_epi64(x);
+    }
     __attribute__((target("avx2"), always_inline))
     static V load(const void* p) {
         V x;
@@ -304,8 +356,12 @@ struct BatchMul {
         return x;
     }
     __attribute__((target("avx2"), always_inline))
+    V norm(V x) const {
+        return _mm256_min_epu32(x, _mm256_sub_epi32(x, m));
+    }
+    __attribute__((target("avx2"), always_inline))
     void store(void* p, V x) const {
-        x = _mm256_min_epu32(x, _mm256_sub_epi32(x, m));
+        x = norm(x);
         __builtin_memcpy(p, &x, sizeof(x));
     }
 };
@@ -316,7 +372,7 @@ void batch_avx2(const Mint* a, Mint* b, std::size_t n) {
     static_assert(sizeof(Mint) == 4 && std::is_trivially_copyable_v<Mint>);
     const BatchMul op = BatchMul::make(Mint::mod());
     constexpr int chains = 4, step = chains * 8;
-    const std::size_t end = n / step * step;
+    const std::size_t end = n / step * step, cut = n / 8 * 8;
     __m256i p[chains];
     for (int j = 0; j < chains; ++j) p[j] = op.load(a + 8 * j);
     for (std::size_t i = step; i < end; i += step) {
@@ -325,15 +381,34 @@ void batch_avx2(const Mint* a, Mint* b, std::size_t n) {
             p[j] = op.mul(p[j], op.load(a + i + 8 * j));
         }
     }
+    for (std::size_t i = end, j = 0; i < cut; i += 8, ++j) {
+        op.store(b + i, p[j]);
+        p[j] = op.mul(p[j], op.load(a + i));
+    }
 
-    // 各列の最後の積と端数をまとめ、逆元の計算自体は全体で 1 回。
-    Mint last[step * 2], q[step * 2];
-    for (int j = 0; j < chains; ++j) op.store(last + 8 * j, p[j]);
-    for (std::size_t i = end; i < n; ++i) last[step + i - end] = a[i];
-    batch_scalar(last, q, step + n - end);
-    for (std::size_t i = end; i < n; ++i) b[i] = q[step + i - end];
-    for (int j = 0; j < chains; ++j) p[j] = op.load(q + 8 * j);
+    // 4 本の列の総積を 8 要素にまとめる。端数を合わせてもスカラー処理は 15 個以下。
+    // 積どうしを掛ける前に正規化しておき、復元時も片方を m 未満に保つ。
+    for (auto& x : p) x = op.norm(x);
+    const auto u = op.norm(op.mul(p[0], p[1])), v = op.norm(op.mul(p[2], p[3]));
+    Mint last[16], q[16];
+    op.store(last, op.mul(u, v));
+    for (std::size_t i = cut; i < n; ++i) last[8 + i - cut] = a[i];
+    batch_scalar(last, q, 8 + n - cut);
+    for (std::size_t i = cut; i < n; ++i) b[i] = q[8 + i - cut];
 
+    // 積をまとめたのと逆順に各列の逆元を復元する。
+    const auto inv = op.load(q);
+    const auto iu = op.mul(inv, v), iv = op.mul(inv, u);
+    const auto x0 = p[0], x2 = p[2];
+    p[0] = op.mul(iu, p[1]);
+    p[1] = op.mul(iu, x0);
+    p[2] = op.mul(iv, p[3]);
+    p[3] = op.mul(iv, x2);
+
+    for (std::size_t i = end, j = 0; i < cut; i += 8, ++j) {
+        op.store(b + i, op.mul(p[j], op.load(b + i)));
+        p[j] = op.mul(p[j], op.load(a + i));
+    }
     // P' = P*x/R に対し、P/P'/R = 1/x, x/P'/R = 1/P。R への変換は不要。
     for (std::size_t i = end; i > step;) {
         i -= step;
@@ -344,6 +419,68 @@ void batch_avx2(const Mint* a, Mint* b, std::size_t n) {
         }
     }
     for (int j = 0; j < chains; ++j) op.store(b + 8 * j, p[j]);
+}
+
+// 奇数法 m < 2^30、0 <= n <= m、1,...,n-1 が可逆。g[0] は変更しない。
+template<class Mint>
+__attribute__((target("avx2")))
+void inverse_sequence_avx2(Mint* g, int n) {
+    static_assert(sizeof(Mint) == 4 && std::is_trivially_copyable_v<Mint>);
+    if (n <= 1) return;
+    using V = __m256i;
+    constexpr int chains = 4, step = 8 * chains;
+    const BatchMul op = BatchMul::make(Mint::mod());
+    // 偶数の復元に使う範囲を先に作る。区間幅は処理済みの項数を超えない。
+    Mint a[step];
+    int l = n - 1 < step ? n : step + 1;
+    for (int i = 1; i < l; ++i) a[i - 1] = Mint::raw(i);
+    batch_scalar(a, g + 1, l - 1);
+    // 両因子とも 2m 未満なら積が 2^32 m 未満なので、途中の補正を省ける。
+    // P の初期値を R とすると、P' = P*x/R から後退時に P/P'/R = 1/x。
+    const V one = _mm256_set1_epi64x(Mint(1ULL << 32).val());
+    while (n - l >= step) {
+        // 各区間の先頭は奇数で、区間幅は step の正の倍数。
+        int len = l - 1 < 4096 ? l - 1 : 4096;
+        if (len > n - l) len = (n - l) / step * step;
+        V seq = _mm256_add_epi32(_mm256_set1_epi32(l), _mm256_setr_epi32(0, 0, 2, 0, 4, 0, 6, 0));
+        V p[chains];
+        for (int j = 0; j < chains; ++j) p[j] = one;
+        // 奇数だけの累積積を出力領域に一時保存する。
+        for (int i = 0; i < len; i += step) {
+            #pragma GCC unroll 4
+            for (int j = 0; j < chains; ++j) {
+                __builtin_memcpy(static_cast<void*>(g + l + i + 8 * j), &p[j], sizeof(V));
+                p[j] = op.mul4(p[j], _mm256_add_epi32(seq, _mm256_set1_epi32(8 * j)));
+            }
+            seq = _mm256_add_epi32(seq, _mm256_set1_epi32(step));
+        }
+        Mint q[step / 2];
+        for (int j = 0; j < chains; ++j) {
+            unsigned u[8];
+            op.store(u, p[j]);
+            for (int k = 0; k < 4; ++k) a[4 * j + k] = Mint::raw(u[2 * k]);
+        }
+        batch_scalar(a, q, step / 2);
+        for (int j = 0; j < chains; ++j)
+            p[j] = BatchMul::widen(q + 4 * j);
+        // 奇数の逆元と 1/(2k)=(1/k)/2 をまとめて書き込む。
+        for (int i = len - step; i >= 0; i -= step) {
+            seq = _mm256_sub_epi32(seq, _mm256_set1_epi32(step));
+            #pragma GCC unroll 4
+            for (int j = 0; j < chains; ++j) {
+                int pos = l + i + 8 * j;
+                V odd = op.mul4(p[j], BatchMul::load(g + pos));
+                p[j] = op.mul4(p[j], _mm256_add_epi32(seq, _mm256_set1_epi32(8 * j)));
+                V x = BatchMul::widen(g + pos / 2 + 1);
+                V mask = _mm256_srai_epi32(_mm256_slli_epi32(x, 31), 31);
+                V even = _mm256_slli_epi64(_mm256_add_epi32(x, _mm256_and_si256(mask, op.m)), 31);
+                op.store(g + pos, _mm256_or_si256(odd, even));
+            }
+        }
+        l += len;
+    }
+    for (int i = l; i < n; ++i) a[i - l] = Mint::raw(i);
+    if (l < n) batch_scalar(a, g + l, n - l);
 }
 #endif
 } // namespace modular::detail
@@ -356,7 +493,7 @@ std::vector<Mint> batch_inv(const std::vector<Mint>& a) {
     std::vector<Mint> b(n);
 #ifdef MODINT_USE_AVX2
     if constexpr (modular::detail::native<Mint>) {
-        if (n >= 512 && (Mint::mod() & 1) && __builtin_cpu_supports("avx2")) {
+        if (n >= 64 && (Mint::mod() & 1) && __builtin_cpu_supports("avx2")) {
             modular::detail::batch_avx2(a.data(), b.data(), n);
             return b;
         }
@@ -364,6 +501,29 @@ std::vector<Mint> batch_inv(const std::vector<Mint>& a) {
 #endif
     modular::detail::batch_scalar(a.data(), b.data(), n);
     return b;
+}
+
+// t[0] = 0、t[i] = 1/i (1 <= i <= n)。1,...,n の全てが可逆なときだけ使う。
+template<class Mint>
+std::vector<Mint> inverse_table(int n) {
+    assert(0 <= n && n < Mint::mod());
+    std::vector<Mint> t(std::size_t(n) + 1);
+    if (!n) return t;
+#ifdef MODINT_USE_AVX2
+    if constexpr (modular::detail::native<Mint>) {
+        if (n >= 512 && Mint::mod() < (1 << 30) && (Mint::mod() & 1) &&
+            __builtin_cpu_supports("avx2")) {
+            modular::detail::inverse_sequence_avx2(t.data(), n + 1);
+            return t;
+        }
+    }
+#endif
+    // 入力列 1,...,n は添字から生成し、別の配列を確保しない。
+    struct Sequence {
+        Mint operator[](std::size_t i) const { return Mint::raw(int(i) + 1); }
+    };
+    modular::detail::batch_scalar(Sequence{}, t.data() + 1, n);
+    return t;
 }
 
 #ifdef MODINT_USE_AVX2
