@@ -7,7 +7,7 @@ documentation_of: //Math/math.hpp
 
 負数を含む切り捨て・切り上げ除算、整数の平方根、累乗、2 を底とする対数、整数の $k$ 乗根を求めます。除算の丸め方向を明示したいときは `math::floor`、`math::ceil` を使います。整数の $k$ 乗根は、切り捨てを `math::kth_root_integer`、切り上げを `math::kth_root_integer_ceil` で求めます。どちらも `Math/math.hpp` を読み込むだけで使えます。互換のため、グローバル名 `kth_root_integer`、`kth_root_integer_ceil` も同じ関数を指します。素数判定の `IsPrime` は含まれないので、[is_prime](https://mkr33m.github.io/mkreem_library/Math/is_prime.hpp.html) の専用ヘッダーを読み込んでください。
 
-そのほかの整数関数を、用途別の 6 つの節にまとめています。関数名はすべて `math::` 内で、グローバル名があるのは `kth_root_integer`、`kth_root_integer_ceil` だけです。各節の例は、結果を `assert` で示した短いプログラムです。前提を `assert` で検査するのは一部だけです。たとえば `math::pow` の結果が `ll` に収まるかは検査されません。`uint64_t` を受け取る関数に負の値を渡すと大きな正の値に変換されますが、これも検査されません。呼び出し側で制約を守ってください。検査される前提も、`NDEBUG` を定義すると検査されず、前提を満たさない呼び出しの結果は保証されません。
+そのほかの整数関数を、用途別の 7 つの節にまとめています。関数名はすべて `math::` 内で、グローバル名があるのは `kth_root_integer`、`kth_root_integer_ceil` だけです。各節の例は、結果を `assert` で示した短いプログラムです。前提を `assert` で検査するのは一部だけです。たとえば `math::pow` の結果が `ll` に収まるかは検査されません。`uint64_t` を受け取る関数に負の値を渡すと大きな正の値に変換されますが、これも検査されません。呼び出し側で制約を守ってください。検査される前提も、`NDEBUG` を定義すると検査されず、前提を満たさない呼び出しの結果は保証されません。
 
 | 節 | 用途 | 関数 |
 | --- | --- | --- |
@@ -17,6 +17,7 @@ documentation_of: //Math/math.hpp
 | ビットと 2 の冪 | 最上位・最下位ビット、2 の冪への丸め | `is_pow2`、`pow2_floor`、`pow2_ceil`、`bit_width`、`msb`、`lsb`、`lowbit` |
 | 桁と基数 | 桁の数・和、桁の分解・復元・反転、回文 | `digit_count`、`digit_sum`、`digits`、`from_digits`、`reverse_digits`、`is_palindrome` |
 | その他の整数関数 | 符号、差、冪の判定、gcd・lcm、XOR | `sgn`、`abs_diff`、`is_kth_power`、`is_cube`、`gcd_all`、`lcm_all`、`xor_prefix`、`xor_range` |
+| 冪剰余と逆元 | 法を取った冪、乗法逆元 | `pow_mod`、`inv_mod`、`try_inv_mod` |
 
 ## 使用例
 
@@ -130,7 +131,7 @@ uint64_t kth_root_integer_ceil(uint64_t a, int k);
 - 平方根の整数部分は、浮動小数点で近似してから整数演算で補正して求めます。128 bit でも誤差で答えが 1 ずれる場合は補正します。
 - 追加空間は、「桁と基数」の節の `digits` が返す列を除いて、すべて $O(1)$ です。
 - `Math/math.hpp` は `Others/macros.hpp` を読み込みます。`ll` はそこで定義された型です。
-- 追加した整数関数は、「除算・剰余・丸め」から「その他の整数関数」までの 6 つの節にまとめています。
+- 追加した整数関数は、「除算・剰余・丸め」から「冪剰余と逆元」までの 7 つの節にまとめています。
 - 整数 $k$ 乗根の引数と境界値、アルゴリズムは、最後の「整数 k 乗根」の節にまとめています。
 
 ## 除算・剰余・丸め
@@ -401,6 +402,62 @@ int main() {
 - `is_kth_power(n, k)` の $n$ は 64 bit 以下の整数で、負でもかまいません。$n<0$ は $k$ が奇数のときだけ $\lvert n\rvert$ を調べ、偶数なら `false` です。判定は厳密で、内部では整数の $k$ 乗根（`kth_root_integer`）と平方根を使います。
 - `gcd_all`・`lcm_all` は、`std::vector` などの範囲 `for` で読める列と、`{a, b, c}` を受け取ります。`{a, b, c}` は全要素が同じ型でなければなりません。要素は 64 bit 以下の整数で、負の数は絶対値として扱い、戻り値は `uint64_t` です。`gcd_all` は空列や 0 だけの列で 0 を返します。`lcm_all` は 0 を含むと、途中の積があふれていても 0 を返します。0 を含まない列では、結果が `uint64_t` に収まらないと `assert` に失敗します。$L$ は列の長さ、$M$ は要素の絶対値の最大です。
 - `xor_prefix(n)` だけは $n$ を含む $[0,n]$ で、`xor_range(l, r)` は半開区間 $[l,r)$ です。閉区間 $[L,R]$ の XOR は、$R+1$ が `uint64_t` に収まるとき `xor_range(L, R + 1)` で求めます（ABC121 D）。$R$ が `UINT64_MAX` でも、`math::xor_prefix(R) ^ (L ? math::xor_prefix(L - 1) : 0)` で求まります。`xor_prefix(n)` は $n\bmod4$ が 0, 1, 2, 3 のとき、順に $n$、1、$n+1$、0 です。
+
+## 冪剰余と逆元
+
+$x^n \bmod m$ と、法 $m$ での乗法逆元を求めます。逆元が存在するか分からないときは `try_inv_mod`、存在が保証されているときは `inv_mod` を使います。引数の順は `pow_mod(x, n, m)`、`inv_mod(x, m)`、`try_inv_mod(x, m)` で、$x$ は負でもかまいません。
+
+```cpp
+#include <cassert>
+#include <climits>
+#include <cstdio>
+#include <optional>
+#include "Math/math.hpp"
+
+int main() {
+    assert(math::pow_mod(2, 10, 1000) == 24);         // 1024 mod 1000
+    assert(math::pow_mod(-2, 3, 5) == 2);             // -8 mod 5。結果は常に 0 以上
+    assert(math::pow_mod(5, 0, 7) == 1);
+    assert(math::pow_mod(0, 0, 7) == 1);              // 0^0 = 1
+    assert(math::pow_mod(0, 0, 1LL) == 0);            // 法が 1 なら常に 0
+    assert(math::pow_mod(2, 63, LLONG_MAX) == 1);     // 法は int を超えてもよい
+
+    assert(math::inv_mod(3, 7) == 5);                 // 3 * 5 = 15 ≡ 1 (mod 7)
+    assert(math::inv_mod(-3, 10) == 3);               // 負の x もよい
+    assert(math::inv_mod(2, 998244353) == 499122177);
+    assert(math::inv_mod(5, 1) == 0);                 // 法が 1 なら 0
+
+    assert(math::try_inv_mod(3, 7) == 5);
+    assert(!math::try_inv_mod(4, 6));                 // gcd(4, 6) = 2 なので逆元なし
+    assert(!math::try_inv_mod(0, 7));                 // 0 は法が 2 以上なら逆元なし
+    assert(math::try_inv_mod(0, 1) == 0);
+
+    std::printf("%lld\n", math::pow_mod(2, 62, 1000000000000000000LL));
+    std::printf("%lld\n", math::inv_mod(2, LLONG_MAX));
+}
+```
+
+出力は次のとおりです。
+
+```
+611686018427387904
+4611686018427387904
+```
+
+| 用途 | 呼び出し | 結果 | 時間 |
+| --- | --- | --- | --- |
+| 冪剰余 | `pow_mod(x, n, m)` | `ll`。$0$ 以上 $m$ 未満の $x^n \bmod m$ | $O(1+\log(n+1))$ |
+| 逆元 | `inv_mod(x, m)` | `ll`。$xy\equiv1\pmod m$ を満たす $0\le y<m$ の $y$ | $O(1+\log m)$ |
+| 逆元（なければ `nullopt`） | `try_inv_mod(x, m)` | `std::optional<ll>`。逆元があればその値、なければ `std::nullopt` | $O(1+\log m)$ |
+
+- $x$ は `ll` 全域、$n$ は 0 以上の `ll`、法 $m$ は 1 以上 `LLONG_MAX` 以下の整数です。満たさないと `assert` に失敗します。
+- `pow_mod` の $m$ は `int` のほか、`unsigned`、`long long`、`unsigned long long` などの整数型でも渡せます。値が `LLONG_MAX` を超える `unsigned long long` は使えません。戻り値は常に `ll` です。`inv_mod`・`try_inv_mod` の $x,m$ は `ll` です。
+- $0^0$ は 1 とみなして $m$ で割った余りを返すので、$m>1$ なら 1 です。$m=1$ のときは結果が常に 0 です。
+- `inv_mod` は $\gcd(x,m)=1$ が必要で、満たさないと `assert` に失敗します。$m=1$ のときは互いに素とみなし、0 を返します（`try_inv_mod` も同じで、0 が入った `optional` を返します）。
+- `try_inv_mod` は $\gcd(x \bmod m,\,m)\ne1$ のときに `std::nullopt` を返します。$m\ge2$ のとき $x\equiv0\pmod m$ もこの場合です。
+- 3 つとも `constexpr` で、追加空間は $O(1)$ です。
+- 剰余どうしの積 $ab$（$0\le a,b<m$）を `ll` のまま計算できるのは、$m\le3\times10^9$ 程度のときです。法がそれより大きいときは、`__int128_t` に広げてから積を取ってください。ABC357 D は、等比数列の和 $(r^n-1)/(r-1)$ を、$m=998244353$ で `inv_mod(r - 1, mod)` を掛けて求めます。
+- 中国剰余定理と一次合同式 $ax\equiv b\pmod m$ は [crt](https://mkr33m.github.io/mkreem_library/Math/crt.hpp.html)、床和 $\sum_{i=0}^{n-1}\lfloor(ai+b)/m\rfloor$ と余りの和は [floor_sum](https://mkr33m.github.io/mkreem_library/Math/floor_sum.hpp.html) の専用ヘッダーを読み込んでください。`Math/math.hpp` には含まれません。
 
 ## 整数 k 乗根
 
