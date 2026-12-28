@@ -1,10 +1,10 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/range_affine_range_sum
 #include "../../../DataStructure/LazySegtree.hpp"
 #include "../../../Others/FastIO.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <vector>
 
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 struct Affine {
     Mint a, b;
     bool operator==(Affine f) const { return a == f.a && b == f.b; }

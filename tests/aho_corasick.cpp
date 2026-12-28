@@ -4,7 +4,9 @@
 #include "../String/WeightedAhoCorasick.hpp"
 
 #include <cstdlib>
+#include <forward_list>
 #include <functional>
+#include <limits>
 #include <map>
 #include <random>
 #include <tuple>
@@ -159,6 +161,51 @@ void random_dictionaries() {
         }
         for (const auto& row : a) for (auto x : row) check(x == 0);
         for (const auto& row : full) for (int x : row) check(x == 0);
+    }
+}
+
+template<class T>
+void weighted_extremes() {
+    const T lo = std::numeric_limits<T>::min(), hi = std::numeric_limits<T>::max();
+    WeightedAhoCorasick<2, 'a', T> dict;
+    dict.add("a", lo);
+    dict.add("a", hi);
+    dict.build();
+    check(dict.count("ba") == T(lo + hi));
+    dict.disable(1);
+    check(dict.count("ba") == lo);
+    dict.set_weight(0, hi);
+    check(dict.count("ab") == hi);
+    dict.set_weight(0, lo);
+    dict.enable(1);
+    check(dict.count("a") == T(lo + hi));
+}
+
+void weighted_scans() {
+    weighted_extremes<signed char>();
+    weighted_extremes<long long>();
+    weighted_extremes<unsigned long long>();
+#ifdef __SIZEOF_INT128__
+    weighted_extremes<__int128>();
+#endif
+    WeightedAhoCorasick<2, 'a'> dict;
+    dict.add("", -2);
+    dict.add("aa", 3);
+    dict.add(std::string(64, 'a'), 4);
+    for (int i = 0; i < dict.size(); ++i) dict.disable(i);
+    dict.build();
+    std::string text(192, 'a');
+    text[100] = '!';
+    const std::forward_list<char> list(text.begin(), text.end());
+    check(dict.count(text) == 0);
+    // 長さを取得できる列と、1 回だけ走査する列で同じ結果を返す。
+    for (int i = 0; i < dict.size(); ++i) dict.enable(i);
+    for (int x : {4, -7, 0}) {
+        dict.set_weight(2, x);
+        const int expected = -2 * 193 + 3 * 189 + x * 65;
+        check(dict.count(text) == expected);
+        check(dict.count(list) == expected);
+        check(dict.count(std::vector<int>(text.begin(), text.end())) == expected);
     }
 }
 
@@ -550,6 +597,7 @@ int main() {
     boundaries();
     random_dictionaries();
     updates();
+    weighted_scans();
     deep_chain();
     alphabet_edges<1>();
     alphabet_edges<2>();

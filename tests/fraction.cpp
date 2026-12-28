@@ -1,5 +1,5 @@
 #include "Math/Fraction.hpp"
-#include "ac-library/atcoder/modint.hpp"
+#include "../Math/ModInt.hpp"
 #include <algorithm>
 #include <cassert>
 #include <climits>
@@ -282,7 +282,7 @@ int main() {
 
     F x(2, 3);
     assert(F::raw(2, 3) == x && F::raw(LLONG_MIN, 1) == LLONG_MIN);
-    using Mint = atcoder::modint998244353;
+    using Mint = ModInt998244353;
     assert(F(-2, 3).to_mod<Mint>() * 3 == Mint(-2));
     assert(F(LLONG_MIN, LLONG_MAX).to_mod<Mint>() * Mint(LLONG_MAX) == Mint(LLONG_MIN));
     assert(1 + x == F(5, 3) && 2 - x == F(4, 3) && 3 * x == 2 && 2 / x == 3);

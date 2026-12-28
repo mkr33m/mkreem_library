@@ -2,14 +2,14 @@
 #include "../Math/divisor_transform.hpp"
 #include "../Math/set_power_series.hpp"
 #include "../Others/Ops.hpp"
-#include <atcoder/modint>
+#include "../Math/ModInt.hpp"
 #include <cassert>
 #include <climits>
 #include <iostream>
 #include <numeric>
 #include <random>
 
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 template <typename T> using Vec = std::vector<T>;
 std::mt19937 rng(20261212);
 
@@ -274,13 +274,13 @@ void check_edges() {
     rejects<std::invalid_argument>([] { ranked_mobius_transform<int>({Vec<int>(2), Vec<int>(1)}); });
     rejects<std::domain_error>([&] { inverse_walsh_hadamard_transform(odd); });
     rejects<std::domain_error>([] {
-        Vec<atcoder::static_modint<2>> a(2);
+        Vec<StaticModInt<2>> a(2);
         inverse_walsh_hadamard_transform(a);
     });
     rejects<std::domain_error>([&] { set_power_series_exp(c); });
     rejects<std::domain_error>([&] { set_power_series_log(c); });
     rejects<std::domain_error>([&] { set_power_series_inv(c); });
-    rejects<std::domain_error>([] { set_power_series_inv(Vec<atcoder::static_modint<6>>{2}); });
+    rejects<std::domain_error>([] { set_power_series_inv(Vec<StaticModInt<6>>{2}); });
 }
 
 // 逆変換で入力を作り、ゼータ変換後のすべての点で積を直接照合する。
@@ -307,7 +307,7 @@ void check_products() {
 int main() {
     check_edges();
     check_products<Mint>();
-    check_products<atcoder::modint1000000007>();
+    check_products<ModInt1000000007>();
     for (int n = 1; n <= 128; n *= 2) {
         for (int t = 0; t < 12; ++t) {
             check_transforms<int>(n);
@@ -316,7 +316,7 @@ int main() {
             check_convolutions<Mint>(n);
             check_series<long long>(n);
             check_series<Mint>(n);
-            check_series<atcoder::static_modint<2>>(n);
+            check_series<StaticModInt<2>>(n);
         }
     }
     osa_k table(256);
@@ -326,18 +326,18 @@ int main() {
     check_large<long long>();
     check_large<unsigned long long>();
     check_large<Mint>();
-    check_large<atcoder::static_modint<2147483647>>();
-    check_large<atcoder::static_modint<1>>();
+    check_large<StaticModInt<2147483647>>();
+    check_large<StaticModInt<1>>();
     check_large<double>();
-    check_convolutions<atcoder::static_modint<2147483647>>(256);
+    check_convolutions<StaticModInt<2147483647>>(256);
     for (int bits = 5; bits <= 15; ++bits) {
         check_blocks<int>(1 << bits);
         check_blocks<long long>(1 << bits);
         check_blocks<Mint>(1 << bits);
     }
     check_blocks<unsigned long long>(1 << 15);
-    check_blocks<atcoder::static_modint<2147483647>>(1 << 14);
-    check_blocks<atcoder::modint1000000007>(1 << 16);
+    check_blocks<StaticModInt<2147483647>>(1 << 14);
+    check_blocks<ModInt1000000007>(1 << 16);
     check_blocks<Mint>(1 << 16);
     check_blocks<long long>(1 << 17);
     check_blocks<Mint>(1 << 18);

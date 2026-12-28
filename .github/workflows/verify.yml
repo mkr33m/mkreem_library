@@ -16,9 +16,6 @@ concurrency:
   group: reference-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  CPLUS_INCLUDE_PATH: ${{ github.workspace }}/ac-library
-
 jobs:
   regression:
     name: Regression tests (${{ matrix.shard }})
@@ -32,7 +29,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          # Keep source and tests, omit five large historical binaries.
+          # Keep source and tests, omit four large historical binaries.
           sparse-checkout-cone-mode: false
           sparse-checkout: &sources |
             /*
@@ -40,7 +37,6 @@ jobs:
             !/Graph/zzz
             !/Math/zzz
             !/String/zzz
-            !/ac-library/atcoder/zzz
       - uses: ./.github/actions/setup-verify
       - name: Set up ccache for C++ regression objects
         id: cpp

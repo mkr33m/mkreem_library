@@ -18,7 +18,7 @@ def main():
         tmp = Path(temp)
         (tmp / "legacy.hpp").write_text("namespace legacy {\n" + legacy + "\n}\n", encoding="utf-8")
         exe = tmp / ("bench.exe" if os.name == "nt" else "bench")
-        cmd = [compiler, "-std=c++17", "-DNDEBUG", *opts, "-Iac-library", "-I" + temp,
+        cmd = [compiler, "-std=c++17", "-DNDEBUG", *opts, "-I" + temp,
                "-x", "c++", "benchmarks/matrix.cpp.in", "-o", str(exe)]
         print(" ".join(cmd), file=sys.stderr)
         subprocess.run(cmd, cwd=root, check=True)

@@ -1,12 +1,12 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/kth_term_of_linearly_recurrent_sequence
 #include "../../../Math/LinearRecurrence.hpp"
 #include "../../../Others/FastIO.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <cstdint>
 #include <vector>
 
 int main() {
-    using T = atcoder::modint998244353;
+    using T = ModInt998244353;
     FastIO io;
     int d;
     std::uint64_t k;

@@ -1,10 +1,10 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/point_set_range_composite
 #include "../../../DataStructure/DynamicSegtree.hpp"
 #include "../../../Others/Monoid.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <iostream>
 
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 using Affine = monoid::Affine<Mint>;
 
 int main() {

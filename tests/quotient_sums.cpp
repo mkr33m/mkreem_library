@@ -1,5 +1,5 @@
 #include "../Math/quotient_range.hpp"
-#include "../ac-library/atcoder/modint.hpp"
+#include "../Math/ModInt.hpp"
 
 #include <climits>
 #include <cstdlib>
@@ -20,7 +20,7 @@ namespace {
     #define CHECK_EQ(x, y) check((x), (y), __LINE__)
 
     // 逆元を持たない 2 が法の約数でも、整数として和を求めてから変換できる。
-    using Mint = atcoder::static_modint<1000>;
+    using Mint = StaticModInt<1000>;
 
     void check_range(I n, I l, I r) {
         W plain = 0, up = 0, rem = 0, weighted = 0, squared = 0;

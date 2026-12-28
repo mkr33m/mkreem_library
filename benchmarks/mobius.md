@@ -8,12 +8,13 @@
 
 ```sh
 tmp=$(mktemp -d)
+ACL_INCLUDE_DIR=$(bash tools/fetch_acl.sh "$tmp")
 rev=484c3d931dba41afd2834566afc104034a124b9a
 {
     git show "$rev:Math/zeta_mobius.hpp"
     git show "$rev:Math/bitwise_convolution.hpp"
 } | sed '/^#include/d; /^namespace atcoder {$/,/^}$/d' > "$tmp/before.inc"
-g++ -std=c++17 -O3 -DNDEBUG -I. -Iac-library -I"$tmp" -x c++ benchmarks/mobius.cpp.in -o "$tmp/bench"
+g++ -std=c++17 -O3 -DNDEBUG -I. -I"$ACL_INCLUDE_DIR" -I"$tmp" -x c++ benchmarks/mobius.cpp.in -o "$tmp/bench"
 "$tmp/bench"
 ```
 

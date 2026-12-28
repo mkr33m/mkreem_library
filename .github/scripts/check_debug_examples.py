@@ -12,7 +12,7 @@ def check(source, expected, directory):
     cpp = directory / "main.cpp"
     cpp.write_text(source, encoding="utf-8")
     subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Wall", "-Wextra",
-                    "-I.", "-Iac-library", str(cpp), "-o", str(exe)], check=True)
+                    "-I.", str(cpp), "-o", str(exe)], check=True)
     result = subprocess.run([str(exe)], capture_output=True, cwd=directory, text=True, timeout=10)
     failure = "Assertion failed:" in expected
     codes = ({3} if os.name == "nt" else {-signal.SIGABRT}) if failure else {0}

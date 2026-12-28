@@ -69,7 +69,7 @@ void check_binom(int limit) {
     for (std::size_t i = 0; i < q.size(); ++i) {
         const auto [n, k] = q[i];
         const U want = k < 0 || k > n ? 0 : fact[n] * inverse(fact[k] * fact[n - k] % p, p) % p;
-        assert(ans[i].val() == want);
+        assert(U(ans[i].val()) == want);
     }
     assert(c.comb({{limit, limit}})[0] == 1);
 }
@@ -89,7 +89,7 @@ void check_exp(int n, const std::vector<std::pair<int, T>>& f) {
         }
         ref[i] = s * inverse(i, p) % p;
     }
-    for (int i = 0; i < n; ++i) assert(g[i].val() == ref[i]);
+    for (int i = 0; i < n; ++i) assert(U(g[i].val()) == ref[i]);
 }
 
 // 低次数に集中させ、16 項処理の端数と 4096 項の境界をまたぐ。

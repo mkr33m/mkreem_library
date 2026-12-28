@@ -1,4 +1,4 @@
-// g++ -std=c++17 -O3 -DNDEBUG -Iac-library benchmarks/ds_features.cpp -o bench
+// g++ -std=c++17 -O3 -DNDEBUG benchmarks/ds_features.cpp -o bench
 // /usr/bin/time -v ./bench single    # 1 ケースずつ計測可能。引数なしならすべて。
 #include "../DataStructure/DynamicSegtree2D.hpp"
 #include "../DataStructure/LazySegtree_arith.hpp"

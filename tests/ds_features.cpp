@@ -63,6 +63,20 @@ void arithmetic() {
             CHECK(add.all_prod().sum == std::accumulate(b.begin(), b.end(), 0LL));
         }
     }
+    // 末尾の欠けた木で、未伝播のまま探索・点変更・区間取得を混在させる。
+    arith::LazySegtree_arith<int> x(13);
+    x.apply(0, 13, {1, 1});
+    x.apply_idx(2, 12, {LLINF, 4});
+    CHECK(x.max_right(0, [](arith::S s) { return s.max <= 7; }) == 7);
+    CHECK(x.min_left(13, [](arith::S s) { return s.min >= 8; }) == 7);
+    x.set(12, {7, 7, 7, 12, 13});
+    CHECK(x.prod(7, 13).sum == 57);
+    arith_add::LazySegtree_arith<int> y(13);
+    y.apply(0, 13, {1, 1});
+    y.apply(5, 13, {-1, -6});
+    CHECK(y.max_right(0, [](arith_add::S s) { return s.sum <= 10; }) == 4);
+    CHECK(y.min_left(13, [](arith_add::S s) { return s.sum == 0; }) == 5);
+    CHECK(y.get(12).sum == 0 && y.all_prod().sum == 15);
     arith::LazySegtree_arith<long long> assign(16);
     assign.apply(2, 4, {-LLINF, LLINF});
     assign.apply(1, 13, arith::id());

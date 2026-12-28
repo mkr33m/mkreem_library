@@ -17,7 +17,7 @@ def main():
                 raise ValueError(f"Missing example in {page.name}")
             for source in snippets:
                 subprocess.run([compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
-                                "-I.", "-Iac-library", "-x", "c++", "-", "-o", str(exe)], cwd=root,
+                                "-I.", "-x", "c++", "-", "-o", str(exe)], cwd=root,
                                input=source.encode(), check=True)
                 subprocess.run([str(exe)], check=True)
             print(f"Checked {page.name}")

@@ -1,4 +1,5 @@
 #include "Math/convolution.hpp"
+#include "Math/ModInt.hpp"
 #include <atcoder/convolution>
 #include <algorithm>
 #include <cassert>
@@ -61,6 +62,10 @@ void check_mint(int n, int m) {
     assert(::convolution(x, y) == expected);
     assert(::convolution<Mod>(x, y) == expected);
     assert(::convolution<mint>(vector<mint>(x), vector<mint>(y)) == expected);
+    using M = StaticModInt<Mod>;
+    const vector<M> u(a.begin(), a.end()), v(b.begin(), b.end()), result(c.begin(), c.end());
+    assert(::convolution(u, v) == result);
+    assert(::convolution<Mod>(u, v) == result);
     if constexpr (Mod == 998244353) assert(atcoder::convolution(x, y) == expected);
 }
 
@@ -129,6 +134,9 @@ void check_runtime() {
         const auto c = naive(a, b, mod);
         assert(::convolution_mod(a, b, mod) == c);
         assert(::convolution_mod(u, u, mod) == naive(u, u, mod));
+        ModInt::set_mod(mod);
+        assert(::convolution(vector<ModInt>(a.begin(), a.end()), vector<ModInt>(b.begin(), b.end()))
+               == vector<ModInt>(c.begin(), c.end()));
         mint::set_mod(mod);
         const vector<mint> x(a.begin(), a.end()), y(b.begin(), b.end());
         assert(::convolution(x, y) == vector<mint>(c.begin(), c.end()));

@@ -1,6 +1,6 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/bitwise_and_convolution
 #include "../../../Math/bitwise_convolution.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <charconv>
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
 #include <immintrin.h>
@@ -12,7 +12,7 @@
 #include <vector>
 
 namespace {
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 char buf[1 << 16];
 std::size_t pos, end_pos;
 

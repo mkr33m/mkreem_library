@@ -1,7 +1,7 @@
-// g++ -std=c++17 -O3 -DNDEBUG -Iac-library tests/perf_LazySegtree.cpp -o lazy
+// g++ -std=c++17 -O3 -DNDEBUG tests/perf_LazySegtree.cpp -o lazy
 // ./lazy で愚直比較、./lazy --bench で経路の計数と予備比較用の時間を出力する。
 #include "../DataStructure/LazySegtree.hpp"
-#include <atcoder/modint>
+#include "../Math/ModInt.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -12,7 +12,7 @@
 #include <vector>
 
 namespace {
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 #define CHECK(x) do { if (!(x)) { std::cerr << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 
 void check_ranges() {

@@ -23,3 +23,19 @@
 
 `all_includes.hpp` は全ライブラリをまとめてコンパイルする検証に使います。
 詳しくは [常用ライブラリの使い方](docs/default_includes.md) を参照してください。
+
+## ACL との比較
+
+提出用ヘッダー、使用例、Verify はこのリポジトリだけでビルドできます。
+以前のコードが直接 `<atcoder/...>` を読み込んでいる場合は、自前の型に置き換えるか、別途 ACL のインクルードパスを指定してください。
+
+CI は ACL と照合する回帰テストに限り、[ACL v1.6](https://github.com/atcoder/ac-library/tree/864245a00b00dd008d1abfdc239618fdb7d139da) を一時ディレクトリに取得します。
+同じ版で性能比較を行うには、リポジトリのルートで次のように実行します。旧版の型を使う `benchmark_matrix_tuning.py` にもこの環境変数を渡せます。
+
+```sh
+tmp=$(mktemp -d)
+ACL_INCLUDE_DIR=$(bash tools/fetch_acl.sh "$tmp")
+export ACL_INCLUDE_DIR
+g++ -std=c++17 -O3 -DNDEBUG -I. -I"$ACL_INCLUDE_DIR" benchmarks/convolution.cpp -o "$tmp/bench"
+"$tmp/bench"
+```

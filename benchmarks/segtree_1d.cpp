@@ -1,4 +1,4 @@
-// g++ -std=c++17 -O3 -DNDEBUG -Iac-library benchmarks/segtree_1d.cpp -o bench
+// g++ -std=c++17 -I"$ACL_INCLUDE_DIR" -O3 -DNDEBUG benchmarks/segtree_1d.cpp -o bench
 // ./bench [N=200000] [Q=300000] [repeats=5] [max_width=0] [distribution=0] [update_pct=50]
 // 幅 0 は制限なし。座標分布は 0 が通常、1 が外れ値 1 個、2 が離れた 2 群。
 // 初回を捨てて中央値を出す。混合操作には構築・乱数生成・ID の前計算を含めない。

@@ -1,11 +1,11 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/unionfind_with_potential_non_commutative_group
 #include "../../../DataStructure/Potentialized_UnionFind.hpp"
 #include <array>
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <iostream>
 
 struct MatrixGroup {
-    using S = std::array<atcoder::modint998244353, 4>;
+    using S = std::array<ModInt998244353, 4>;
     static S e() { return {1, 0, 0, 1}; }
     static S op(const S& x, const S& y) {
         return {x[0] * y[0] + x[1] * y[2], x[0] * y[1] + x[1] * y[3],

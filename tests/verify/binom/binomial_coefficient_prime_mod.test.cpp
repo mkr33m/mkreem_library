@@ -1,7 +1,7 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/binomial_coefficient_prime_mod
 #include <algorithm>
 #include <iostream>
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include "../../../Math/Binom.hpp"
 
 int main() {
@@ -9,7 +9,7 @@ int main() {
     std::cin.tie(nullptr);
     int t, p;
     std::cin >> t >> p;
-    using mint = atcoder::modint;
+    using mint = ModInt;
     mint::set_mod(p);
     const BinomMod<mint> c(std::min(p - 1, 9999999));
     while (t--) {

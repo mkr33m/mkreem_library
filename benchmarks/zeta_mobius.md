@@ -7,7 +7,7 @@
 リポジトリのルートから以下を実行します。
 
 ```sh
-g++ -std=c++17 -O3 -DNDEBUG -Iac-library -x c++ benchmarks/zeta_mobius.cpp.in -o bench
+g++ -std=c++17 -O3 -DNDEBUG -x c++ benchmarks/zeta_mobius.cpp.in -o bench
 ./bench
 ```
 

@@ -30,7 +30,7 @@ for name in (
     if not examples:
         raise ValueError(f'Missing usage example in {page}')
     for source in examples:
-        subprocess.run(['g++', '-std=c++17', '-I.', '-Iac-library', '-x', 'c++', '-', '-o', exe],
+        subprocess.run(['g++', '-std=c++17', '-I.', '-x', 'c++', '-', '-o', exe],
                        input=source, text=True, check=True)
         subprocess.run([exe], stdin=subprocess.DEVNULL, timeout=10, check=True)
     print(f'Checked {page} ({len(examples)} examples)', flush=True)

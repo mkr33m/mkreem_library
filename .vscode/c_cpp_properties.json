@@ -4,8 +4,7 @@
             "name": "Linux",
             "includePath": [
                 "${workspaceFolder}/**",
-                "${HOME}/github.com/mkreem_library/**",
-                "${HOME}/github.com/mkreem_library/ac-library/atcoder/**"
+                "${HOME}/github.com/mkreem_library/**"
             ],
             "defines": [],
             "compilerPath": "/usr/bin/gcc",

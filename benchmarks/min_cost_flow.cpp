@@ -1,4 +1,4 @@
-// g++ -std=c++17 -O3 -DNDEBUG -Iac-library benchmarks/min_cost_flow.cpp -o bench
+// g++ -std=c++17 -I"$ACL_INCLUDE_DIR" -O3 -DNDEBUG benchmarks/min_cost_flow.cpp -o bench
 // 前半はグラフ構築から flow / slope が返るまで、後半は費用行列から割当の復元まで。
 #include "../Graph/Assignment.hpp"
 #include "../Graph/MinCostFlow.hpp"

@@ -1,6 +1,6 @@
-// g++ -std=c++17 -O3 -DNDEBUG benchmarks/modint.cpp -o bench && ./bench
+// g++ -std=c++17 -I"$ACL_INCLUDE_DIR" -O3 -DNDEBUG benchmarks/modint.cpp -o bench && ./bench
 #include "../Math/ModInt.hpp"
-#include "../ac-library/atcoder/modint.hpp"
+#include <atcoder/modint>
 #include <algorithm>
 #include <array>
 #include <chrono>

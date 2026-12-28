@@ -5,7 +5,7 @@
 #include "../Others/Ops.hpp"
 #include "../String/Grid.hpp"
 #include "../Math/Matrix.hpp"
-#include "../ac-library/atcoder/modint.hpp"
+#include "../Math/ModInt.hpp"
 
 #include <algorithm>
 #include <array>
@@ -132,7 +132,7 @@ void test_types() {
     // Debug.hpp が INT128.hpp や modint.hpp より先でも表示できる。
     auto lo = std::numeric_limits<__int128_t>::min();
     auto hi = std::numeric_limits<__uint128_t>::max();
-    std::vector<atcoder::modint998244353> mint_values{-1, 0, 1};
+    std::vector<ModInt998244353> mint_values{-1, 0, 1};
     debug(lo, hi, mint_values);
     expect({"-170141183460469231731687303715884105728",
             "340282366920938463463374607431768211455", "998244352"});

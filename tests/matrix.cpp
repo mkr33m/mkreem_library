@@ -1,4 +1,4 @@
-#include <atcoder/modint>
+#include "../Math/ModInt.hpp"
 #include <bitset>
 #include <iostream>
 #include <random>
@@ -8,7 +8,7 @@
 #include "../Math/StaticMatrix.hpp"
 #include "../Math/SparseMatrix.hpp"
 
-using mint = atcoder::modint998244353;
+using mint = ModInt998244353;
 using F = Mat<mint>;
 std::mt19937 rng(123456789);
 
@@ -56,7 +56,7 @@ int reference_rank(Mat<T> a, T* det = nullptr) {
 
 template <int P>
 void mod_cases() {
-    using T = atcoder::static_modint<P>;
+    using T = StaticModInt<P>;
     using M = Mat<T>;
     for (int k : {1, 7, 8, 9, 10, 17, 32, 33, 129, 257, 513, 2048, 2049}) {
         int n = 19, m = k % 3 ? 31 : 131;
@@ -152,10 +152,10 @@ void check_linear() {
     assert(g.rank() == 1 && g.rank(0) == 2 && !g.inv());
     assert(!g.solve({2,3}) && g.solve({2,2}));
     assert(Mat<double>({{1e-25,0},{0,1e25}}).rank() == 2);
-    atcoder::modint::set_mod(15);
-    throws<std::domain_error>([] { Mat<atcoder::modint>(1,1).inv(); });
-    atcoder::modint::set_mod(17);
-    assert(Mat<atcoder::modint>({{2}}).inv()->get(0,0) == 9);
+    ModInt::set_mod(15);
+    throws<std::domain_error>([] { Mat<ModInt>(1,1).inv(); });
+    ModInt::set_mod(17);
+    assert(Mat<ModInt>({{2}}).inv()->get(0,0) == 9);
 }
 
 void check_binary(int n, int m, int k, int density) {
@@ -371,7 +371,7 @@ struct ReferenceOps : AddMulOps<T> {};
 
 template <int P>
 void check_panels() {
-    using T = atcoder::static_modint<P>;
+    using T = StaticModInt<P>;
     using M = Mat<T>;
     for (int m : {7,8,9,17,31,33,67}) {
         for (int n : {16, 23, 37}) {

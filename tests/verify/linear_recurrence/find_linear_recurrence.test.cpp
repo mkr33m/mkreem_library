@@ -1,11 +1,11 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/find_linear_recurrence
 #include "../../../Math/LinearRecurrence.hpp"
 #include "../../../Others/FastIO.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <vector>
 
 int main() {
-    using T = atcoder::modint998244353;
+    using T = ModInt998244353;
     FastIO io;
     int n;
     if (!io.read(n)) return 1;

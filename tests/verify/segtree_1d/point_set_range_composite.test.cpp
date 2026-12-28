@@ -1,12 +1,12 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/point_set_range_composite
 #include "../../../DataStructure/CompressedSegtree.hpp"
 #include "../../../Others/Monoid.hpp"
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <iostream>
 #include <utility>
 #include <vector>
 
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 using Affine = monoid::Affine<Mint>;
 long long coord(int i) { return 1000000007LL * i - 100000000000000LL; }
 

@@ -52,8 +52,11 @@ def build(source, target, cxx):
     code = bundle(source.resolve(strict=True), root=root).encode()
     cpp = target.with_suffix(".cpp")
     cpp.write_bytes(code)
+    # A pre-migration checkout may still bundle headers used by the old source.
+    legacy = root / "ac-library"
+    includes = ["-I", str(legacy)] if legacy.is_dir() else []
     subprocess.run([cxx, "-O2", "-std=c++23", "-march=native", "-DONLINE_JUDGE", "-DEVAL",
-                    "-I", str(root / "ac-library"), str(cpp), "-o", str(target)], check=True, timeout=120)
+                    *includes, str(cpp), "-o", str(target)], check=True, timeout=120)
     return hashlib.sha256(code).hexdigest()
 
 

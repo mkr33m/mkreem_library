@@ -73,7 +73,7 @@ def compiler_inputs(root, compiler, name, depfile):
     result = subprocess.run(
         [compiler, "--std=c++17", "-O2", "-Wall", "-I", ".", "-E", "-dD",
          "-MMD", "-MF", str(depfile), "-MT", "test", name],
-        cwd=root, env={**os.environ, "CPLUS_INCLUDE_PATH": "ac-library"},
+        cwd=root,
         check=True, stdout=subprocess.PIPE,
     )
     rule = depfile.read_text(encoding="utf-8").replace("\\\n", " ")

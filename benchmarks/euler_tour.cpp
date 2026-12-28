@@ -1,4 +1,4 @@
-// g++ -std=c++17 -O3 -DNDEBUG -Iac-library benchmarks/euler_tour.cpp -o euler_bench
+// g++ -std=c++17 -O3 -DNDEBUG benchmarks/euler_tour.cpp -o euler_bench
 // ./euler_bench [N=200000] [Q=200000] [repeats=3]
 #include <algorithm>
 #include <array>

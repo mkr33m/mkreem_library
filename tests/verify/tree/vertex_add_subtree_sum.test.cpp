@@ -1,7 +1,7 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/vertex_add_subtree_sum
 #include "../../../Graph/Tree.hpp"
+#include "../../../DataStructure/FenwickTree.hpp"
 
-#include <atcoder/fenwicktree>
 #include <iostream>
 #include <vector>
 
@@ -22,11 +22,12 @@ int main() {
         tree.add_directed_edge(parent, v);
     }
     tree.build();
-    atcoder::fenwick_tree<long long> sums(n);
+    std::vector<long long> ordered(n);
     const auto& order = tree.get_order();
     for (int i = 0; i < n; ++i) {
-        sums.add(i, values[order[i]]);
+        ordered[i] = values[order[i]];
     }
+    FenwickTree<long long> sums(ordered);
     while (q--) {
         int type, v;
         std::cin >> type >> v;

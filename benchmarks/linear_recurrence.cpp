@@ -1,7 +1,7 @@
-// g++ -std=c++17 -O3 -DNDEBUG benchmarks/linear_recurrence.cpp -o bench
+// g++ -std=c++17 -I"$ACL_INCLUDE_DIR" -O3 -DNDEBUG benchmarks/linear_recurrence.cpp -o bench
 // ./bench [--sum] [次数...]
 #include "../Math/LinearRecurrence.hpp"
-#include "../ac-library/atcoder/convolution.hpp"
+#include <atcoder/convolution>
 #include <algorithm>
 #include <chrono>
 #include <cstdint>

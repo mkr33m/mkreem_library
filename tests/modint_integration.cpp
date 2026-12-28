@@ -36,8 +36,13 @@ void check_recurrence(int d) {
 
 int main() {
     check_recurrence<M>(384);
-    ModInt::set_mod(1000000000);
-    check_recurrence<ModInt>(780);
+    check_recurrence<StaticModInt<12289>>(512);
+    // 1, 2, 3 素数で符号付きの積を復元する経路を、2 冪の前後で直接展開と比較。
+    for (int mod : {7, 10000, 1000000000}) {
+        ModInt::set_mod(mod);
+        check_recurrence<ModInt>(780);
+        check_recurrence<ModInt>(1024);
+    }
     assert(BinomMod<M>(24).comb(24, 12) == 2704156);
 
     Mat<M> a(32, 32);

@@ -1,7 +1,7 @@
 #ifndef MKREEM_YOSUPO_MATRIX_IO_HPP
 #define MKREEM_YOSUPO_MATRIX_IO_HPP
 
-#include <atcoder/modint>
+#include "../../../Math/ModInt.hpp"
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
@@ -10,7 +10,7 @@
 // Library Checker の非負整数入力専用。行列の値は既に [0, mod) に入っている。
 namespace matrix_io {
 
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 
 struct Input {
     char buf[1 << 16];

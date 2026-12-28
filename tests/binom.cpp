@@ -5,7 +5,7 @@
 #include <random>
 #include <stdexcept>
 #include <vector>
-#include <atcoder/modint>
+#include "../Math/ModInt.hpp"
 #include "../Math/Binom.hpp"
 #include "../Math/BinomAnyMod.hpp"
 
@@ -16,7 +16,7 @@
 
 namespace {
 constexpr ll max_ll = std::numeric_limits<ll>::max();
-using Mint = atcoder::modint998244353;
+using Mint = ModInt998244353;
 
 template<class Exception, class F>
 void check_throws(F f) {
@@ -133,7 +133,7 @@ void check_factorials() {
     check_throws<std::invalid_argument>([] { BinomModLL(0, 1); });
     check_throws<std::invalid_argument>([] { BinomModLL(-1); });
     check_throws<std::length_error>([&] { a.ensure(max_ll); });
-    using Dynamic = atcoder::dynamic_modint<54>;
+    using Dynamic = DynamicModInt<54>;
     Dynamic::set_mod(49);
     const BinomMod<Dynamic> d(4);
     CHECK(d(6, 2) == 15);
