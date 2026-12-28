@@ -14,6 +14,7 @@ documentation_of: //Math/ModInt.hpp
 | 法の異なる動的な型を同時に使う | `DynamicModInt<Id>`。`Id` ごとに法が独立 |
 | 法が合成数で、逆元があるか分からない | `try_inv()` |
 | 多くの要素の逆元が必要 | `batch_inv` |
+| $1,2,\dots,n$ の逆元が必要 | `inverse_table<T>(n)` |
 
 型の実体は `modular::detail::Number<...>` で、コンパイルエラーにはこの名前が出ます。直接は使わず、下の別名を使ってください。
 
@@ -120,6 +121,7 @@ int main() {
 | `os << x` | `os << x.val()` と同じ。既定は十進で、ストリームの設定（`std::hex` など）に従う |
 | `is >> x` | 十進トークンを 1 つ読む |
 | `batch_inv(a)` | `std::vector<T>`。`a` の各要素の逆元。グローバル関数（後述） |
+| `inverse_table<T>(n)` | `std::vector<T>`（長さ $n+1$）。添字 0 は 0、添字 $i$ は $i$ の逆元。グローバル関数（後述）。`T` は明示する |
 
 大小比較やハッシュが必要なときは `val()` を使ってください。
 
@@ -143,6 +145,7 @@ int main() {
 | `raw(x)` | $0\le x<M$ | 検査なし。以降の演算結果が不定 |
 | `inv()`、`/`、`/=`、負の指数の `pow` | 値が $M$ と互いに素 | `assert`。`NDEBUG` では不正な値になる |
 | `batch_inv(a)` | 全要素が可逆 | 同上 |
+| `inverse_table<T>(n)` | $0\le n<M$、かつ $1,\dots,n$ がすべて可逆 | `assert`（$n$ の範囲も同じ）。`NDEBUG` では不正な値になる |
 
 範囲が保証できる添字には `raw`、それ以外は通常のコンストラクタを使います。例えば [montmort_number_mod](https://mkr33m.github.io/mkreem_library/tests/verify/modint/montmort_number_mod.test.cpp.html) は、$n<M$ のときだけ `raw(k)` を使い、そうでなければ `++` で $k \bmod M$ を数えています。
 
@@ -189,18 +192,63 @@ std::vector<Mint> batch_inv(const std::vector<Mint>& a);
 - 全要素が可逆であることが前提です。1 つでも不可逆なら、内部で逆元を求める 1 回の `inv()` が失敗します（`NDEBUG` では結果が不定）。
 - 累積積を作り、全体の逆元を 1 回だけ求めて、後ろから各逆元を復元します。乗算の依存を短くするため、累積積を複数の系列に分けて進めます。可逆性の前提、結果、計算量はどの経路でも同じです。
   - 既定（スカラー）: 最大 6 系列。
-  - このライブラリの `StaticModInt`・`DynamicModInt` で、x86-64 の GCC / Clang、実行 CPU が AVX2 対応、法が奇数、要素数が 512 以上のとき: 自動的に、8 要素ずつ 4 系列の Montgomery 積を使います。
+  - このライブラリの `StaticModInt`・`DynamicModInt` で、x86-64 の GCC / Clang、実行 CPU が AVX2 対応、法が奇数、要素数が 64 以上のとき: 自動的に、8 要素ずつ 4 系列の Montgomery 積を使います。4 系列の総積は 8 個にまとめ、端数の要素と合わせて（最大 15 個）スカラーの処理に渡すので、逆元の計算は全体で 1 回です。
   - `MODINT_PORTABLE` を定義すると、AVX2 の経路を使わずスカラーに固定します。`ModInt.hpp` の include より前に定義してください。
 - 別の型を渡すには、`Mint` が次を満たす必要があります。コピー・代入ができ、既定構築できる。整数 `1` を代入すると単位元になる。`*`、`*=` が可換な積である。`inv()` がある。ACL の `modint` はこれを満たしますが、AVX2 の経路は使いません。
+
+## inverse_table
+
+```cpp
+template<class Mint>
+std::vector<Mint> inverse_table(int n);
+```
+
+$1,2,\dots,n$ の逆元の表を返します。`t = inverse_table<Mint>(n)` とすると、`t` の長さは $n+1$ で、`t[0]` は 0（番兵。0 の逆元ではありません）、$1\le i\le n$ で `t[i]` は $i$ の逆元です。テンプレート引数の `Mint` は引数から推論できないので、明示します。
+
+- 前提は $0\le n<M$ で、$1,\dots,n$ がすべて可逆なことです。素数の法なら $n<M$ だけで足ります。違反しても例外は出ません（`assert` は `NDEBUG` で無効）。
+- `n = 0` は長さ 1 の `{0}` を返し、逆元は計算しません。
+- 合成数の法では、$M$ の最小の素因数を $p$ として $n<p$ が必要です。例えば $M=12$ は $n=1$ まで、$M=1009\cdot1013$ は $n=1008$ までです。範囲に不可逆な値があると、内部の `inv()` が失敗します（`NDEBUG` では結果が不定）。
+- 調和数 $\sum 1/i$ や、漸化式の中で $x/i$ を何度も求める場面など、添字そのものの逆元を引くときに使います。入力の配列を作らず、結果以外の作業領域は定数です。
+- `batch_inv` との使い分けです。逆元がほしい値が $1,\dots,n$ ならこちらを、任意の値の列なら `batch_inv` を使います。`batch_inv` は入力と同じ長さの配列を別に渡す必要があります。
+- 型は、このライブラリの `StaticModInt`・`DynamicModInt` のほか、`Mint::mod()`、`Mint::raw(int)`、`*`、`*=`、`inv()` があり、既定構築で 0 になる型（ACL の `modint` など）が使えます。
+- 逆元を計算する回数は次のとおりです。可逆性の前提、結果、計算量の式はどの経路でも同じです。
+  - 既定（スカラー）: 添字から $1,\dots,n$ を作りながら `batch_inv` と同じ累積積で求めるので、逆元の計算は 1 回です。
+  - このライブラリの型で、x86-64 の GCC / Clang、実行 CPU が AVX2 対応、法が奇数かつ $2^{30}$ 未満、$n\ge512$ のとき: 自動的に AVX2 の経路を使います。区間に分けて進み、区間ごとに逆元を 1 回計算します。区間の幅は先頭から順に広がり、最大 4096 です。偶数の逆元は $1/(2k)=(1/k)/2$ で、すでに求めた値から作ります。
+  - `MODINT_PORTABLE`（`ModInt.hpp` の include より前に定義）では、AVX2 の経路を使いません。ACL の型もスカラーです。
+
+使用例です。入力はありません。
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <vector>
+#include "Math/ModInt.hpp"
+
+int main() {
+    using mint = ModInt998244353;
+    const int n = 5;
+    const std::vector<mint> t = inverse_table<mint>(n);   // 長さ n + 1
+    assert(t.size() == std::size_t(n) + 1 && t[0] == 0);
+    for (int i = 1; i <= n; ++i) assert(t[i] * i == 1);
+    std::cout << t[4] << '\n';                            // 4 の逆元
+}
+```
+
+出力は次のとおりです。
+
+```
+748683265
+```
 
 ## 計算量
 
 | 操作 | 時間 |
 | --- | --- |
 | 構築、`+`、`-`、`*`、`++`、`--`、比較、`val`、`raw`、`set_mod` | $O(1)$ |
-| `inv`、`try_inv`、`/` | $O(\log M)$（素数の法でも拡張 Euclid 法） |
+| `inv`、`try_inv`、`/` | $O(\log M)$（素数の法でも拡張 Euclid 法。終盤の小さい余りは係数表でまとめて処理） |
 | `pow(n)` | $O(\log(1+\lvert n\rvert))$ 回の乗算（`n = 0` を含む）。負の指数は逆元 1 回を追加 |
 | `batch_inv(a)`（$n$ 要素） | 逆元 1 回と $O(n)$ 回の乗算。$O(n+\log M)$ 時間、追加空間は結果の $O(n)$ |
+| `inverse_table<T>(n)` | $O(n+1)$ 時間（法のビット長を一定とする）。結果以外の追加空間は $O(1)$。逆元の計算は、スカラーで 1 回、AVX2 で $O(1+n/4096)$ 回 |
 | `is >> x`（トークン長 $L$） | $O(L)$ 時間、$O(L)$ 空間 |
 
 128 bit の整数からの構築は 128 bit の剰余を使うので、64 bit 以下の型より遅くなります。必要なときだけ使ってください。
@@ -256,10 +304,10 @@ int main() {
 - [LinearRecurrence](https://mkr33m.github.io/mkreem_library/Math/LinearRecurrence.hpp.html): 固定法・動的法のどちらも使えます。畳み込みには、[convolution](https://mkr33m.github.io/mkreem_library/Math/convolution.hpp.html) と共通の NTT を使います。`LinearRecurrence` のコード自体は ACL の `modint` ヘッダーに依存するため、使う提出には ACL が必要です。`ModInt.hpp` 単体が ACL に依存しないことは変わりません。
 - [Binom](https://mkr33m.github.io/mkreem_library/Math/Binom.hpp.html): `BinomMod<ModInt998244353>` のように渡せます。動的法の `BinomMod` は、法を変えたら作り直してください。
 - [BinomPrimeBatch](https://mkr33m.github.io/mkreem_library/Math/BinomPrimeBatch.hpp.html): 素数の法で、多数の二項係数をまとめて求めます。`batch_inv` を使うのは AVX2 経路の分母だけで、通常経路は階乗と逆階乗の表から求めます。
-- [SparseFPSExp](https://mkr33m.github.io/mkreem_library/Math/SparseFPSExp.hpp.html): 疎な形式的冪級数の `exp` です。素数の法が前提で、`batch_inv` を内部で使います。
+- [SparseFPSExp](https://mkr33m.github.io/mkreem_library/Math/SparseFPSExp.hpp.html): 疎な形式的冪級数の `exp` です。素数の法が前提です。AVX2 の直接計算（条件と、圧縮後の最大次数が 8 以下であることはそのページを参照）だけは、`inverse_table` と同じ内部処理で連続整数の逆元表を出力の配列に作り、計算済みの逆元を係数で順に上書きします。他の経路は `batch_inv` を内部で使います。公開 API、入出力、計算量は変わりません。
 
 ## Verify
 
 - [`tests/verify/modint/binomial_coefficient_prime_mod.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/modint/binomial_coefficient_prime_mod.test.cpp.html): [Library Checker `binomial_coefficient_prime_mod`](https://judge.yosupo.jp/problem/binomial_coefficient_prime_mod)。`DynamicModInt<>` に `set_mod` で法を設定し、[BinomPrimeBatch](https://mkr33m.github.io/mkreem_library/Math/BinomPrimeBatch.hpp.html)`<ModInt>` を $\min(p-1,\,9999999)$ までの範囲で構築します。クエリは 16384 件ずつ `comb` に渡して答えを出力します。`comb` が分母を `batch_inv` にまとめて逆元にするのは AVX2 経路だけで、通常経路は階乗と逆階乗の表を使います。階乗の求め方などは BinomPrimeBatch のページを参照してください。
-- [`tests/verify/modint/exp_of_formal_power_series_sparse.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/modint/exp_of_formal_power_series_sparse.test.cpp.html): [Library Checker `exp_of_formal_power_series_sparse`](https://judge.yosupo.jp/problem/exp_of_formal_power_series_sparse)。`ModInt998244353` で項を `raw` で読み、[SparseFPSExp](https://mkr33m.github.io/mkreem_library/Math/SparseFPSExp.hpp.html) の `sparse_fps_exp(n, terms)` を呼びます。漸化式の解き方、4096 項ずつの逆元の一括計算、AVX2 の経路は SparseFPSExp のページを参照してください。
+- [`tests/verify/modint/exp_of_formal_power_series_sparse.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/modint/exp_of_formal_power_series_sparse.test.cpp.html): [Library Checker `exp_of_formal_power_series_sparse`](https://judge.yosupo.jp/problem/exp_of_formal_power_series_sparse)。`ModInt998244353` で項を `raw` で読み、[SparseFPSExp](https://mkr33m.github.io/mkreem_library/Math/SparseFPSExp.hpp.html) の `sparse_fps_exp(n, terms)` を呼びます。漸化式の解き方、逆元の求め方、AVX2 の経路は SparseFPSExp のページを参照してください。
 - [`tests/verify/modint/montmort_number_mod.test.cpp`](https://mkr33m.github.io/mkreem_library/tests/verify/modint/montmort_number_mod.test.cpp.html): [Library Checker `montmort_number_mod`](https://judge.yosupo.jp/problem/montmort_number_mod)。`DynamicModInt<>` で $D_k=kD_{k-1}+(-1)^k$ を求めます。$\pm1$ は `++`、`--` で加減します。$n<M$ なら `raw(k)` を掛け、$n\ge M$ なら `++` で $M$ を法として数えた値を $k$ の代わりに掛けます。
