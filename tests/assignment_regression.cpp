@@ -152,6 +152,33 @@ void check_network(int n, int m, Pattern type) {
     verify(f, cost);
 }
 
+void check_ordered() {
+    // 始点辺と終点辺の間に行優先で置く。最後の 1 辺だけが int を外れる場合も試す。
+    constexpr ll low = std::numeric_limits<int>::min(), high = std::numeric_limits<int>::max();
+    for (ll last : {low - 1, low, high, high + 1}) {
+        MinCostFlow<int, ll> g(10);
+        for (int i = 0; i < 4; ++i) g.add_edge(8, i, 1, 0);
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j)
+                g.add_edge(i, 4 + j, 2, i != j ? high : i == 3 ? last : low);
+        for (int j = 0; j < 4; ++j) g.add_edge(4 + j, 9, 1, 0);
+        assert(g.flow(8, 9) == std::make_pair(4, 3 * low + last));
+        for (int k = 0; k < 16; ++k) assert(g.get_edge(4 + k).flow == (k % 5 == 0));
+    }
+
+    // 4 × 5 行列の内部に始点辺がもう 1 本あれば、4 を超えて流せる。
+    MinCostFlow<int, ll> g(11);
+    for (int i = 0; i < 4; ++i) g.add_edge(9, i, 1, 0);
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 5; ++j) {
+            if (i == 2 && j == 2) g.add_edge(9, i, 1, 0);
+            else g.add_edge(i, 4 + j, 1, 0);
+        }
+    }
+    for (int j = 0; j < 5; ++j) g.add_edge(4 + j, 10, 1, 0);
+    assert(g.flow(9, 10) == std::make_pair(5, 0LL));
+}
+
 template<class Cost>
 void check_rollback(Cost c) {
     MinCostFlow<int, Cost> g(10);
@@ -169,6 +196,13 @@ void check_rollback(Cost c) {
 }
 
 void check_structured() {
+    // 最小距離の候補列が複数ある途中で、より短い距離の列が見つかる。
+    check(Matrix<int>{{0, -1, 2, -1, 1}, {1, -1, 1, -1, -1},
+                      {1, 1, 0, -1, -1}, {2, 2, 1, 0, 0}}, -2);
+    // 内部の距離計算を 64 bit から 128 bit に切り替える境界。
+    for (ll x : {hi / 8, hi / 8 + 1})
+        check(Matrix<ll>{{-x, x, x}, {-x, x, x}, {x, -x, 0}}, -x);
+
     // Monge 行列では対角、符号反転後は逆対角が最適。
     constexpr int n = 200;
     Matrix<int> a(n, std::vector<int>(n));
@@ -216,6 +250,7 @@ int main() {
         check_flow(n, n + rnd(44), i % 2 ? 5 : 2000000001);
     }
     check_flow(100, 100, 1000000);
+    check_ordered();
     check_structured();
     for (auto type : {Pattern::Complete, Pattern::Parallel, Pattern::Missing, Pattern::Cross,
                       Pattern::DuplicateSource, Pattern::NonUnit, Pattern::Toll, Pattern::Extreme}) {

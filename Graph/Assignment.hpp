@@ -9,18 +9,9 @@
 #include <utility>
 #include <vector>
 
-// 各行 i に相異なる列 p[i] を割り当て、総費用と p を返す。行数 <= 列数。
-template<class T>
-std::pair<long long, std::vector<int>> min_cost_assignment(const std::vector<std::vector<T>>& a) {
-    static_assert(std::is_integral_v<T> && std::is_signed_v<T> && sizeof(T) <= 8);
-    using D = std::conditional_t<(sizeof(T) <= 4), long long, __int128>;
-    const int n = int(a.size());
-    if (!n) return {0, {}};
-    const int m = int(a[0].size());
-    if (n > m) throw std::invalid_argument("assignment: too few columns");
-    for (const auto& r : a)
-        if (int(r.size()) != m) throw std::invalid_argument("assignment: ragged matrix");
-
+namespace assignment_detail {
+template<class D, class T>
+std::pair<long long, std::vector<int>> solve(const std::vector<std::vector<T>>& a, int n, int m) {
     std::vector<int> match(n, -1);
     auto result = [&]() {
         __int128 cost = 0;
@@ -54,9 +45,10 @@ std::pair<long long, std::vector<int>> min_cost_assignment(const std::vector<std
     std::vector<D> price(m);
     std::vector<int> owner(m, -1);
     if (n == m) {
-        for (int j = 0; j < m; ++j) price[j] = a[0][j];
+        auto low = a[0];
         for (int i = 1; i < n; ++i)
-            for (int j = 0; j < m; ++j) price[j] = std::min(price[j], D(a[i][j]));
+            for (int j = 0; j < m; ++j) low[j] = std::min(low[j], a[i][j]);
+        std::copy(low.begin(), low.end(), price.begin());
     }
 
     // 最安と次点の差だけ列ポテンシャルを下げ、未割当行を減らす。
@@ -71,11 +63,14 @@ std::pair<long long, std::vector<int>> min_cost_assignment(const std::vector<std
             int col = -1;
             for (int j = 0; j < m; ++j) {
                 D x = D(a[i][j]) - price[j];
+                if (x > second) continue;
                 if (x < best || (x == best && owner[j] < 0)) {
                     second = best;
                     best = x;
                     col = j;
-                } else if (x < second) {
+                    // 正方行列では補正費用は非負。空き列が 0 で並べば決まる。
+                    if (n == m && second == 0 && owner[j] < 0) break;
+                } else {
                     second = x;
                 }
             }
@@ -96,39 +91,84 @@ std::pair<long long, std::vector<int>> min_cost_assignment(const std::vector<std
     std::vector<int> via(m), cols(m);
     std::iota(cols.begin(), cols.end(), 0);
     for (int root = 0; root < n; ++root) if (match[root] < 0) {
-        int row = root, left = 0;
-        D offset = 0;
-        while (true) {
-            int pick = -1;
-            D best = inf;
-            for (int k = left; k < m; ++k) {
-                int j = cols[k];
-                D x = offset + a[row][j] - price[j];
-                if (!left || x < dist[j]) {
-                    dist[j] = x;
-                    via[j] = row;
+        // cols は前から確定済み、現在の最小距離、その他に分割する。
+        int left = 0, right = 0;
+        D best = inf;
+        for (int j = 0; j < m; ++j) {
+            via[j] = root;
+            dist[j] = D(a[root][j]) - price[j];
+        }
+        int free_col = -1;
+        while (free_col < 0) {
+            if (left == right) {
+                best = inf;
+                for (int k = left; k < m; ++k) {
+                    int j = cols[k];
+                    if (dist[j] > best) continue;
+                    if (dist[j] < best) {
+                        right = left;
+                        best = dist[j];
+                    }
+                    std::swap(cols[k], cols[right++]);
                 }
-                if (dist[j] < best || (dist[j] == best && owner[j] < 0)) {
-                    best = dist[j];
-                    pick = k;
+                for (int k = left; k < right; ++k) if (owner[cols[k]] < 0) {
+                    free_col = cols[k];
+                    break;
+                }
+                if (free_col >= 0) break;
+            }
+            int j = cols[left++], i = owner[j];
+            // マッチ済み行 i の割当先 j は最安なので、更新後も距離は best 以上。
+            D offset = best - a[i][j] + price[j];
+            const auto& row = a[i];
+            for (int k = right; k < m; ++k) {
+                int v = cols[k];
+                D x = offset + row[v] - price[v];
+                if (x >= dist[v]) continue;
+                dist[v] = x;
+                via[v] = i;
+                if (x == best) {
+                    if (owner[v] < 0) {
+                        free_col = v;
+                        break;
+                    }
+                    std::swap(cols[k], cols[right++]);
                 }
             }
-            int j = cols[pick];
-            if (owner[j] < 0) {
-                for (int k = 0; k < left; ++k) price[cols[k]] += dist[cols[k]] - best;
-                while (j != -1) {
-                    int i = via[j];
-                    owner[j] = i;
-                    std::swap(match[i], j);
-                }
-                break;
-            }
-            std::swap(cols[left++], cols[pick]);
-            row = owner[j];
-            offset = best - a[row][j] + price[j];
+        }
+        for (int k = 0; k < left; ++k) price[cols[k]] += dist[cols[k]] - best;
+        while (free_col != -1) {
+            int i = via[free_col];
+            owner[free_col] = i;
+            std::swap(match[i], free_col);
         }
     }
     return result();
+}
+
+}  // namespace assignment_detail
+
+// 各行 i に相異なる列 p[i] を割り当て、総費用と p を返す。行数 <= 列数。
+template<class T>
+std::pair<long long, std::vector<int>> min_cost_assignment(const std::vector<std::vector<T>>& a) {
+    static_assert(std::is_integral_v<T> && std::is_signed_v<T> && sizeof(T) <= 8);
+    const int n = int(a.size());
+    if (!n) return {0, {}};
+    const int m = int(a[0].size());
+    if (n > m) throw std::invalid_argument("assignment: too few columns");
+    for (const auto& r : a)
+        if (int(r.size()) != m) throw std::invalid_argument("assignment: ragged matrix");
+
+    // 費用の絶対値を A とする。空き列の価格は初期値のままなので、割当先の
+    // 補正費用は空き列以下 (<= 2A)。よって探索中の価格は [-3A,A]、
+    // 確定距離の絶対値は 2A 以下、緩和候補の絶対値は 8A 以下となる。
+    if constexpr (sizeof(T) > 4) {
+        constexpr long long bound = std::numeric_limits<long long>::max() / 8;
+        for (const auto& row : a)
+            for (T x : row)
+                if (x < -bound || x > bound) return assignment_detail::solve<__int128>(a, n, m);
+    }
+    return assignment_detail::solve<long long>(a, n, m);
 }
 
 #endif // Assignment_HPP

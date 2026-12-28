@@ -36,7 +36,7 @@ public:
     int add_edge(int from, int to, Cap cap, Cost cost) {
         assert(0 <= from && from < n_ && 0 <= to && to < n_);
         assert(cap >= 0);
-        edges_.push_back({from, to, cap, 0, cost});
+        edges_.emplace_back() = {from, to, cap, 0, cost};
         return edge_count() - 1;
     }
     Edge get_edge(int i) const {
@@ -68,31 +68,75 @@ private:
     // 端点や挿入順は任意。多重辺は最安の 1 本だけで十分。
     bool assignment(int s, int t, Cap limit, Point& answer) {
         std::vector<int> side(n_), left, right;
-        for (int i = 0; i < edge_count(); ++i) {
-            const auto& e = edges_[i];
-            if (e.flow || e.to == s || e.from == t) return false;
-            if (e.from == s || e.to == t) {
+        // 端点に接する辺が前後にまとまる場合、内部辺の検査と費用の転記を一度で済ませる。
+        auto terminal = [&](int i) { return edges_[i].from == s || edges_[i].to == t; };
+        int first = 0, last = edge_count();
+        while (first < last && terminal(first)) ++first;
+        while (first < last && terminal(last - 1)) --last;
+        // 端点辺で全頂点 (s, t を除く) が揃えば、[first, last) に別の端点辺は許されない。
+        const bool grouped = edge_count() - (last - first) == n_ - 2;
+        auto collect = [&](int l, int r) {
+            for (int i = l; i < r; ++i) {
+                const auto& e = edges_[i];
+                if (e.flow || e.to == s || e.from == t) return false;
+                if (!terminal(i)) continue;
                 if (e.cap != 1 || e.cost || (e.from == s && e.to == t)) return false;
                 int v = e.from == s ? e.to : e.from;
                 if (side[v]) return false;
-                if (e.from == s) {
-                    left.push_back(i);
-                    side[v] = int(left.size());
-                } else {
-                    right.push_back(i);
-                    side[v] = -int(right.size());
-                }
+                auto& ids = e.from == s ? left : right;
+                ids.push_back(i);
+                side[v] = e.from == s ? int(ids.size()) : -int(ids.size());
             }
-        }
+            return true;
+        };
+        if (!collect(0, first) || (!grouped && !collect(first, last)) || !collect(last, edge_count()))
+            return false;
         const bool transpose = left.size() > right.size();
         if (transpose) left.swap(right);
         const int n = int(left.size()), m = int(right.size());
         if (n < 4 || n > limit || 1LL * n * m > edge_count() - n - m) return false;
+        auto apply = [&](const auto& cost, const auto& index) {
+            auto [total, p] = min_cost_assignment(cost);
+            answer = {Cap(n), narrow(total)};
+            for (int i = 0; i < n; ++i) {
+                edges_[left[i]].flow = edges_[right[p[i]]].flow = 1;
+                edges_[index(i * m + p[i])].flow = 1;
+            }
+        };
+        // 行優先かつ各費用が int に収まる場合は、小さい行列を使い辺番号を計算で復元する。
+        if (grouped && !transpose && last - first == n * m) {
+            std::vector<std::vector<int>> cost(n, std::vector<int>(m));
+            bool ordered = true;
+            for (int i = 0; ordered && i < n; ++i) {
+                const auto* row = edges_.data() + first + i * m;
+                const int from = edges_[left[i]].to;
+                for (int j = 0; j < m; ++j) {
+                    const auto& e = row[j];
+                    if (e.from != from || side[e.to] != -j - 1 || e.flow || !e.cap ||
+                        e.cost < std::numeric_limits<int>::min() ||
+                        e.cost > std::numeric_limits<int>::max()) {
+                        ordered = false;
+                        break;
+                    }
+                    cost[i][j] = int(e.cost);
+                }
+            }
+            if (ordered) {
+                apply(cost, [&](int k) { return first + k; });
+                return true;
+            }
+        }
+        // 一般の挿入順では、各組に対する最安の辺番号を記録する。
         std::vector<int> id(n * m, -1);
         int missing = n * m;
-        for (int i = 0; i < edge_count(); ++i) {
+        for (int i = first; i < last; ++i) {
             const auto& e = edges_[i];
-            if (e.from == s || e.to == t || !e.cap) continue;
+            if (grouped) {
+                if (e.flow || e.to == s || e.from == t || terminal(i)) return false;
+            } else if (terminal(i)) {
+                continue;
+            }
+            if (!e.cap) continue;
             int a = side[e.from], b = side[e.to];
             if (a <= 0 || b >= 0) return false;
             int u = a - 1, v = -b - 1;
@@ -105,12 +149,7 @@ private:
         std::vector<std::vector<Cost>> cost(n, std::vector<Cost>(m));
         for (int i = 0; i < n; ++i)
             for (int j = 0; j < m; ++j) cost[i][j] = edges_[id[i * m + j]].cost;
-        auto [total, p] = min_cost_assignment(cost);
-        answer = {Cap(n), narrow(total)};
-        for (int i = 0; i < n; ++i) {
-            edges_[left[i]].flow = edges_[right[p[i]]].flow = 1;
-            edges_[id[i * m + p[i]]].flow = 1;
-        }
+        apply(cost, [&](int k) { return id[k]; });
         return true;
     }
 
