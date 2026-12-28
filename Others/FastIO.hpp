@@ -102,13 +102,15 @@ class FastIO {
     }
 
 #if defined(__x86_64__) && defined(__BYTE_ORDER__) && (defined(__GNUC__) || defined(__clang__))
+    template<class T>
     __attribute__((target("avx2")))
-    bool read_batch(std::vector<unsigned>& a) {
-        unsigned* p = a.data();
+    bool read_batch(std::vector<T>& a) {
+        constexpr bool sign = std::is_signed_v<T>;
+        T* p = a.data();
         std::size_t left = a.size();
         // n 桁を 16 バイトの右端に寄せる。上位ビットが立つ要素は shuffle で 0 になる。
-        static constexpr signed char shifts[26] = {
-            -16,-15,-14,-13,-12,-11,-10,-9,-8,-7,-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6,7,8,9
+        static constexpr signed char shifts[27] = {
+            -16,-15,-14,-13,-12,-11,-10,-9,-8,-7,-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6,7,8,9,10
         };
         while (left >= 4) {
             if (end - pos >= 64) {
@@ -116,9 +118,11 @@ class FastIO {
                 const auto x = _mm256_loadu_si256((const __m256i*)q);
                 const auto y = _mm256_loadu_si256((const __m256i*)(q + 32));
                 const auto zero = _mm256_set1_epi8('0');
-                const unsigned lo = _mm256_movemask_epi8(_mm256_cmpgt_epi8(zero, x));
-                const unsigned hi = _mm256_movemask_epi8(_mm256_cmpgt_epi8(zero, y));
-                // 最大 44 バイト。末尾に番兵を立て、区切りが不足しても ctz(0) を避ける。
+                // 符号付きでは +/- も数に含め、飽和減算で先頭の 0 に変換する。
+                const auto sep = _mm256_set1_epi8(sign ? ' ' + 1 : '0');
+                const unsigned lo = _mm256_movemask_epi8(_mm256_cmpgt_epi8(sep, x));
+                const unsigned hi = _mm256_movemask_epi8(_mm256_cmpgt_epi8(sep, y));
+                // 最大 48 バイト。末尾に番兵を立て、区切りが不足しても ctz(0) を避ける。
                 std::uint64_t mask = lo | (std::uint64_t(hi) << 32) | (15ULL << 60);
                 const int i = __builtin_ctzll(mask);
                 mask &= mask - 1;
@@ -126,8 +130,9 @@ class FastIO {
                 mask &= mask - 1;
                 const int k = __builtin_ctzll(mask);
                 const int l = __builtin_ctzll(mask & (mask - 1));
-                if (unsigned(i - 1) < 10 && unsigned(j - i - 2) < 10 &&
-                    unsigned(k - j - 2) < 10 && unsigned(l - k - 2) < 10) {
+                constexpr unsigned length = sign ? 11 : 10;
+                if (unsigned(i - 1) < length && unsigned(j - i - 2) < length &&
+                    unsigned(k - j - 2) < length && unsigned(l - k - 2) < length) {
                     auto u = _mm256_inserti128_si256(x, _mm_loadu_si128((const __m128i*)(q + i + 1)), 1);
                     auto v = _mm256_set_m128i(_mm_loadu_si128((const __m128i*)(q + k + 1)),
                                               _mm_loadu_si128((const __m128i*)(q + j + 1)));
@@ -135,8 +140,8 @@ class FastIO {
                                               _mm_loadu_si128((const __m128i*)(shifts + i)));
                     auto t = _mm256_set_m128i(_mm_loadu_si128((const __m128i*)(shifts + (l - k - 1))),
                                               _mm_loadu_si128((const __m128i*)(shifts + (k - j - 1))));
-                    u = _mm256_shuffle_epi8(_mm256_sub_epi8(u, zero), s);
-                    v = _mm256_shuffle_epi8(_mm256_sub_epi8(v, zero), t);
+                    u = _mm256_shuffle_epi8(_mm256_subs_epu8(u, zero), s);
+                    v = _mm256_shuffle_epi8(_mm256_subs_epu8(v, zero), t);
                     // 2・4・8 桁ずつまとめ、上位 2 桁と下位 8 桁を合成する。
                     auto u2 = _mm256_maddubs_epi16(u, _mm256_set1_epi16(0x010a));
                     auto v2 = _mm256_maddubs_epi16(v, _mm256_set1_epi16(0x010a));
@@ -146,7 +151,13 @@ class FastIO {
                     auto z = _mm256_add_epi32(_mm256_mullo_epi32(w, _mm256_set1_epi32(100000000)),
                                               _mm256_srli_epi64(w, 32));
                     const auto order = _mm256_setr_epi32(0, 4, 2, 6, 0, 0, 0, 0);
-                    _mm_storeu_si128((__m128i*)p, _mm256_castsi256_si128(_mm256_permutevar8x32_epi32(z, order)));
+                    auto values = _mm256_castsi256_si128(_mm256_permutevar8x32_epi32(z, order));
+                    if constexpr (sign) {
+                        const auto signs = _mm_setr_epi32(q[0], q[i + 1], q[j + 1], q[k + 1]);
+                        const auto neg = _mm_cmpeq_epi32(signs, _mm_set1_epi32('-'));
+                        values = _mm_sub_epi32(_mm_xor_si128(values, neg), neg);
+                    }
+                    _mm_storeu_si128((__m128i*)p, values);
                     pos += l + 1;
                     p += 4;
                     left -= 4;
@@ -165,7 +176,7 @@ class FastIO {
     template<class T>
     bool read_one(std::vector<T>& a) {
 #if defined(__x86_64__) && defined(__BYTE_ORDER__) && (defined(__GNUC__) || defined(__clang__))
-        if constexpr (std::is_same_v<T, unsigned>)
+        if constexpr (std::is_same_v<T, unsigned> || std::is_same_v<T, int>)
             if (a.size() >= 32 && __builtin_cpu_supports("avx2")) return read_batch(a);
 #endif
         return read_range(a);

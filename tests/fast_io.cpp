@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "../Others/FastIO.hpp"
 #include <cassert>
 #include <cstdint>
@@ -83,6 +84,32 @@ void check_unsigned_batch(std::mt19937_64& gen) {
     });
 }
 
+void check_signed_batch(std::mt19937_64& gen) {
+    std::vector<int> values;
+    std::string input;
+    for (int i = 0; i < 40003; ++i) {
+        int x = std::uniform_int_distribution<int>(INT32_MIN, INT32_MAX)(gen);
+        if (i % 13 < 4) x = (i & 1) ? INT32_MIN : INT32_MAX;
+        if (i % 5 == 4) x %= 10;
+        if (i) input += i % 101 ? " " : "\t\r\n ";
+        if (x < 0) input += '-';
+        else if (i % 7 == 0) input += '+';
+        if (i % 317 == 0) input.append(25, '0');
+        input += std::to_string(x < 0 ? -std::int64_t(x) : x);
+        values.push_back(x);
+    }
+    check_stream(input, "", [&](FastIO& io) {
+        std::vector<int> part(500);
+        for (int i = 0; i < 40000; i += 500) {
+            assert(io.read(part));
+            assert(std::equal(part.begin(), part.end(), values.begin() + i));
+        }
+        part.assign(32, 42);
+        assert(!io.read(part));
+        assert(std::equal(part.begin(), part.begin() + 3, values.end() - 3) && part[3] == 42);
+    });
+}
+
 int main() {
     std::mt19937_64 gen(20261226);
     check_numbers<std::int8_t>(gen);
@@ -94,6 +121,7 @@ int main() {
     check_numbers<std::int64_t>(gen);
     check_numbers<std::uint64_t>(gen);
     check_unsigned_batch(gen);
+    check_signed_batch(gen);
 
     constexpr int cap = 1 << 16;
     check_stream("", "", [](FastIO&) {});
