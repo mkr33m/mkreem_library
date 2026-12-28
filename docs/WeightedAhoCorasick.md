@@ -70,7 +70,7 @@ $V$ を状態数、$A$ を登録数、$N$ を本文の長さ、$L$ を登録文�
 - 一括復元: 長さが分かり、上記の条件を満たすとき。
 - 32 個ずつの集計: 一括復元の条件を満たさず、長さが分かり $N\ge1024$ のとき。`AhoCorasick` の `tally` で、根を含む $N+1$ 個の Euler Tour の位置を最大 32 個ずつ集め、各位置の Fenwick Tree の前置和を加算します。時間 $O((N+1)\log(V+1))$、追加空間 $O(1)$ です。
 - 1 文字ずつ: 長さが分からない列と、上記以外（$N<1024$ で一括復元の条件も満たさない場合）。`score` を $N+1$ 回求めます。
-- 本文が文字列のとき、一括復元と 32 個ずつの集計は [AhoCorasick](https://mkr33m.github.io/mkreem_library/String/AhoCorasick.hpp.html) の分割走査を使います。
+- 本文が `std::string_view` に暗黙変換できる文字列のとき、一括復元と 32 個ずつの集計は [AhoCorasick](https://mkr33m.github.io/mkreem_library/String/AhoCorasick.hpp.html) の `tally` が 8 分割の走査を使います。ただし $N\ge1024$ かつ最長の登録文字列の長さが $\lfloor N/32\rfloor$ 以下のときだけで、そろわないときは逐次走査です。この条件は一括復元や 32 個ずつの集計を選ぶ条件とは独立で、本文が文字列というだけでは常に分割しません。
 
 ## 補足
 
