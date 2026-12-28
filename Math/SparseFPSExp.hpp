@@ -74,20 +74,22 @@ struct Block16 {
     // すると s < min(16m^2, R^2/2) < 3mR。補正を足しても 64 bit に収まる。
     __attribute__((target("avx2")))
     V reduce(V s) const {
+        // 2mR を引いても下位 32 bit は変わらない。
+        const V t = _mm256_mul_epu32(s, op.neg_inv);
         V high = _mm256_cmpgt_epi64(_mm256_setzero_si256(), s);
         s = _mm256_sub_epi64(s, _mm256_and_si256(high, _mm256_slli_epi64(op.m, 33)));
-        const V t = _mm256_mul_epu32(s, op.neg_inv);
         return _mm256_add_epi64(s, _mm256_mul_epu32(t, op.m));
     }
 
     template<bool First, bool Wide = false, class Mint>
-    __attribute__((target("avx2")))
-    void apply(Mint* dst, const Mint* src, const Mint* inv, int d,
+    __attribute__((target("avx2"), always_inline))
+    inline void apply(Mint* dst, const Mint* src, const Mint* inv, int d,
                const std::pair<int, Mint>* far = nullptr) const {
         V x[2]{}, y[2]{};
         const Column* mat = First ? left : right;
         #pragma GCC unroll 16
-        for (int h = (First ? d : 16) - 1; h >= 0; --h) {
+        for (int i = 0; i < (First ? d : 16); ++i) {
+            const int h = First ? d - 1 - i : i;
             V a = _mm256_set1_epi32(Wide ? far[h].second.val() : src[First ? -1 - h : h].val());
             for (int j = 0; j < 2; ++j) {
                 if (!First && h >= 8 * (j + 1)) continue;
@@ -105,8 +107,9 @@ struct Block16 {
         }
         for (int j = 0; j < 2; ++j) {
             V z = _mm256_blend_epi32(_mm256_srli_epi64(reduce(x[j]), 32), reduce(y[j]), 0xaa);
-            z = _mm256_min_epu32(z, _mm256_sub_epi32(z, _mm256_add_epi32(op.m, op.m)));
+            // z < 4m かつ inv < m なので、z * inv < mR が成立する。
             if constexpr (First) z = op.mul(z, Mul::load(inv + 8 * j));
+            else z = _mm256_min_epu32(z, _mm256_sub_epi32(z, _mm256_add_epi32(op.m, op.m)));
             op.store(dst + 8 * j, z);
         }
     }
@@ -172,15 +175,36 @@ void scalar(std::vector<Mint>& g, const std::vector<std::pair<int, Mint>>& a) {
     constexpr int block = 4096;
     std::vector<Mint> indices;
     int active = 0;
+    std::vector<int> nonzero;
+    std::size_t cursor[16]{};
+    if (d >= block && k <= limit) nonzero.push_back(0);
     for (int l = d; l < n;) {
         const int r = l + std::min(block, n - l);
         if (d >= block && k <= limit) {
             // 参照先は全て確定済み。積和が 0 の位置では除算が不要。
             std::uint64_t sums[block] = {};
-            for (auto [j, c] : a) {
+            // 非零の要素が少ない間は、次数ごとに未処理の位置だけをたどる。
+            const bool sparse = nonzero.size() <= std::size_t(n / 32);
+            bool changed = false;
+            for (int t = 0; t < k; ++t) {
+                const auto [j, c] = a[t];
                 if (j >= r) break;
-                for (int i = std::max(l, j); i < r; ++i)
-                    sums[i - l] += std::uint64_t(c.val()) * g[i - j].val();
+                if (sparse) {
+                    auto& pos = cursor[t];
+                    while (pos < nonzero.size() && nonzero[pos] < r - j) {
+                        const int i = nonzero[pos++];
+                        sums[i + j - l] += std::uint64_t(c.val()) * g[i].val();
+                        changed = true;
+                    }
+                } else {
+                    for (int i = std::max(l, j); i < r; ++i)
+                        sums[i - l] += std::uint64_t(c.val()) * g[i - j].val();
+                    changed = true;
+                }
+            }
+            if (!changed) {
+                l = r;
+                continue;
             }
             indices.clear();
             for (int i = l; i < r; ++i)
@@ -189,6 +213,7 @@ void scalar(std::vector<Mint>& g, const std::vector<std::pair<int, Mint>>& a) {
             for (std::size_t t = 0; t < indices.size(); ++t) {
                 const int i = indices[t].val();
                 g[i] = Mint(sums[i - l]) * inv[t];
+                if (sparse && g[i] != Mint(0)) nonzero.push_back(i);
             }
         } else {
             indices.resize(r - l);

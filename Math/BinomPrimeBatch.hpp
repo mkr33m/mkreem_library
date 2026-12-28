@@ -23,6 +23,7 @@ class BinomPrimeBatch {
     using V = __m256i;
     using Mul = modular::detail::BatchMul;
     std::vector<int> table;
+    unsigned ri = 0, r2 = 0, r4 = 0, r6 = 0;
     static constexpr int stride = 8;
 
     // j 番目の 8 項の積は j の 8 次多項式。8 区間に分け、前進差分を並列に進める。
@@ -58,6 +59,10 @@ class BinomPrimeBatch {
         }
         // 区間の左端までの積を掛け、table[j] = (8j)! R^8 にそろえる。
         const Mint rinv = R.inv();
+        ri = rinv.val();
+        r2 = (2 * rinv).val();
+        r4 = (4 * rinv).val();
+        r6 = (6 * rinv).val();
         Mint off = R.pow(stride);
         table[0] = off.val();
         for (int j = 0; j < 8; ++j) {
@@ -67,23 +72,27 @@ class BinomPrimeBatch {
             for (int i = 0; i < len; i += 8) op.store(f + i, op.mul(a, op.load(f + i)));
         }
     }
-    // R = 2^32。余りの項と 1 を計 7 個掛けると、Montgomery 積 7 回で x! R。
-    // どちらの入力も 2m 未満なら積は 4m^2 < mR なので、途中の補正は不要。
+    // 8j 以降の端数を両端から対にする。残りが 6 項なら隣の対の積は
+    // 最初の対の積 + 4 と + 6。4 項なら + 2。奇数個なら末尾を別に掛ける。
+    // 対の欠けた箇所も 1/R として扱い、必ず x! R を返す。
     __attribute__((target("avx2"), always_inline))
     V factorial(const Mul& op, V x) const {
-        V v[stride];
-        v[0] = _mm256_i32gather_epi32(table.data(), _mm256_srli_epi32(x, 3), 4);
-        const V r = _mm256_and_si256(x, _mm256_set1_epi32(stride - 1));
-        const V one = _mm256_set1_epi32(1);
-        for (int i = 1; i < stride; ++i) {
-            const V j = _mm256_set1_epi32(i - 1);
-            v[i] = _mm256_blendv_epi8(one, _mm256_sub_epi32(x, j), _mm256_cmpgt_epi32(r, j));
-        }
-        const V a = op.mul(v[0], v[1]);
-        const V b = op.mul(v[2], v[3]);
-        const V c = op.mul(v[4], v[5]);
-        const V d = op.mul(v[6], v[7]);
-        return op.mul(op.mul(a, b), op.mul(c, d));
+        const V start = _mm256_i32gather_epi32(table.data(), _mm256_srli_epi32(x, 3), 4);
+        const V one = _mm256_set1_epi32(1), unit = _mm256_set1_epi32(ri);
+        const V r = _mm256_and_si256(x, _mm256_set1_epi32(7));
+        const V odd = _mm256_and_si256(x, one);
+        const V first = _mm256_add_epi32(_mm256_sub_epi32(x, r), one);
+        const V last = _mm256_sub_epi32(x, odd);
+        const V single = _mm256_blendv_epi8(one, x, _mm256_cmpeq_epi32(odd, one));
+        V p = op.mul(first, last);
+        p = _mm256_min_epu32(p, _mm256_sub_epi32(p, op.m));
+        const V six = _mm256_cmpgt_epi32(r, _mm256_set1_epi32(5));
+        const V offset = _mm256_blendv_epi8(_mm256_set1_epi32(r2), _mm256_set1_epi32(r4), six);
+        const V a = _mm256_blendv_epi8(unit, p, _mm256_cmpgt_epi32(r, one));
+        const V b = _mm256_blendv_epi8(unit, _mm256_add_epi32(p, offset),
+                                      _mm256_cmpgt_epi32(r, _mm256_set1_epi32(3)));
+        const V c = _mm256_blendv_epi8(unit, _mm256_add_epi32(p, _mm256_set1_epi32(r6)), six);
+        return op.mul(op.mul(start, single), op.mul(op.mul(a, b), c));
     }
 
     __attribute__((target("avx2")))
@@ -147,13 +156,39 @@ public:
 #ifdef BINOM_BATCH_AVX2
         if (!table.empty()) {
             constexpr std::size_t block = 3072;
-            std::vector<Mint> den;
+            std::vector<Mint> num, den;
+            std::vector<Query> valid;
+            std::vector<int> pos;
             for (std::size_t i = 0; i < q.size(); i += block) {
-                const auto n = std::min(block, q.size() - i);
-                den.resize(n);
-                prepare(q.data() + i, int(n), out.data() + i, den.data());
-                const auto inv = batch_inv(den);
-                for (std::size_t j = 0; j < n; ++j) out[i + j] *= inv[j];
+                const int n = int(std::min(block, q.size() - i));
+                // 結果が自明なクエリが多ければ、残りだけまとめて計算する。
+                int zeros = 0;
+                if (n >= 256) {
+                    for (int j = 0; j < 64; ++j)
+                        zeros += unsigned(q[i + j].second) > unsigned(q[i + j].first);
+                }
+                if (zeros < 16) {
+                    den.resize(n);
+                    prepare(q.data() + i, n, out.data() + i, den.data());
+                    const auto inv = batch_inv(den);
+                    for (int j = 0; j < n; ++j) out[i + j] *= inv[j];
+                } else {
+                    valid.resize(n);
+                    pos.resize(n);
+                    int count = 0;
+                    for (int j = 0; j < n; ++j) {
+                        const auto [x, y] = q[i + j];
+                        if (unsigned(x) > unsigned(limit)) throw std::out_of_range("n outside factorial table");
+                        valid[count] = q[i + j];
+                        pos[count] = j;
+                        count += unsigned(y) <= unsigned(x);
+                    }
+                    den.resize(count);
+                    num.resize(count);
+                    prepare(valid.data(), count, num.data(), den.data());
+                    const auto inv = batch_inv(den);
+                    for (int j = 0; j < count; ++j) out[i + pos[j]] = num[j] * inv[j];
+                }
             }
             return out;
         }

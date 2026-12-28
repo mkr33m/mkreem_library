@@ -52,10 +52,17 @@ void check_binom(int limit) {
         const int n = rng() % (limit + 1);
         q.emplace_back(n, int(rng() % (n + 3)) - 1);
     }
+    auto mixed = q;
+    for (int j = 0; j < int(mixed.size()); j += 2) mixed[j].second = INT_MAX;
+    auto mix = c.comb(mixed);
+    const auto normal = c.comb(q);
+    for (int j = 0; j < int(mix.size()); ++j) assert(mix[j] == (j % 2 ? normal[j] : T(0)));
+    mixed[71] = {-1, -1};
+    expect_throw<std::out_of_range>([&] { c.comb(mixed); });
     auto invalid = q;
     invalid[39].first = -1;
     expect_throw<std::out_of_range>([&] { c.comb(invalid); });
-    const auto ans = c.comb(q);
+    const auto& ans = normal;
     assert(ans.size() == q.size());
     for (std::size_t i = 0; i < q.size(); ++i) {
         const auto [n, k] = q[i];
@@ -84,14 +91,16 @@ void check_exp(int n, const std::vector<std::pair<int, T>>& f) {
 }
 
 int main() {
-    expect_throw<std::invalid_argument>([] { BinomPrimeBatch<M>(-1); });
-    expect_throw<std::invalid_argument>([] { BinomPrimeBatch<M>(M::mod()); });
+    expect_throw<std::invalid_argument>([] { (void)BinomPrimeBatch<M>{-1}; });
+    expect_throw<std::invalid_argument>([] { (void)BinomPrimeBatch<M>{M::mod()}; });
     check_binom<atcoder::modint998244353>(70000);
     check_exp<atcoder::modint998244353>(5000, {{1, 5}, {7, 8}});
     check_binom<M>(0);
     check_binom<M>(65535);
     check_binom<M>(65536);
     check_binom<M>(65537);
+    D::set_mod(500009);
+    check_binom<D>(500008);
     D::set_mod(65537);
     const BinomPrimeBatch<D> old(65536);
     D::set_mod(2);
