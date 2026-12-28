@@ -1,5 +1,5 @@
 // g++ -std=c++17 -O3 -DNDEBUG -Iac-library benchmarks/max_flow.cpp -o bench
-// ./bench [rounds] [all|sparse|dense|layered|grid|bipartite|paths] [0|32|64] [reserve] [seed]
+// ./bench [rounds] [all|sparse|dense|layered|grid|bipartite|skewed|chains|paths] [0|32|64] [reserve] [seed]
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -97,6 +97,37 @@ std::vector<Instance> inputs(unsigned seed) {
         for (int i = 0; i < 7 * n; ++i) {
             int u = rand_below(n);
             g.add(u, n + rand_below(n), 1);
+        }
+        res.push_back(std::move(g));
+    }
+    {
+        // 左の 3/4 は右の半分しか使えない。孤立点はなく、最大マッチングは 3n/4。
+        constexpr int n = 12000;
+        Instance g("skewed", n * 2, true);
+        for (int i = 0; i < n; ++i) {
+            g.add(g.s, i, 1);
+            g.add(i + n, g.t, 1);
+            int width = i < 3 * n / 4 ? n / 2 : n;
+            for (int k = 0; k < 5; ++k)
+                g.add(i, n + (k == 2 ? i % width : rand_below(width)), 1);
+            if (width == n) g.add(i, n + i - n / 4, 1);
+        }
+        res.push_back(std::move(g));
+    }
+    {
+        // 長さの異なる鎖。初回に左 i と右 i-1 を優先すると各鎖に長い交互路が残る。
+        constexpr int h = 140, n = h * (h + 1) / 2;
+        Instance g("chains", n * 2, true);
+        for (int i = 0; i < n; ++i) {
+            g.add(g.s, i, 1);
+            g.add(i + n, g.t, 1);
+        }
+        for (int len = 1, end = 0; len <= h; ++len) {
+            end += len;
+            for (int i = end - 1; i >= end - len; --i) {
+                g.add(i, n + i, 1);
+                if (i > end - len) g.add(i, n + i - 1, 1);
+            }
         }
         res.push_back(std::move(g));
     }
