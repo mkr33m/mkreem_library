@@ -253,4 +253,4 @@ bool ok3 = t.read_weighted_undirected(io);       // n - 1 本の辺 "u v w"
 
 ## 計算量
 
-`read` と `write` は 1 回あたり数値の桁数（文字列なら長さ）に比例し、全体では入出力の総バイト数 $B$ に対して $O(B)$ です。`write_range` と `writeln` は、各要素の `write` の合計です。`fread`、`fwrite` の呼び出しは約 64 KiB ごとです。追加の領域は上のバッファ（約 128 KiB）だけです。
+`read` と `write` は 1 回あたり数値の桁数（文字列なら長さ）に比例し、全体では入出力の総バイト数 $B$ に対して $O(B)$ です。`write_range` と `writeln` は、各要素の `write` の合計です。`fread`、`fwrite` の呼び出しは約 64 KiB ごとです。追加の領域は、`FastIO` 1 個あたりの入出力バッファ（約 128 KiB）と、条件を満たす環境で全 `FastIO` が共有する定数表（約 40000 + 256 バイト）だけです。合計は入力の長さに依存しません。
