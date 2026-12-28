@@ -79,6 +79,33 @@ int main() {
 }
 ```
 
+`std::vector<std::uint32_t>` を 2 本とも右辺値で渡すと、入力の領域を再利用できる場合があります。法は `::convolution<Mod>` の `Mod`（省略時は $998244353$）で、結果は左辺値で呼んだときと同じです。変換長 $z$（出力長 $n+m-1$ 以上の最小の 2 冪）以上の容量を `reserve` で先に確保してから入力します。
+
+```cpp
+#include <cassert>
+#include <cstdint>
+#include <utility>
+#include <vector>
+#include "Math/convolution.hpp"
+
+int main() {
+    using V = std::vector<std::uint32_t>;
+    V a, b;
+    a.reserve(8);  // 変換長以上の容量。(1 + 2x + 3x^2)(4 + 5x) は長さ 4 なので 4 以上
+    b.reserve(8);
+    a = {1, 2, 3};
+    b = {4, 5};
+    const V c = ::convolution(std::move(a), std::move(b));
+    assert((c == V{4, 13, 22, 15}));
+    // a、b の中身は未規定なので、以後は使わない
+
+    V x = {1, 2};
+    assert((::convolution(std::move(x), std::move(x)) == V{1, 4, 4}));  // 同じ入力の自己積
+}
+```
+
+この長さでは領域を再利用する条件を満たさず、通常の経路で計算します。再利用が働くのは長さが 64 以上の入力などです（詳しくは「仕様と制約」）。
+
 ## 操作早見表
 
 $n$、$m$ を `a`、`b` の長さとします。`a` と `b` は同じ型の `std::vector` で、戻り値は長さ $n+m-1$ の `std::vector` です。どちらかが空なら空を返します。
@@ -87,6 +114,7 @@ $n$、$m$ を `a`、`b` の長さとします。`a` と `b` は同じ型の `std
 | --- | --- | --- | --- |
 | `::convolution(a, b)` | `int`、`unsigned`、`long long`、`unsigned long long` | $998244353$ | `[0, 法)` の `T` |
 | `::convolution<Mod>(a, b)` | 同上 | 定数 `Mod`（$1\le$ `Mod` $\le2^{31}-1$） | 同上 |
+| `::convolution<Mod>(std::move(a), std::move(b))` | `std::uint32_t` のみ。2 本とも右辺値 | 同上 | `std::uint32_t` |
 | `::convolution(a, b)` | modint `Mint` | `Mint::mod()`（動的な modint は呼び出し時の値） | `Mint` |
 | `::convolution<Mod>(a, b)` | 法が固定の modint | `Mod`（`Mint::mod()` と等しいときだけ呼べる） | `Mint` |
 | `::convolution_mod(a, b, mod)` | 整数 4 型 | 実行時の `int mod`（$1\le$ `mod`） | `[0, mod)` の `T` |
@@ -94,7 +122,14 @@ $n$、$m$ を `a`、`b` の長さとします。`a` と `b` は同じ型の `std
 
 ## 仕様と制約
 
-- `a`、`b` は `const&` で受け取り、変更しません。同じオブジェクトを 2 つ渡す `::convolution(a, a)` は、NTT を使う場合に、使う素数ごとに変換が 1 回減ります。
+- 左辺値の `a`、`b` は `const&` で受け取り、変更しません。同じオブジェクトを 2 つ渡す `::convolution(a, a)` は、NTT を使う場合に、使う素数ごとに変換が 1 回減ります。
+- 右辺値のオーバーロードは `std::vector<std::uint32_t>` を 2 本とも右辺値で渡したときだけ選ばれます。片方でも左辺値なら上の `const&` 版です。引数の意味、制約、計算量、例外は左辺値版と同じで、結果も変わりません。
+- 右辺値版は、次の条件が全て成り立つときだけ入力の領域を再利用します。成り立たなければ、入力を変更せず左辺値版と同じ経路で計算します。ただし、どちらの場合も呼び出し後の入力の中身は仮定できません。
+  - 法 `Mod` が素数で、$64\mid\mathrm{Mod}-1$、$\mathrm{Mod}<2^{30}$ で、`a`、`b` の長さがともに 64 以上。
+  - 変換長 $z$ が直接 NTT の長さの上限以下で、`a.capacity()`、`b.capacity()` がともに $z$ 以上。
+  - 実行 CPU が AVX2 に対応し、$z\ge128$ で、$z$ が 4 の冪。長い側の長さが $z/2$ 以下。
+  - 短い側の長さが $z/16$ より大きく、出力長が $z/2$ を超える分が十分にある（偏った長さや、末尾を分離したほうが有利な長さは通常の経路に任せます）。
+- 同じオブジェクトを 2 つ渡す `::convolution(std::move(a), std::move(a))` も使えます。
 - 整数の入力は、負でも法以上でもかまいません。法で割った非負の余りとして扱います。modint の入力は `val()` を使います。
 - 法 1 の結果は、長さ $n+m-1$ の全て 0 です。`::convolution<Mod>` の `Mod` が範囲外ならコンパイルエラー（`static_assert`）、`convolution_mod` の `mod < 1` は例外です。
 - 整数型は `int`、`unsigned`、`long long`、`unsigned long long` を対象とします。他の整数型（`short` など）は対象外です。
@@ -131,6 +166,8 @@ x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれ�
 
 長い側を分割しない場合に、使う素数が $2^{30}$ 未満で実際の変換長が 128 以上なら、変換を 4 分割し、下位 3 段を 8 項の直接積に置き換える最適化も入ります。答えは変わりません。
 
+入力の上半分が零で、変換長が 4 の冪のときは、先頭の 3 段をまとめて処理します。入力が `std::uint32_t` で長さがちょうど変換長の半分のときは、初段が入力を直接読み、正規化とコピーを省きます。この変換の根の表は正変換と逆変換で共用します。変換長 $2^{20}$ までは、法とスレッドごとに最大約 512 KiB を保持して再利用します。それより長い変換では、毎回作ります。
+
 32 bit 整数（`int`、`unsigned`）の入力を使う素数で正規化する処理にも AVX2 を使います。ただし、長い側を分割する経路では使いません。
 
 3 素数を全て使うときの CRT 復元にも AVX2 を使います。対象は、法がコンパイル時に決まり（`::convolution<Mod>` と法が固定の modint）、$469762049\le\mathrm{Mod}<2^{30}$ のときだけです。実行時にのみ分かる法（`convolution_mod` や動的な modint）は、この復元には使いません。
@@ -148,8 +185,8 @@ x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれ�
 
 NTT 本体は内部ヘッダ `Math/detail/ntt.hpp` にあります。`tests/verify/convolution/` には、次の問題を解く検証コードがあります。
 
-- [Library Checker: convolution_mod](https://judge.yosupo.jp/problem/convolution_mod): `std::vector<unsigned>` の `::convolution(a, b)` です。入出力は `FastIO` です（`convolution_mod.test.cpp`）。
+- [Library Checker: convolution_mod](https://judge.yosupo.jp/problem/convolution_mod): `std::vector<unsigned>` を、あらかじめ変換長以上の容量を `reserve` してから読み込み、右辺値の `::convolution(std::move(a), std::move(b))` で掛けます。入出力は `FastIO` です（`convolution_mod.test.cpp`）。
 - [Library Checker: convolution_mod_1000000007](https://judge.yosupo.jp/problem/convolution_mod_1000000007): `std::vector<unsigned>` の `::convolution<1000000007>(a, b)` です。入出力は `FastIO` です（`convolution_mod_1000000007.test.cpp`）。
 - [Library Checker: multiplication_of_big_integers](https://judge.yosupo.jp/problem/multiplication_of_big_integers): $10^6$ 進の符号付きの桁に分けて `::convolution_ll` で掛け、繰り上げます。各数の桁の符号は一定で、2 素数で足ります（`multiplication_of_big_integers.test.cpp`）。
 
-`tests/convolution.cpp` は、128 bit 整数による愚直な計算と比べます。長さは 0 から数百までの境界付近に加え、8192、16384、$2^{15}+1$ も含みます。法は $1$、$2$、$257$、$10^4$、$998244353$、$10^9+7$、$2^{31}-1$、$1073741825$、$1811939329$ などです。整数 4 型、ACL の固定・動的 modint（固定の $998244353$ は ACL の結果とも比較）、`convolution_mod` の不正な法、`convolution_ll` の `LLONG_MIN` と `LLONG_MAX` を含む入力や、符号が既知の係数がちょうど素数の積に達する境界も確かめます。回帰テストの CI 用スクリプトは、通常の設定（GCC、UBSan 付き）と `-DCONVOLUTION_PORTABLE`（Clang）の両方でビルドして実行する構成です。
+`tests/convolution.cpp` は、128 bit 整数による愚直な計算と比べます。長さは 0 から数百までの境界付近に加え、8192、16384、$2^{15}+1$ も含みます。法は $1$、$2$、$257$、$10^4$、$998244353$、$10^9+7$、$2^{31}-1$、$1073741825$、$1811939329$ などです。整数 4 型、ACL の固定・動的 modint（固定の $998244353$ は ACL の結果とも比較）、`convolution_mod` の不正な法、`convolution_ll` の `LLONG_MIN` と `LLONG_MAX` を含む入力や、符号が既知の係数がちょうど素数の積に達する境界も確かめます。`std::uint32_t` を右辺値で渡す版は、`reserve` 済みの入力と自己積について、法 $998244353$、$167772161$、$10^9+7$ で愚直な計算と比べます。回帰テストの CI 用スクリプトは、通常の設定（GCC、UBSan 付き）と `-DCONVOLUTION_PORTABLE`（Clang）の両方でビルドして実行する構成です。

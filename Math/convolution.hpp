@@ -109,17 +109,27 @@ Vec multiply(const std::vector<T>& a, const std::vector<T>& b, std::unique_ptr<U
     Vec x;
     x.reserve(std::max(len, z));
     x.resize(z);
-    load(a, x.data());
+    const U *src_a = nullptr, *src_b = nullptr;
+    if constexpr (std::is_same_v<T, U>) {
+        // 入力を初段で直接読めるときは正規化とコピーを 1 回省く。
+        if (n == z / 2 && F::eight(z, n) && F::can_fuse(z)) {
+            src_a = a.data();
+            if (n == m) src_b = b.data();
+        }
+    }
+    if (!src_a) load(a, x.data());
     if (F::can_fuse(z)) {
-        if (&a == &b) F::fused(x.data(), x.data(), z, n, n);
+        if (&a == &b) F::fused(x.data(), x.data(), z, n, n, src_a, src_a);
         else {
             // 右辺の作業領域は各素数で共用。初段が読まない上半分の零埋めは省ける。
             std::unique_ptr<U[]> local;
             auto& y = work ? *work : local;
-            if (!y) y.reset(new U[z]);  // 同じ入力対の各法では z が共通。
-            load(b, y.get());
-            std::fill(y.get() + m, y.get() + (m <= z / 2 ? z / 2 : z), 0);
-            F::fused(x.data(), y.get(), z, n, m);
+            if (!y) y.reset(new U[z + 15]);  // 同じ入力対の各法では z が共通。
+            // 右辺はキャッシュライン境界にそろえる。
+            U* dst = y.get() + ((-reinterpret_cast<std::uintptr_t>(y.get()) & 63) / sizeof(U));
+            if (!src_b) load(b, dst);
+            std::fill(dst + m, dst + (m <= z / 2 ? z / 2 : z), 0);
+            F::fused(x.data(), dst, z, n, m, src_a, src_b);
         }
     } else {
         F::template transform<false, true>(x);
@@ -196,12 +206,15 @@ int combine(U* x, const U* y, const U* z, int n) {
 }
 #endif
 
+template<U Mod>
+inline constexpr U capacity = Mod > 2 && (Mod - 1) % 64 == 0 && prime(Mod)
+        ? (Mod - 1) & (1u - Mod) : 0;
+
 template<U Mod, bool Simd, class T>
 std::vector<T> modular(const std::vector<T>& a, const std::vector<T>& b, U mod) {
     if (a.empty() || b.empty()) return {};
     if (a.size() < b.size()) return modular<Mod, Simd>(b, a, mod);
-    constexpr U cap = Mod > 2 && (Mod - 1) % 64 == 0 && prime(Mod)
-        ? (Mod - 1) & (1u - Mod) : 0;
+    constexpr U cap = capacity<Mod>;
     const int len = length(a.size(), b.size(), std::max(1u << 24, cap));
     const int n = int(a.size()), m = int(b.size());
     if constexpr (Mod) mod = Mod;
@@ -377,6 +390,34 @@ template<unsigned Mod = 998244353, class T,
 std::vector<T> convolution(const std::vector<T>& a, const std::vector<T>& b) {
     static_assert(1 <= Mod && Mod <= 2147483647);
     return convolution_detail::modular<Mod, true>(a, b, Mod);
+}
+
+// 両方が移動可能で、前もって変換長分の容量があれば入力領域をそのまま使う。
+template<unsigned Mod = 998244353>
+std::vector<std::uint32_t> convolution(std::vector<std::uint32_t>&& a,
+                                       std::vector<std::uint32_t>&& b) {
+    static_assert(1 <= Mod && Mod <= 2147483647);
+    constexpr unsigned cap = convolution_detail::capacity<Mod>;
+    if constexpr (cap && Mod < (1u << 30)) {
+        using F = convolution_detail::Ntt<Mod>;
+        if (a.size() >= 64 && b.size() >= 64 && a.size() <= cap && b.size() <= cap) {
+            const int n = int(a.size()), m = int(b.size()), len = n + m - 1;
+            int z = 1;
+            while (z < len) z *= 2;
+            const std::int64_t extra = len - z / 2;
+            // 偏りが大きい積と末尾の分離が有利な積は通常の判定に任せる。
+            if (unsigned(z) <= cap && a.capacity() >= unsigned(z) && b.capacity() >= unsigned(z) &&
+                std::min(n, m) > z / 16 && extra * extra > z &&
+                F::eight(z, std::max(n, m)) && F::can_fuse(z)) {
+                a.resize(z);
+                if (&a != &b) b.resize(z);
+                F::fused(a.data(), b.data(), z, n, m, a.data(), b.data());
+                a.resize(len);
+                return std::move(a);
+            }
+        }
+    }
+    return ::convolution<Mod>(a, b);
 }
 
 template<class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>

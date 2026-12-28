@@ -110,6 +110,29 @@ void check_signed_batch(std::mt19937_64& gen) {
     });
 }
 
+void check_dense_unsigned(std::mt19937_64& gen) {
+    // 8 個を 1 組とし、7・8・9 桁の並び 3^8 通りを連結して読む。
+    std::string input;
+    std::vector<unsigned> a;
+    for (int pattern = 0; pattern < 6561; ++pattern) {
+        for (int i = 0, x = pattern; i < 8; ++i, x /= 3) {
+            constexpr unsigned power[] = {1000000, 10000000, 100000000};
+            const auto lo = power[x % 3];
+            a.push_back(lo + unsigned(gen() % (9 * lo)));
+            input += std::to_string(a.back()) + ' ';
+        }
+    }
+    // 4 個・8 個の区切りと一致しない位置で次の読み出しに移る。
+    input += "4294967295";
+    check_stream(input, "", [&](FastIO& io) {
+        std::vector<unsigned> b(10003), c(a.size() - b.size());
+        unsigned last = 0;
+        assert(io.read(b, c, last) && last == 4294967295u);
+        b.insert(b.end(), c.begin(), c.end());
+        assert(b == a);
+    });
+}
+
 int main() {
     std::mt19937_64 gen(20261226);
     check_numbers<std::int8_t>(gen);
@@ -122,6 +145,7 @@ int main() {
     check_numbers<std::uint64_t>(gen);
     check_unsigned_batch(gen);
     check_signed_batch(gen);
+    check_dense_unsigned(gen);
 
     constexpr int cap = 1 << 16;
     check_stream("", "", [](FastIO&) {});
