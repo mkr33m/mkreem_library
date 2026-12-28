@@ -1,5 +1,6 @@
 #include "Math/convolution.hpp"
 #include <atcoder/convolution>
+#include <algorithm>
 #include <cassert>
 #include <climits>
 #include <cstdint>
@@ -76,6 +77,47 @@ void check_move(int n, int m) {
     x.reserve(2048);
     assert(::convolution<Mod>(std::move(a), std::move(b)) == expected);
     assert(::convolution<Mod>(std::move(x), std::move(x)) == square);
+}
+
+template<unsigned Mod>
+void check_workspace() {
+    ConvolutionWorkspace<Mod> w(2, 1);
+    w.a()[0] = 3;
+    w.a()[1] = 5;
+    w.b()[0] = 7;
+    try {
+        w.reset(SIZE_MAX, 2);
+        assert(false);
+    } catch (const std::length_error&) {}
+    // 長さの検査で失敗しても設定と入力は変わらない。
+    assert(w.a().size() == 2 && w.b().size() == 1);
+    auto t = w.multiply();
+    assert(t.size() == 2 && t[0] == 21 % Mod && t[1] == 35 % Mod);
+
+    // 領域の拡張・再利用と、片側だけが変換長の半分を超える場合を含む。
+    const std::pair<int, int> sizes[] = {
+        {0, 0}, {0, 7}, {9, 0}, {1, 1}, {1, 33}, {32, 33}, {33, 33}, {64, 64},
+        {128, 128}, {127, 130}, {513, 512}, {512, 513}, {513, 513}, {97, 2051},
+        {1024, 1024}, {512, 512}, {477, 499}, {129, 81}, {7, 3}
+    };
+    for (auto [n, m] : sizes) {
+        w.reset(n, m);
+        for (bool reduced : {false, true}) {
+            auto a = values<unsigned>(n), b = values<unsigned>(m);
+            if (reduced) {
+                for (auto& x : a) x %= Mod;
+                for (auto& x : b) x %= Mod;
+            }
+            assert(w.a().size() == a.size() && w.b().size() == b.size());
+            std::copy(a.begin(), a.end(), w.a().begin());
+            std::copy(b.begin(), b.end(), w.b().begin());
+            auto* first = w.a().data();
+            auto c = reduced ? w.multiply_reduced() : w.multiply();
+            const auto expected = naive(a, b, Mod);
+            assert(c.size() == expected.size() && (expected.empty() || c.data() == first));
+            assert(std::equal(c.begin(), c.end(), expected.begin(), expected.end()));
+        }
+    }
 }
 
 void check_runtime() {
@@ -225,6 +267,7 @@ int main() {
     check_move<998244353>(477, 499);
     check_move<998244353>(0, 75);
     check_move<998244353>(513, 493);
+    check_move<998244353>(493, 513);
     check_move<998244353>(262, 259);
     check_move<167772161>(128, 121);
     check_move<1000000007>(512, 512);
@@ -232,4 +275,7 @@ int main() {
     check_large<998244353>();
     check_large<INT_MAX>();
     check_exact();
+    check_workspace<998244353>();
+    check_workspace<1000000007>();
+    check_workspace<1>();
 }

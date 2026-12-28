@@ -37,9 +37,13 @@ static std::vector<int> acl_crt(const std::vector<int>& a, const std::vector<int
 template<class T, class Product, class Reference>
 static void bench(const char* name, const std::vector<T>& a, const std::vector<T>& b,
                   Product product, Reference reference, int repeat = 1) {
-    if (product(a, b) != reference(a, b)) {
-        std::fprintf(stderr, "%s: result mismatch\n", name);
-        std::exit(1);
+    {
+        const auto c = product(a, b);
+        const auto expected = reference(a, b);
+        if (!std::equal(c.begin(), c.end(), expected.begin(), expected.end())) {
+            std::fprintf(stderr, "%s: result mismatch\n", name);
+            std::exit(1);
+        }
     }
     auto time_us = [&](auto multiply) {
         const auto start = Clock::now();
@@ -82,6 +86,19 @@ int main(int argc, char** argv) {
     test("skew", n, 97);
     test("below", n, n);
     test("above", n + 1, n + 1);
+    if (select_case("workspace")) {
+        // 領域は使い回し、破壊される入力を戻すコピーは計測に含める。
+        std::vector<unsigned> a(2 * n), b(2 * n);
+        for (auto& v : a) v = rng() % 998244353;
+        for (auto& v : b) v = rng() % 998244353;
+        ConvolutionWorkspace<> work(a.size(), b.size());
+        auto run = [&](const auto& u, const auto& v) {
+            std::copy(u.begin(), u.end(), work.a().begin());
+            std::copy(v.begin(), v.end(), work.b().begin());
+            return work.multiply_reduced();
+        };
+        bench("workspace", a, b, run, acl);
+    }
     const auto a = make(n), b = make(n);
     if (select_case("square")) bench("square", a, a, product, acl);
     if (select_case("mint")) {
