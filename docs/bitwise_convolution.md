@@ -64,7 +64,7 @@ $a,b$ は同じ長さ $N=2^n$ の `std::vector<T>`、`k` は非負の `long long
 
 `and_convolution` と `or_convolution` は、次の条件をすべて満たすとき専用の処理を使います。公開 API、必要な代数的性質、計算量、例外は変わりません。
 
-- 要素型が法の定数な modint（`ModInt998244353`、`ModInt1000000007`、同じ法の `StaticModInt<M>`、必要な演算がそろう外部の `static_modint`）で、法が $998244353$ または $1000000007$ です。`DynamicModInt<Id>` は対象外です。
+- 要素型が法の定数な modint（`ModInt998244353`、`ModInt1000000007`、同じ法の `StaticModInt<M>`、必要な演算がそろう外部の `static_modint`）で、`sizeof(T) == 4`（4 バイト）であり、法が $998244353$ または $1000000007$ です。`DynamicModInt<Id>` は対象外です。外部の法の定数な型でサイズが 4 バイトでないものは専用処理の対象外ですが、汎用処理で同じ結果が得られます。
 - 長さが $64$ 以上で、x86-64 の GCC / Clang 上の AVX2 環境です。
 - マクロ `MKREEM_ZETA_PORTABLE` が定義されていません。定義すると、この専用処理は無効になります。
 
