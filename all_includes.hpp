@@ -130,6 +130,7 @@
 #include "Math/Matrix.hpp"
 #include "Math/MatrixPower.hpp"
 #include "Math/MatrixProduct.hpp"
+#include "Math/ModInt.hpp"
 #include "Math/SparseMatrix.hpp"
 #include "Math/StaticMatrix.hpp"
 #include "Math/SternBrocot.hpp"

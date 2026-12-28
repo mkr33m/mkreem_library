@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "modint_traits.hpp"
 #include "../convolution.hpp"
 #include "../../ac-library/atcoder/modint.hpp"
 
@@ -25,11 +26,12 @@ template<class T>
 using Ntt = convolution_detail::Ntt<T::mod(), atcoder::internal::primitive_root<T::mod()>, T, simd>;
 
 template<class T> using Poly = std::vector<T>;
-template<class T> inline constexpr bool mint = atcoder::internal::is_modint<T>::value;
+template<class T> inline constexpr bool mint = atcoder::internal::is_modint<T>::value ||
+    modular::detail::fixed<T> || modular::detail::dynamic<T>;
 
 template<class T>
 constexpr size_t ntt_limit() {
-    if constexpr (atcoder::internal::is_static_modint<T>::value) {
+    if constexpr (atcoder::internal::is_static_modint<T>::value || modular::detail::fixed<T>) {
         if constexpr (atcoder::internal::is_prime<T::mod()>) {
             constexpr unsigned x = T::mod() - 1;
             return x & -x;

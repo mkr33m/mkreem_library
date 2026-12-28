@@ -10,20 +10,12 @@
 #include <immintrin.h>
 #endif
 #include "../Others/Ops.hpp"
-
-// ACL を利用しないコードには modint.hpp の依存を追加しない。
-namespace atcoder {
-template <int m, std::enable_if_t<(1 <= m)>*> struct static_modint;
-template <int id> struct dynamic_modint;
-}
+#include "detail/modint_traits.hpp"
 
 namespace matrix_detail {
 using U64 = std::uint64_t;
-template <typename T> inline constexpr bool is_static_mint = false;
-template <int m, std::enable_if_t<(1 <= m)>* p>
-inline constexpr bool is_static_mint<atcoder::static_modint<m, p>> = true;
-template <typename T> inline constexpr bool is_dynamic_mint = false;
-template <int id> inline constexpr bool is_dynamic_mint<atcoder::dynamic_modint<id>> = true;
+template <typename T> inline constexpr bool is_static_mint = modular::detail::fixed<T>;
+template <typename T> inline constexpr bool is_dynamic_mint = modular::detail::dynamic<T>;
 template <typename Ops> inline constexpr bool fast_mod =
     std::is_same_v<Ops, AddMulOps<typename Ops::T>> && is_static_mint<typename Ops::T>;
 

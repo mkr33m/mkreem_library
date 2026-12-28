@@ -9,7 +9,7 @@ documentation_of: //Math/LinearRecurrence.hpp
 
 $$a_n=c_0a_{n-1}+c_1a_{n-2}+\cdots+c_{d-1}a_{n-d}\quad(n\ge d)$$
 
-`c[0]` が直前の項 $a_{n-1}$ の係数で、`c[d-1]` が $d$ 個前の項 $a_{n-d}$ の係数です。Fibonacci 数なら `a = {0, 1}`、`c = {1, 1}` です。添字は 0 始まりで、区間は半開区間 $[l,r)$ です。`#include "Math/LinearRecurrence.hpp"` だけで使えます（C++17 以上。内部で ACL の modint と、[convolution](https://mkr33m.github.io/mkreem_library/Math/convolution.hpp.html) の NTT を読み込みます。ACL の畳み込みは使いません）。
+`c[0]` が直前の項 $a_{n-1}$ の係数で、`c[d-1]` が $d$ 個前の項 $a_{n-d}$ の係数です。Fibonacci 数なら `a = {0, 1}`、`c = {1, 1}` です。添字は 0 始まりで、区間は半開区間 $[l,r)$ です。`#include "Math/LinearRecurrence.hpp"` だけで使えます（C++17 以上。内部で ACL の modint と、[convolution](https://mkr33m.github.io/mkreem_library/Math/convolution.hpp.html) の NTT を読み込みます。ACL の畳み込みは使いません）。[ModInt](https://mkr33m.github.io/mkreem_library/Math/ModInt.hpp.html) の `StaticModInt<M>`、`DynamicModInt<Id>` も、`#include "Math/ModInt.hpp"` を別に書けば ACL の modint と同じように使えます。
 
 ## 目的別の使い分け
 
@@ -155,7 +155,8 @@ int main() {
 - 添字の型は符号なしです。負の `int` を渡すと $2^{64}$ に近い巨大な値になります。たとえば `f.sum(-1, 5)` は `l > r` なので `std::invalid_argument` ですが、`f[-1]` は例外にならず、巨大な添字の項を返します。
 - `berlekamp_massey` と `from_sequence` 以外の `T` の条件は次のとおりです。`T(0)` と `T(1)` を作れ、`+` と `*` が使えて、乗法が可換で単位元があることです。`prefix_sum` と `sum` は `-` も使います。`==`、除算、`+=` は使いません。
 - `berlekamp_massey` と `from_sequence` の `T` は体です。`==`、`-`、`/` が必要で、ACL の modint なら素数の法に限ります。
-- ACL の `static_modint` と `dynamic_modint` には高速な経路があります。それ以外の型には一般の計算（Kitamasa 法）を使います。
+- ACL の `static_modint` と `dynamic_modint`、および `StaticModInt<M>` と `DynamicModInt<Id>` には高速な経路があります。それ以外の型には一般の計算（Kitamasa 法）を使います。
+- 素数の法での NTT による高速化の条件（下の $e$ と $2d\le2^e$）は、ACL の `static_modint` と同様に `StaticModInt<M>` にも当てはまります。`DynamicModInt<Id>` は法が実行時に決まるので、3 素数 CRT か内積を使います。
 
 | 場面 | 結果 |
 | --- | --- |
@@ -166,7 +167,7 @@ int main() {
 ## 注意点
 
 - 整数型を使うときは、答えが収まるだけでは足りません。`coefficients` の `w` や、途中の積・和も型に収まる必要があります。`long long` などの符号付き整数のオーバーフローは未定義動作です。`std::uint64_t` なら $2^{64}$ を法とする環として計算されます。収まる保証がなければ modint を使います。
-- `atcoder::modint`（`dynamic_modint`）は、値や `LinearRecurrence` を作る前に `set_mod` で法を決め、使い終わるまで変えません。法の変更を検出する処理はなく、変えると答えが誤ります。法を変えるときは、新しい法で初期値と係数から作り直します。
+- `atcoder::modint`（`dynamic_modint`）は、値や `LinearRecurrence` を作る前に `set_mod` で法を決め、使い終わるまで変えません。法の変更を検出する処理はなく、変えると答えが誤ります。法を変えるときは、新しい法で初期値と係数から作り直します。`DynamicModInt<Id>` も同じで、`set_mod` の前の値や漸化式は再利用しません。
 - 合成数の法でも、`nth`、`prefix_sum`、`sum`、`terms`、`coefficients` は使えます。除算を使うのは `berlekamp_massey` と `from_sequence` だけです。
 - `linear_recurrence({0, 1}, {1, 1}, 10)` のように波括弧を直接渡すと、`T` を推定できずにコンパイルエラーになります。`std::vector<T>` の変数を渡すか、`linear_recurrence<long long>(...)` のように `T` を書きます。
 
