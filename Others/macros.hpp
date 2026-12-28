@@ -45,17 +45,17 @@ constexpr bool einr(const L& l, const X& x, const R& r) { return l <= x && x <= 
 // 非負の ll の部分マスクを降順に列挙する。マスク式は開始時に一度だけ評価する。
 // 0 を含める場合は、0 - 1 のときだけ符号ビットが立つようにして終了する。
 #define for_subset(sub, mask) \
-    for (ll mkreem_mask_##sub = (mask), sub = mkreem_mask_##sub; \
-         sub >= 0; sub = (sub - 1) & (mkreem_mask_##sub | LLONG_MIN))
+    for (ll subset_mask_internal_##sub = (mask), sub = subset_mask_internal_##sub; \
+         sub >= 0; sub = (sub - 1) & (subset_mask_internal_##sub | LLONG_MIN))
 #define for_nonempty_subset(sub, mask) \
-    for (ll mkreem_mask_##sub = (mask), sub = mkreem_mask_##sub; \
-         sub > 0; sub = (sub - 1) & mkreem_mask_##sub)
+    for (ll subset_mask_internal_##sub = (mask), sub = subset_mask_internal_##sub; \
+         sub > 0; sub = (sub - 1) & subset_mask_internal_##sub)
 #define for_proper_subset(sub, mask) \
-    for (ll mkreem_mask_##sub = (mask), \
-            sub = mkreem_mask_##sub > 0 ? (mkreem_mask_##sub - 1) & mkreem_mask_##sub : -1; \
-         sub >= 0; sub = (sub - 1) & (mkreem_mask_##sub | LLONG_MIN))
+    for (ll subset_mask_internal_##sub = (mask), \
+            sub = subset_mask_internal_##sub > 0 ? (subset_mask_internal_##sub - 1) & subset_mask_internal_##sub : -1; \
+         sub >= 0; sub = (sub - 1) & (subset_mask_internal_##sub | LLONG_MIN))
 
-namespace mkreem_subset_detail {
+namespace subset_loop_detail {
 template <int Unroll, class F>
 constexpr void enumerate(ll mask, F&& f) {
     if constexpr (Unroll <= 1) {
@@ -71,7 +71,7 @@ constexpr void enumerate(ll mask, F&& f) {
         });
     }
 }
-} // namespace mkreem_subset_detail
+} // namespace subset_loop_detail
 
 // for_subset と同順。Unroll 個ずつ展開し、コールバックはコピーしない。
 template <int Unroll = 4, class F>
@@ -83,7 +83,7 @@ constexpr void for_each_subset(ll mask, F&& f) {
     if ((mask & (mask + 1ULL)) == 0) {
         for (ll s = mask; s >= 0; --s) f(ll(s));
     } else {
-        mkreem_subset_detail::enumerate<Unroll>(mask, f);
+        subset_loop_detail::enumerate<Unroll>(mask, f);
     }
 }
 
