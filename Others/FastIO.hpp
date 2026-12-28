@@ -169,7 +169,77 @@ class FastIO {
         return true;
     }
 
-    // 16 バイトごとに右寄せした整数を、上位 2 桁と下位 8 桁に分ける。
+    template<class T>
+    static constexpr bool wide_integer = std::is_integral_v<T> && sizeof(T) == 8 &&
+                                         !std::is_const_v<T> && !std::is_volatile_v<T>;
+
+    // pos >= 32 かつ end - pos >= 48 のときに呼ぶ。区切りの直前 32 バイトを
+    // 取り出し、符号は飽和減算で、トークン外のバイトはマスクで 0 にする。
+    template<class T, class U>
+    __attribute__((target("avx2")))
+    bool read_wide_pair(T& a, U& b) {
+        const char* q = input + pos;
+        // ASCII の数字・符号・空白では、33 を引くと空白の符号ビットだけが立つ。
+        const auto limit = _mm256_set1_epi8(' ' + 1);
+        const auto x = _mm256_loadu_si256((const __m256i*)q);
+        const unsigned lo = _mm256_movemask_epi8(_mm256_sub_epi8(x, limit));
+        if ((lo & 15) == 10) {
+            a = T(q[0] - '0');
+            b = U(q[2] - '0');
+            pos += 4;
+            return true;
+        }
+        const auto y = _mm256_loadu_si256((const __m256i*)(q + 16));
+        const unsigned hi = _mm256_movemask_epi8(_mm256_sub_epi8(y, limit));
+        // 2 個の番兵を立て、区切りが足りないときも ctz(0) を避ける。
+        const std::uint64_t mask = lo | (std::uint64_t(hi) << 16) | (3ULL << 48);
+        const int i = __builtin_ctzll(mask), j = __builtin_ctzll(mask & (mask - 1));
+        const int n = j - i - 1;
+        if (unsigned(i - 1) >= 20 || unsigned(n - 1) >= 20) return false;
+        static constexpr auto keep = [] {
+            std::array<unsigned char, 52> t{};
+            for (int k = 32; k < 52; ++k) t[k] = 255;
+            return t;
+        }();
+        auto u = _mm256_loadu_si256((const __m256i*)(q + i - 32));
+        auto v = _mm256_loadu_si256((const __m256i*)(q + j - 32));
+        const auto zero = _mm256_set1_epi8('0');
+        u = _mm256_and_si256(_mm256_subs_epu8(u, zero), _mm256_loadu_si256((const __m256i*)(keep.data() + i)));
+        v = _mm256_and_si256(_mm256_subs_epu8(v, zero), _mm256_loadu_si256((const __m256i*)(keep.data() + n)));
+        // 8 桁ごとの並びは [0, 上位 a, 0, 上位 b, 中位 a, 下位 a, 中位 b, 下位 b]。
+        const auto w = decimal_groups(u, v);
+        const auto high = _mm256_castsi256_si128(w), low = _mm256_extracti128_si256(w, 1);
+        const auto tail = _mm_add_epi64(_mm_mul_epu32(low, _mm_set1_epi32(100000000)), _mm_srli_epi64(low, 32));
+        constexpr std::uint64_t base = 10000000000000000ULL;
+        // AVX2 の 32×32→64 bit 乗算で、上位 4 桁に 10^16 を掛ける。
+        const auto prefix = _mm_srli_epi64(high, 32);
+        auto z = _mm_add_epi64(tail, _mm_mul_epu32(prefix, _mm_set1_epi32(int(base))));
+        z = _mm_add_epi64(z, _mm_mullo_epi32(high, _mm_set1_epi32(int(base >> 32))));
+        if constexpr (std::is_signed_v<T> || std::is_signed_v<U>) {
+            const auto neg = _mm_set_epi64x(-(q[i + 1] == '-'), -(q[0] == '-'));
+            z = _mm_sub_epi64(_mm_xor_si128(z, neg), neg);
+        }
+        a = T(_mm_cvtsi128_si64(z));
+        b = U(_mm_extract_epi64(z, 1));
+        pos += j + 1;
+        return true;
+    }
+
+    template<class T>
+    __attribute__((target("avx2")))
+    bool read_wide_batch(std::vector<T>& a) {
+        std::size_t i = 0;
+        while (i < a.size()) {
+            if (i + 1 < a.size() && pos >= 32 && end - pos >= 48 && read_wide_pair(a[i], a[i + 1])) {
+                i += 2;
+            } else if (!read_one(a[i++])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // 16 バイトごとに右寄せした整数を、上位と下位の各 8 桁に分ける。
     __attribute__((target("avx2")))
     static __m256i decimal_groups(__m256i a, __m256i b) {
         const auto a4 = four_digit_groups(a), b4 = four_digit_groups(b);
@@ -341,6 +411,8 @@ class FastIO {
 #if defined(__x86_64__) && defined(__BYTE_ORDER__) && (defined(__GNUC__) || defined(__clang__))
         if constexpr (std::is_same_v<T, unsigned> || std::is_same_v<T, int>)
             if (a.size() >= 32 && __builtin_cpu_supports("avx2")) return read_batch(a);
+        if constexpr (wide_integer<T>)
+            if (a.size() >= 32 && __builtin_cpu_supports("avx2")) return read_wide_batch(a);
 #endif
         return read_range(a);
     }
@@ -385,7 +457,7 @@ class FastIO {
         return groups[x];
     }
 
-    static char* decimal32(char* p, unsigned x) {
+    static unsigned digit_count(unsigned x) {
         // 最上位ビットごとに十進の桁数は高々 2 通り。10 の冪を境に桁上がりさせる。
         static constexpr auto digits = [] {
             std::array<std::uint64_t, 32> tab{};
@@ -399,7 +471,11 @@ class FastIO {
             }
             return tab;
         }();
-        const unsigned n = (digits[31 - __builtin_clz(x | 1)] + x) >> 32;
+        return (digits[31 - __builtin_clz(x | 1)] + x) >> 32;
+    }
+
+    static char* decimal32(char* p, unsigned x) {
+        const unsigned n = digit_count(x);
         if (x < 10000) {
             auto part = four_digits(x) >> ((4 - n) * 8);
             std::memcpy(p, &part, 4);
@@ -413,25 +489,49 @@ class FastIO {
         return p + n;
     }
 
-    // 下位の 8 桁は 0 埋めし、上位の桁だけ可変長で変換する。
-    static void fixed_eight(char* p, unsigned x) {
-        const auto hi = four_digits(x / 10000), lo = four_digits(x % 10000);
-        std::memcpy(p, &hi, 4);
-        std::memcpy(p + 4, &lo, 4);
-    }
-
     static char* decimal64(char* p, std::uint64_t x) {
-        if (x <= 0xffffffffu) return decimal32(p, unsigned(x));
-        constexpr std::uint64_t base = 100000000;
-        const auto upper = x / base;
-        if (upper < base) {
-            p = decimal32(p, unsigned(upper));
+        if (x < 100000000) return decimal32(p, unsigned(x));
+        // 上位 1～4 桁は必要な文字数と一緒に引く。
+        struct Prefix { unsigned word, len; };
+        static constexpr auto prefix = [] {
+            std::array<Prefix, 1845> table{};
+            for (unsigned i = 1; i < table.size(); ++i) {
+                unsigned v = 0, n = 0;
+                for (unsigned j = i; j; j /= 10) {
+                    v = (v << 8) | ('0' + j % 10);
+                    ++n;
+                }
+                table[i] = {v, n};
+            }
+            return table;
+        }();
+        // q[i] - 10000 * q[i+1] は 0..9999。各商を x から独立に求め、
+        // 下位 32 bit のみで差を取っても、元の 4 桁を取り出せる。
+        const unsigned q3 = unsigned(x / 1000000000000ULL);
+        const unsigned q2 = unsigned(x / 100000000);
+        const unsigned q1 = unsigned(x / 10000);
+        const auto b = four_digits(q2 - q3 * 10000u);
+        const auto c = four_digits(q1 - q2 * 10000u);
+        const auto d = four_digits(unsigned(x) - q1 * 10000u);
+        if (x < 10000000000000000ULL) {
+            // 9～16 桁。上位 8 桁を詰めて書き、余った部分を下位 8 桁で上書きする。
+            const unsigned n = digit_count(q2);
+            const auto upper = std::uint64_t(b) << 32 | four_digits(q3);
+            const auto front = upper >> ((8 - n) * 8);
+            std::memcpy(p, &front, 8);
+            p += n;
         } else {
-            p = decimal32(p, unsigned(upper / base));
-            fixed_eight(p, unsigned(upper % base));
+            const unsigned q4 = unsigned(x / 10000000000000000ULL);
+            const auto first = prefix[q4];
+            const auto a = four_digits(q3 - q4 * 10000u);
+            std::memcpy(p, &first.word, 4);
+            p += first.len;
+            std::memcpy(p, &a, 4);
+            std::memcpy(p + 4, &b, 4);
             p += 8;
         }
-        fixed_eight(p, unsigned(x % base));
+        std::memcpy(p, &c, 4);
+        std::memcpy(p + 4, &d, 4);
         return p + 8;
     }
 
@@ -468,8 +568,24 @@ public:
                       ((std::is_same_v<Args, int> && ...) || (std::is_same_v<Args, unsigned> && ...))) {
             if (end - pos >= 32 && __builtin_cpu_supports("avx2") && read_pair(xs...)) return true;
         }
+        if constexpr (sizeof...(Args) == 2 && (wide_integer<Args> && ...)) {
+            if (pos >= 32 && end - pos >= 48 && __builtin_cpu_supports("avx2") && read_wide_pair(xs...))
+                return true;
+        }
 #endif
         return (read_one(xs) && ...);
+    }
+
+    // 空白や NUL も区別せず、先読み済みの部分から順に取り出す。
+    std::size_t read_bytes(char* dst, std::size_t n) {
+        if (!n) return 0;
+        const std::size_t left = end - pos;
+        const std::size_t k = left < n ? left : n;
+        if (k) {
+            std::memcpy(dst, input + pos, k);
+            pos += int(k);
+        }
+        return k == n ? k : k + std::fread(dst + k, 1, n - k, in);
     }
 
     // read(char&) は従来通り整数。こちらは空白を飛ばして 1 バイト読む。
@@ -501,15 +617,21 @@ public:
         used = int(p - output);
     }
 
-    void write(std::string_view s, char sep = '\n') {
-        while (!s.empty()) {
-            if (used >= capacity) drain();
-            const std::size_t room = capacity - used;
-            const std::size_t len = room < s.size() ? room : s.size();
-            std::memcpy(output + used, s.data(), len);
-            used += int(len);
-            s.remove_prefix(len);
+    // 区切りなし。大きな文字列は出力バッファを経由せずに書く。
+    void write_bytes(std::string_view s) {
+        if (s.empty()) return;
+        if (s.size() >= capacity) {
+            drain();
+            std::fwrite(s.data(), 1, s.size(), out);
+            return;
         }
+        if (s.size() > std::size_t(capacity - used)) drain();
+        std::memcpy(output + used, s.data(), s.size());
+        used += int(s.size());
+    }
+
+    void write(std::string_view s, char sep = '\n') {
+        write_bytes(s);
         put(sep);
     }
 
