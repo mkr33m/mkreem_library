@@ -1,0 +1,209 @@
+#ifndef TwoSAT_HPP
+#define TwoSAT_HPP
+
+#include <cassert>
+#include <cstddef>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+class TwoSAT {
+    struct Edge { int to, next; };
+    static constexpr int limit = std::numeric_limits<int>::max();
+    int n_ = 0;
+    std::vector<int> head_;
+    std::vector<Edge> edges_;
+    std::vector<unsigned char> mark_;
+    enum State { pending, sat, unsat } state_ = pending;
+
+    int literal(int i, bool f) const {
+        assert(0 <= i && i < n_);
+        return 2 * i + f;
+    }
+
+    void link(int u, int v) {
+        // 出辺 1 本なら行先を直接持ち、2 本目から負の添字で連結する。
+        if (head_[u] == -1) {
+            head_[u] = v;
+        } else {
+            edges_.push_back({v, head_[u]});
+            head_[u] = -1 - int(edges_.size());
+        }
+    }
+
+    void clause(int a, int b) {
+        if (a == (b ^ 1) || state_ == unsat) return;
+        if (edges_.size() > limit - 2) throw std::length_error("TwoSAT: too many edges");
+        state_ = pending;
+        link(a ^ 1, b);
+        if (a != b) link(b ^ 1, a);
+    }
+
+    // 各リテラルの下位 2 ビットを試行ごとに使う。確定済みの真は 3。
+    struct Trial {
+        std::vector<int> queue;
+        std::size_t pos;
+        int edge;
+        unsigned char bit;
+    };
+
+    void start(Trial& t, int v, unsigned char bit) {
+        t.queue.clear();
+        t.queue.push_back(v);
+        mark_[v] = bit;
+        t.pos = 0;
+        t.edge = head_[v];
+        t.bit = bit;
+    }
+
+    // 高次数の頂点でも一方の試行が走り過ぎないよう辺単位で中断する。
+    State advance(Trial& t, std::size_t budget) {
+        while (true) {
+            while (t.edge != -1) {
+                if (budget == 0) return pending;
+                --budget;
+                const auto [to, next] = t.edge >= 0 ? Edge{t.edge, -1} : edges_[-2 - t.edge];
+                t.edge = next;
+                if (mark_[to ^ 1] & t.bit) return unsat;
+                if (!(mark_[to] & t.bit)) {
+                    mark_[to] |= t.bit;
+                    t.queue.push_back(to);
+                }
+            }
+            if (++t.pos == t.queue.size()) return sat;
+            t.edge = head_[t.queue[t.pos]];
+        }
+    }
+
+    bool solve() {
+        Trial a, b;
+        // 出辺なしのリテラルを先に真にする。孤立変数は false にする。
+        for (int x = 0; x < int(head_.size()); x += 2) {
+            mark_[x] = (head_[x] == -1) * 3;
+            mark_[x + 1] = (head_[x] != -1) * (head_[x + 1] == -1) * 3;
+        }
+        for (int x = 0; x < int(head_.size()); x += 2) {
+            if (mark_[x] | mark_[x + 1]) continue;
+            int u = x + (head_[x] < 0 && head_[x + 1] >= 0);
+            // 出辺が 1 本で行先が確定済みの真なら、伝播はもう不要。
+            if (head_[u] >= 0 && mark_[head_[u]]) {
+                mark_[u] = 3;
+                continue;
+            }
+            if (head_[u ^ 1] >= 0 && mark_[head_[u ^ 1]]) {
+                mark_[u ^ 1] = 3;
+                continue;
+            }
+            // 矛盾せず閉じた真集合は確定できる。対偶により、残りから
+            // 確定した偽へ向かう辺もない。両側を同じ辺数ずつ進めれば、
+            // 捨てる側の仕事量も確定側の辺数 + O(1) で抑えられる。
+            start(a, u, 1);
+            start(b, u ^ 1, 2);
+            for (;;) {
+                State s = advance(a, 4);
+                if (s == pending) {
+                    std::swap(a, b);
+                    continue;
+                }
+                if (s == unsat) {
+                    if (advance(b, head_.size() + edges_.size()) == unsat) return false;
+                    std::swap(a, b);
+                }
+                // 両試行が同じ頂点を訪れることもある。敗者を先に消す。
+                for (int v : b.queue) mark_[v] = 0;
+                for (int v : a.queue) mark_[v] = 3;
+                break;
+            }
+        }
+        return true;
+    }
+
+public:
+    TwoSAT() = default;
+    explicit TwoSAT(int n) : n_(n) {
+        if (n < 0 || n > limit / 2) throw std::length_error("TwoSAT: invalid size");
+        head_.assign(2 * n, -1);
+    }
+
+    int size() const { return n_; }
+
+    void reserve(int m) {
+        assert(m >= 0);
+        edges_.reserve(std::size_t(m) * 2);
+    }
+
+    void add_clause(int i, bool f, int j, bool g) {
+        clause(literal(i, f), literal(j, g));
+    }
+
+    void add_implication(int i, bool f, int j, bool g) {
+        add_clause(i, !f, j, g);
+    }
+
+    void forbid(int i, bool f, int j, bool g) {
+        add_clause(i, !f, j, !g);
+    }
+
+    void set_value(int i, bool f) { add_clause(i, f, i, f); }
+
+    void add_equal(int i, int j) {
+        add_implication(i, true, j, true);
+        add_implication(j, true, i, true);
+    }
+
+    void add_xor(int i, int j) {
+        add_clause(i, true, j, true);
+        add_clause(i, false, j, false);
+    }
+
+    // 同じリテラルの重複も別々に数える。補助変数は外から見えない。
+    void add_at_most_one(const std::vector<std::pair<int, bool>>& literals) {
+        const auto k = literals.size();
+        auto lit = [&](std::size_t i) { return literal(literals[i].first, literals[i].second); };
+        if (k <= 4) {
+            for (std::size_t i = 0; i < k; ++i)
+                for (std::size_t j = 0; j < i; ++j) clause(lit(i) ^ 1, lit(j) ^ 1);
+            return;
+        }
+        if (k - 3 > (limit - head_.size()) / 2) throw std::length_error("TwoSAT: too many variables");
+        int next = int(head_.size());
+        head_.resize(head_.size() + 2 * (k - 3), -1);
+        int prefix = lit(0);
+        for (std::size_t i = 1; i + 2 < k; ++i) {
+            const int v = lit(i);
+            // 最初の i+1 個のいずれかが真なら next を真にする。
+            clause(prefix ^ 1, v ^ 1);
+            clause(prefix ^ 1, next);
+            clause(v ^ 1, next);
+            prefix = next;
+            next += 2;
+        }
+        clause(prefix ^ 1, lit(k - 2) ^ 1);
+        clause(prefix ^ 1, lit(k - 1) ^ 1);
+        clause(lit(k - 2) ^ 1, lit(k - 1) ^ 1);
+    }
+
+    bool satisfiable() {
+        if (state_ == pending) {
+            mark_.resize(head_.size());
+            state_ = solve() ? sat : unsat;
+        }
+        return state_ == sat;
+    }
+
+    bool value(int i) const {
+        assert(state_ == sat && 0 <= i && i < n_);
+        return mark_[2 * i + 1] == 3;
+    }
+
+    std::vector<bool> answer() const {
+        std::vector<bool> result(n_);
+        if (!mark_.empty()) {
+            for (int i = 0; i < n_; ++i) result[i] = mark_[2 * i + 1] == 3;
+        }
+        return result;
+    }
+};
+
+#endif // TwoSAT_HPP
