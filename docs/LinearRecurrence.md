@@ -9,7 +9,7 @@ documentation_of: //Math/LinearRecurrence.hpp
 
 $$a_n=c_0a_{n-1}+c_1a_{n-2}+\cdots+c_{d-1}a_{n-d}\quad(n\ge d)$$
 
-`c[0]` が直前の項 $a_{n-1}$ の係数で、`c[d-1]` が $d$ 個前の項 $a_{n-d}$ の係数です。Fibonacci 数なら `a = {0, 1}`、`c = {1, 1}` です。添字は 0 始まりで、区間は半開区間 $[l,r)$ です。`#include "Math/LinearRecurrence.hpp"` だけで使えます（C++17 以上。内部で ACL を読み込みます）。
+`c[0]` が直前の項 $a_{n-1}$ の係数で、`c[d-1]` が $d$ 個前の項 $a_{n-d}$ の係数です。Fibonacci 数なら `a = {0, 1}`、`c = {1, 1}` です。添字は 0 始まりで、区間は半開区間 $[l,r)$ です。`#include "Math/LinearRecurrence.hpp"` だけで使えます（C++17 以上。内部で ACL を読み込みます）。自前の [ModInt](https://mkr33m.github.io/mkreem_library/Math/ModInt.hpp.html) を使うときは、`#include "Math/ModInt.hpp"` も書きます。
 
 ## 目的別の使い分け
 
@@ -26,7 +26,7 @@ $$a_n=c_0a_{n-1}+c_1a_{n-2}+\cdots+c_{d-1}a_{n-d}\quad(n\ge d)$$
 - `prefix_sum(r)` と `sum(l, r)` は $a_r$ を含みません。$a_0+\cdots+a_r$ を求めるときは、`r < UINT64_MAX` なら `prefix_sum(r + 1)` です。`r` が最大値（`UINT64_MAX`）のときは `r + 1` が桁あふれするので、`prefix_sum(r) + f[r]` とします。
 - 連続する項は、`terms` で 1 回にまとめて計算できます。`terms` のほうが必ず速いとは限りません。
 - `f` は結果を保存しません。`f[n]` は呼ぶたびに同じ計算をするので、同じ値は変数に取っておきます。
-- 体が必要なのは `berlekamp_massey` と `from_sequence` だけです。それ以外は、単位元のある可換環（整数型、ACL の modint、素数でない法の modint など）で使えます。
+- 体が必要なのは `berlekamp_massey` と `from_sequence` だけです。それ以外は、単位元のある可換環（整数型、ACL の modint、自前の [ModInt](https://mkr33m.github.io/mkreem_library/Math/ModInt.hpp.html)、素数でない法の modint など）で使えます。
 - $d\times d$ 行列の累乗で書ける DP は、1 つの成分が次数 $d$ 以下の線形漸化式を満たします。素数の法なら、愚直な DP で先頭の $2d$ 項を求めて `from_sequence` に渡す方法が使えます。BM が使えない法では [MatrixPower](https://mkr33m.github.io/mkreem_library/Math/MatrixPower.hpp.html) や [Matrix](https://mkr33m.github.io/mkreem_library/Math/Matrix.hpp.html) を使います。
 
 ## 使用例
@@ -127,6 +127,32 @@ int main() {
 }
 ```
 
+自前の `ModInt` でも、ACL の modint と同じ書き方で使えます。固定法は `ModInt998244353`、`StaticModInt<M>`、動的な法は `ModInt`（`DynamicModInt<Id>`）です。
+
+```cpp
+#include <cassert>
+#include <cstdint>
+#include <vector>
+#include "Math/LinearRecurrence.hpp"
+#include "Math/ModInt.hpp"
+
+int main() {
+    using mint = ModInt998244353;
+    const LinearRecurrence<mint> p({1, 2, 3}, {0, 0, 1});
+    const std::uint64_t n = 1000000000000000000ULL;  // 10^18
+    assert(p[n] == 2);
+    assert(p.prefix_sum(n) == mint(1999999999999999999ULL));
+
+    const auto f = LinearRecurrence<mint>::from_sequence(std::vector<mint>{0, 0, 1, 1, 2, 4, 7, 13, 24, 44});
+    assert(f.order() == 3 && f[20] == 35890);
+
+    // 動的な法は set_mod を先に呼ぶ
+    ModInt::set_mod(6);
+    const LinearRecurrence<ModInt> pw({1}, {3});  // a[n] = 3^n
+    assert(pw.prefix_sum(4).val() == 4);          // 40 ≡ 4 (mod 6)
+}
+```
+
 ## API
 
 `n`、`r`、`l`、`k` は `std::uint64_t`、`count` は `std::size_t` です。`d` は次数 `order()`、$L$ は `berlekamp_massey` に渡す列の長さです。
@@ -154,8 +180,9 @@ int main() {
 - `terms(k, count)` は、$k\ge d$ では添字 $k+count$ を計算しません。$k<d$ のときだけ、先頭から $k+count$ 項を展開しますが、`count` を先に検査するので加算は安全な範囲に限られます。$k\ge d$ なら $k+count$ が $2^{64}$ を超えてもよく、各項は正しく求まります。
 - 添字の型は符号なしです。負の `int` を渡すと $2^{64}$ に近い巨大な値になります。たとえば `f.sum(-1, 5)` は `l > r` なので `std::invalid_argument` ですが、`f[-1]` は例外にならず、巨大な添字の項を返します。
 - `berlekamp_massey` と `from_sequence` 以外の `T` の条件は次のとおりです。`T(0)` と `T(1)` を作れ、`+` と `*` が使えて、乗法が可換で単位元があることです。`prefix_sum` と `sum` は `-` も使います。`==`、除算、`+=` は使いません。
-- `berlekamp_massey` と `from_sequence` の `T` は体です。`==`、`-`、`/` が必要で、ACL の modint なら素数の法に限ります。
-- ACL の `static_modint` と `dynamic_modint` には高速な経路があります。それ以外の型には一般の計算（Kitamasa 法）を使います。
+- `berlekamp_massey` と `from_sequence` の `T` は体です。`==`、`-`、`/` が必要で、ACL の modint や自前の `ModInt` なら素数の法に限ります。
+- ACL の `static_modint`・`dynamic_modint` と、自前の `StaticModInt<M>`・`DynamicModInt<Id>`（`ModInt`、`ModInt998244353` など）には、同じ条件で高速な経路があります。それ以外の型には一般の計算（Kitamasa 法）を使います。
+- 自前の `ModInt` は、漸化式の内部で ACL の NTT や畳み込みを使うときに、値を ACL の型へ変換します。`LinearRecurrence` 自体は ACL に依存したままです。変換する場面は「AVX2」の節にまとめています。
 
 | 場面 | 結果 |
 | --- | --- |
@@ -166,7 +193,7 @@ int main() {
 ## 注意点
 
 - 整数型を使うときは、答えが収まるだけでは足りません。`coefficients` の `w` や、途中の積・和も型に収まる必要があります。`long long` などの符号付き整数のオーバーフローは未定義動作です。`std::uint64_t` なら $2^{64}$ を法とする環として計算されます。収まる保証がなければ modint を使います。
-- `atcoder::modint`（`dynamic_modint`）は、値や `LinearRecurrence` を作る前に `set_mod` で法を決め、使い終わるまで変えません。法の変更を検出する処理はなく、変えると答えが誤ります。法を変えるときは、新しい法で初期値と係数から作り直します。
+- `atcoder::modint`（`dynamic_modint`）と自前の `ModInt`（`DynamicModInt<Id>`）は、値や `LinearRecurrence` を作る前に `set_mod` で法を決め、使い終わるまで変えません。法の変更を検出する処理はなく、変えると答えが誤ります。法を変えるときは、新しい法で初期値と係数から作り直します。
 - 合成数の法でも、`nth`、`prefix_sum`、`sum`、`terms`、`coefficients` は使えます。除算を使うのは `berlekamp_massey` と `from_sequence` だけです。
 - `linear_recurrence({0, 1}, {1, 1}, 10)` のように波括弧を直接渡すと、`T` を推定できずにコンパイルエラーになります。`std::vector<T>` の変数を渡すか、`linear_recurrence<long long>(...)` のように `T` を書きます。
 
@@ -203,7 +230,9 @@ int main() {
 
 `prefix_sum(r)` は、$r>d$ のとき、元の特性多項式に $(x-1)$ を掛けた次数 $d+1$ の漸化式で $S_r$ を求めます。`sum(l, r)` は、$r-l\ge2$ のとき `prefix_sum(r) - prefix_sum(l)` を計算します。
 
-### nth の経路（ACL の modint）
+### nth の経路（ACL・自前の modint）
+
+以下の「`static_modint`」は ACL の `static_modint` と自前の `StaticModInt<M>`、「動的な法」は ACL の `dynamic_modint` と自前の `DynamicModInt<Id>` を指し、どちらも同じ条件で判定します。
 
 $m$ を法として、素数の `static_modint` に限り、$2^e$ を $m-1$ を割り切る最大の 2 冪とします（$998244353$ なら $e=23$）。$e$ は素数の `static_modint` についてだけ定義され、法 1 を含む素数でない法や動的な法は、この判定に入りません。
 
@@ -225,7 +254,14 @@ $m$ を法として、素数の `static_modint` に限り、$2^e$ を $m-1$ を�
 
 ### AVX2
 
-x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれば、NTT に AVX2 を自動で使います。対象は、3 素数 CRT の変換と、法 $m<2^{30}$ のときの変換領域の方法・`coefficients` の変換です。$m<2^{30}$ なら、内積を使う次数の境界も下げます。コンパイルオプションは要りません。無効にするには、`#include` より前に `#define MKREEM_RECURRENCE_PORTABLE` を書くか、`-DMKREEM_RECURRENCE_PORTABLE` を付けます。それ以外の環境では最初から使いません。答えは同じで、変わるのは速度だけです。回帰テストの CI 用スクリプトは、通常の設定（GCC）と `-DMKREEM_RECURRENCE_PORTABLE`（Clang）の両方でビルドして実行する構成です。
+x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれば、NTT に AVX2 を自動で使います。対象は、3 素数 CRT の変換と、法 $m<2^{30}$ のときの変換領域の方法・`coefficients` の変換です。$m<2^{30}$ なら、内積を使う次数の境界も下げます。コンパイルオプションは要りません。無効にするには、`#include` より前に `#define MKREEM_RECURRENCE_PORTABLE` を書くか、`-DMKREEM_RECURRENCE_PORTABLE` を付けます。それ以外の環境では最初から使いません。答えは同じで、変わるのは速度だけです。
+
+自前の `StaticModInt<M>` を NTT に使うとき、AVX2 を使う変換は値をそのまま扱います。次の場合は、変換の前後で ACL の `static_modint<M>` に値を写します。
+
+- 通常の畳み込み（`mul`）。ACL の `convolution` を呼ぶため、常に変換します。
+- AVX2 を使わない変換。`MKREEM_RECURRENCE_PORTABLE` を定義したとき、CPU が AVX2 に対応しないとき、$m\ge2^{30}$ のとき、長さが 16 未満のときです。
+
+3 素数 CRT は、法の種類にかかわらず ACL の型で畳み込みます。答えは変わりません。回帰テストの CI 用スクリプトは、通常の設定（GCC）と `-DMKREEM_RECURRENCE_PORTABLE`（Clang）の両方でビルドして実行する構成です。
 
 ## アルゴリズムの要点
 
@@ -251,3 +287,5 @@ x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれ�
 - 添字が $2^{64}-1$ に達する周期列。
 - 長さ 8 以下の GF(2) の全ての列での `berlekamp_massey` の最小性。
 - $2d$ 項からの予測。
+
+`tests/modint_integration.cpp` は、自前の `ModInt998244353`（次数 384）と、法 $10^9$ の `ModInt`（次数 780）で、`nth`、`terms`、`coefficients` を直接展開した列と比較します。
