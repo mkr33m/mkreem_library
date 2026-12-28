@@ -131,6 +131,27 @@ void check_powers_and_batch() {
     }
 }
 
+template<class M>
+void check_large_batch() {
+    const unsigned m = M::mod();
+    std::mt19937 rng(m);
+    std::vector<M> a{1, -1};
+    a.reserve(65001);
+    for (std::size_t n : {31, 32, 33, 64, 127, 128, 129, 511, 512, 513, 543, 1000, 2048,
+                          4095, 4096, 4097, 30000, 65001}) {
+        while (a.size() < n) {
+            const unsigned v = rng() % m;
+            if (std::gcd(v, m) == 1) a.push_back(M::raw(v));
+        }
+        const auto b = batch_inv(a);
+        assert(b.size() == n);
+        for (std::size_t i = 0; i < n; ++i) {
+            assert(b[i].val() < m);
+            assert(U64(a[i].val()) * b[i].val() % m == 1 % m);
+        }
+    }
+}
+
 template<class M, class A>
 void check_pair(unsigned a, unsigned b) {
     const unsigned m = M::mod();
@@ -172,6 +193,7 @@ void check_static(std::mt19937_64& rng) {
     using A = atcoder::static_modint<m>;
     check_constructors<M>();
     check_powers_and_batch<M>();
+    check_large_batch<M>();
     check_pair<M, A>(0, 0);
     check_pair<M, A>(0, m - 1);
     check_pair<M, A>(m - 1, m - 1);
@@ -190,6 +212,8 @@ int main() {
     check_static<998244353>(rng);
     check_static<1000000007>(rng);
     check_static<INT_MAX>(rng);
+    check_large_batch<StaticModInt<(1 << 30) - 1>>();
+    check_large_batch<StaticModInt<(1 << 30) + 1>>();
 
     using A = atcoder::modint;
     assert(D::mod() == 998244353);
@@ -207,11 +231,13 @@ int main() {
             }
         }
     }
-    for (int m : {1, 2, 256, 998244353, 1000000007, 1 << 30, 2000000000, INT_MAX - 1, INT_MAX}) {
+    for (int m : {1, 2, 256, 998244353, 1000000007, (1 << 30) - 1, 1 << 30, (1 << 30) + 1,
+                  2000000000, INT_MAX - 1, INT_MAX, 999999999, 998244353}) {
         D::set_mod(m);
         A::set_mod(m);
         check_constructors<D>();
         check_powers_and_batch<D>();
+        check_large_batch<D>();
         check_pair<D, A>(m - 1, m - 1);
     }
     for (int i = 0; i < 20000; ++i) {

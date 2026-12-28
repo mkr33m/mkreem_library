@@ -49,6 +49,12 @@ struct Output {
     }
     ~Output() { flush(); }
 
+    void zeros16() {
+        if (pos + 32 > int(sizeof(buf))) flush();
+        std::memcpy(buf + pos, "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ", 32);
+        pos += 32;
+    }
+
     void first(unsigned x) {
         const int skip = (x < 1000) + (x < 100) + (x < 10);
         std::memcpy(buf + pos, digits + 4 * x + skip, 4);

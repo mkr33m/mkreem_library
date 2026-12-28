@@ -10,6 +10,10 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(MODINT_PORTABLE)
+#include <immintrin.h>
+#define MODINT_USE_AVX2
+#endif
 
 namespace modular {
 namespace detail {
@@ -229,12 +233,9 @@ using ModInt998244353 = modular::modint998244353;
 using ModInt1000000007 = modular::modint1000000007;
 using ModInt = modular::modint;
 
-// 全要素が可逆な列を、逆元計算 1 回と O(n) 回の乗算で処理する。
+namespace modular::detail {
 template<class Mint>
-std::vector<Mint> batch_inv(const std::vector<Mint>& a) {
-    const std::size_t n = a.size();
-    if (!n) return {};
-    std::vector<Mint> b(n);
+void batch_scalar(const Mint* a, Mint* b, std::size_t n) {
     // 6 本の累積積を独立に進め、長い乗算の依存を切る。端数は先頭の列に足す。
     constexpr std::size_t width = 6;
     const std::size_t k = n < width ? n : width;
@@ -271,7 +272,98 @@ std::vector<Mint> batch_inv(const std::vector<Mint>& a) {
         }
     }
     for (std::size_t j = 0; j < k; ++j) b[j] = q[j];
+}
+
+#ifdef MODINT_USE_AVX2
+template<class T> inline constexpr bool native = false;
+template<class P> inline constexpr bool native<Number<P>> = true;
+
+// 奇数法に対する 8 要素同時の Montgomery 積。片方が m 未満なら
+// t < 2m^2 < 2^32 m で、補正を足しても 64 bit に収まり結果は 2m 未満。
+struct BatchMul {
+    using V = __m256i;
+    V m, neg_inv;
+    __attribute__((target("avx2"), always_inline))
+    V mul(V a, V b) const {
+        V x = _mm256_mul_epu32(a, b);
+        V y = _mm256_mul_epu32(_mm256_srli_epi64(a, 32), _mm256_srli_epi64(b, 32));
+        x = _mm256_add_epi64(x, _mm256_mul_epu32(_mm256_mul_epu32(x, neg_inv), m));
+        y = _mm256_add_epi64(y, _mm256_mul_epu32(_mm256_mul_epu32(y, neg_inv), m));
+        return _mm256_blend_epi32(_mm256_srli_epi64(x, 32), y, 0xaa);
+    }
+    __attribute__((target("avx2"), always_inline))
+    static V load(const void* p) {
+        V x;
+        __builtin_memcpy(&x, p, sizeof(x));
+        return x;
+    }
+    __attribute__((target("avx2"), always_inline))
+    void store(void* p, V x) const {
+        x = _mm256_min_epu32(x, _mm256_sub_epi32(x, m));
+        __builtin_memcpy(p, &x, sizeof(x));
+    }
+};
+
+template<class Mint>
+__attribute__((target("avx2")))
+void batch_avx2(const Mint* a, Mint* b, std::size_t n) {
+    static_assert(sizeof(Mint) == 4 && std::is_trivially_copyable_v<Mint>);
+    const unsigned m = Mint::mod();
+    unsigned inv = m;
+    for (int i = 0; i < 4; ++i) inv *= 2 - m * inv;
+    const BatchMul op{_mm256_set1_epi32(m), _mm256_set1_epi32(-inv)};
+    constexpr int chains = 4, step = chains * 8;
+    const std::size_t end = n / step * step;
+    __m256i p[chains];
+    for (int j = 0; j < chains; ++j) p[j] = op.load(a + 8 * j);
+    for (std::size_t i = step; i < end; i += step) {
+        for (int j = 0; j < chains; ++j) {
+            op.store(b + i + 8 * j, p[j]);
+            p[j] = op.mul(p[j], op.load(a + i + 8 * j));
+        }
+    }
+
+    // 各列の最後の積と端数をまとめ、逆元の計算自体は全体で 1 回。
+    Mint last[step * 2], q[step * 2];
+    for (int j = 0; j < chains; ++j) op.store(last + 8 * j, p[j]);
+    for (std::size_t i = end; i < n; ++i) last[step + i - end] = a[i];
+    batch_scalar(last, q, step + n - end);
+    for (std::size_t i = end; i < n; ++i) b[i] = q[step + i - end];
+    for (int j = 0; j < chains; ++j) p[j] = op.load(q + 8 * j);
+
+    // P' = P*x/R に対し、P/P'/R = 1/x, x/P'/R = 1/P。R への変換は不要。
+    for (std::size_t i = end; i > step;) {
+        i -= step;
+        for (int j = 0; j < chains; ++j) {
+            const auto pos = i + 8 * j;
+            op.store(b + pos, op.mul(p[j], op.load(b + pos)));
+            p[j] = op.mul(p[j], op.load(a + pos));
+        }
+    }
+    for (int j = 0; j < chains; ++j) op.store(b + 8 * j, p[j]);
+}
+#endif
+} // namespace modular::detail
+
+// 全要素が可逆な列を、逆元計算 1 回と O(n) 回の乗算で処理する。
+template<class Mint>
+std::vector<Mint> batch_inv(const std::vector<Mint>& a) {
+    const std::size_t n = a.size();
+    if (!n) return {};
+    std::vector<Mint> b(n);
+#ifdef MODINT_USE_AVX2
+    if constexpr (modular::detail::native<Mint>) {
+        if (n >= 512 && (Mint::mod() & 1) && __builtin_cpu_supports("avx2")) {
+            modular::detail::batch_avx2(a.data(), b.data(), n);
+            return b;
+        }
+    }
+#endif
+    modular::detail::batch_scalar(a.data(), b.data(), n);
     return b;
 }
 
+#ifdef MODINT_USE_AVX2
+#undef MODINT_USE_AVX2
+#endif
 #endif // ModInt_HPP
