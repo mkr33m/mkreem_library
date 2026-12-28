@@ -120,15 +120,18 @@ $n\ge m$ とします。空間は $O(n+m)$ です。次の順に条件を判定�
 | それ以外 | 3 素数の NTT と CRT | $O((n+m)\log(n+m))$（補助素数での畳み込みを最大 3 回） |
 
 - 直接 NTT が使えるのは、法がコンパイル時に分かる素数 $\mathrm{Mod}$ で、$64\mid\mathrm{Mod}-1$ かつ出力長が $2^e$ 以下のときです。$998244353$ なら $e=23$ です。法が実行時に $998244353$ になる `convolution_mod` や動的な modint も、この経路を使います。$10^9+7$ や素数でない法では直接 NTT が使えず、上の愚直な経路に当たらなければ 3 素数の経路です。
-- 3 素数の経路は、$469762049$、$754974721$、$167772161$ で畳み込み、法に戻します。各係数の真の値は $m(\mathrm{mod}-1)^2$ 以下です。これが素数の積に収まる最小個数（1〜3 個）だけ使います。法が $2^{31}-1$ 以下で $m\le2^{23}$ なら、3 個で必ず足ります（$469762049\cdot754974721\cdot167772161>2^{23}(2^{31}-1)^2$）。
+- 3 素数の経路は、$469762049$、$754974721$、$167772161$ で畳み込み、法に戻します。まず入力を法で正規化し、その最大値 $A$、$B$ と短い側の長さ $m$ を求めます。各係数の真の値は $mAB$ 以下なので、これが素数の積に収まる最小個数（0〜3 個）だけ使います。どちらかが全て 0 なら、変換せずに全て 0 を返します。法が $2^{31}-1$ 以下で $m\le2^{23}$ なら、3 個で必ず足ります（$469762049\cdot754974721\cdot167772161>2^{23}(2^{31}-1)^2$）。
 - 長さが大きく違うときは、短い側の変換を使い回して長い側を分割し、$O(n\log m)$ 程度になります。$m$ の境界（32 と 96）は速度調整用の値で、変わることがあります。
-- `convolution_ll` は、$m\le128$ なら愚直な $O(nm)$ です。それより大きいときは、$\lVert a\rVert_1\lVert b\rVert_\infty$ と $\lVert a\rVert_\infty\lVert b\rVert_1$ の小さい方から、3 素数のうち使う個数（1〜3 個）を決め、NTT と必要なら CRT で復元します。時間は $O((n+m)\log(n+m))$ です。係数が小さいほど速くなります。
+- `convolution_ll` は、$m\le128$ なら愚直な $O(nm)$ です。どちらかが全て 0 なら全て 0 を返します。それ以外では、$\lVert a\rVert_1\lVert b\rVert_\infty$ と $\lVert a\rVert_\infty\lVert b\rVert_1$ の小さい方（係数の絶対値の上界）から、3 素数のうち使う個数（1〜3 個）を決め、NTT と必要なら CRT で復元します。時間は $O((n+m)\log(n+m))$ です。係数が小さいほど速くなります。
+- 使う素数の積を $M$ とします。`a` と `b` の非零項の符号が、それぞれの列内で一定なら、積の符号が分かります。この場合は上界が $M$ 未満なら復元できます。符号が分からない場合は、従来通り上界が $M/2$ 以下になるまで素数を増やします。
 
 ## AVX2
 
 x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれば、長さ 16 以上の変換に AVX2 を自動で使います。対象は、変換に使う素数が $2^{30}$ 未満のときです。3 素数の経路は全て該当し、直接 NTT は $\mathrm{Mod}<2^{30}$ のときです。コンパイルオプションは要りません。
 
-長い側を分割しない場合に、使う素数が $2^{30}$ 未満で実際の変換長が 2048 以上なら、変換を 4 分割し、下位 3 段を 8 項の直接積に置き換える最適化も入ります。答えは変わりません。
+長い側を分割しない場合に、使う素数が $2^{30}$ 未満で実際の変換長が 128 以上なら、変換を 4 分割し、下位 3 段を 8 項の直接積に置き換える最適化も入ります。答えは変わりません。
+
+32 bit 整数（`int`、`unsigned`）の入力を使う素数で正規化する処理と、3 素数を全て使うときの CRT 復元（法が $469762049$ 以上 $2^{30}$ 未満）にも AVX2 を使います。
 
 無効にするには、`#include` より前に `#define CONVOLUTION_PORTABLE` を書くか、`-DCONVOLUTION_PORTABLE` を付けます。この指定は、同じ NTT を使う [LinearRecurrence](LinearRecurrence.hpp.html) の変換にも効きます。答えは同じで、変わるのは速度だけです。翻訳単位が複数あるときは、全てで同じ指定にします。それ以外の環境では最初から使いません。
 
@@ -137,7 +140,7 @@ x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれ�
 - ACL の `<atcoder/convolution>` も使うときは、`::convolution`、`::convolution_ll` と `::` を付けて呼びます。付けないと、ACL の固定 modint（`atcoder::modint998244353` など）の `std::vector` を渡す呼び出しでは、引数依存の名前探索（ADL）で ACL の `convolution` も候補に入ります。`using namespace atcoder;` の下では、整数の列でも同名の関数が候補に入ります。どちらも、曖昧になるか ACL 側が選ばれます。
 - `::convolution<Mod>` に法が固定の modint を渡すときは、`Mod` が `Mint::mod()` と一致している必要があります。一致しなければコンパイルエラーです。動的な modint では `Mod` を指定せず、`::convolution(a, b)` を使います。
 - 動的な modint は、`set_mod` を呼んでから値と `std::vector` を作ります。法を変えるときは、`std::vector` も新しい法で作り直します。
-- `convolution_ll` で桁ごとに分けた大きな整数の積を求めるときは、各係数の上界を見積もります。$10^6$ 進の桁なら、項数が $3\times10^5$ 程度でも係数は `long long` に収まります。
+- `convolution_ll` で桁ごとに分けた大きな整数の積を求めるときは、各係数の上界を見積もります。$10^6$ 進の桁なら、項数が $3\times10^5$ 程度でも係数は `long long` に収まります。各数の桁の符号を一定にしておけば（符号は先頭の桁でなく全ての桁に付ける）、積の符号が既知なので、この大きさなら 2 素数で復元できます。
 
 ## 検証
 
@@ -145,6 +148,6 @@ NTT 本体は内部ヘッダ `Math/detail/ntt.hpp` にあります。`tests/veri
 
 - [Library Checker: convolution_mod](https://judge.yosupo.jp/problem/convolution_mod): `std::vector<unsigned>` の `::convolution(a, b)` です。入出力は `FastIO` です（`convolution_mod.test.cpp`）。
 - [Library Checker: convolution_mod_1000000007](https://judge.yosupo.jp/problem/convolution_mod_1000000007): `std::vector<unsigned>` の `::convolution<1000000007>(a, b)` です。入出力は `FastIO` です（`convolution_mod_1000000007.test.cpp`）。
-- [Library Checker: multiplication_of_big_integers](https://judge.yosupo.jp/problem/multiplication_of_big_integers): $10^6$ 進の符号付きの桁に分けて `::convolution_ll` で掛け、繰り上げます（`multiplication_of_big_integers.test.cpp`）。
+- [Library Checker: multiplication_of_big_integers](https://judge.yosupo.jp/problem/multiplication_of_big_integers): $10^6$ 進の符号付きの桁に分けて `::convolution_ll` で掛け、繰り上げます。各数の桁の符号は一定で、2 素数で足ります（`multiplication_of_big_integers.test.cpp`）。
 
-`tests/convolution.cpp` は、128 bit 整数による愚直な計算と比べます。長さは 0 から数百までの境界付近に加え、8192、16384、$2^{15}+1$ も含みます。法は $1$、$2$、$257$、$10^4$、$998244353$、$10^9+7$、$2^{31}-1$、$1073741825$、$1811939329$ などです。整数 4 型、ACL の固定・動的 modint（固定の $998244353$ は ACL の結果とも比較）、`convolution_mod` の不正な法、`convolution_ll` の `LLONG_MIN` と `LLONG_MAX` を含む入力も確かめます。回帰テストの CI 用スクリプトは、通常の設定（GCC、UBSan 付き）と `-DCONVOLUTION_PORTABLE`（Clang）の両方でビルドして実行する構成です。
+`tests/convolution.cpp` は、128 bit 整数による愚直な計算と比べます。長さは 0 から数百までの境界付近に加え、8192、16384、$2^{15}+1$ も含みます。法は $1$、$2$、$257$、$10^4$、$998244353$、$10^9+7$、$2^{31}-1$、$1073741825$、$1811939329$ などです。整数 4 型、ACL の固定・動的 modint（固定の $998244353$ は ACL の結果とも比較）、`convolution_mod` の不正な法、`convolution_ll` の `LLONG_MIN` と `LLONG_MAX` を含む入力や、符号が既知の係数がちょうど素数の積に達する境界も確かめます。回帰テストの CI 用スクリプトは、通常の設定（GCC、UBSan 付き）と `-DCONVOLUTION_PORTABLE`（Clang）の両方でビルドして実行する構成です。
