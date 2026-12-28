@@ -9,7 +9,7 @@ documentation_of: //Math/LinearRecurrence.hpp
 
 $$a_n=c_0a_{n-1}+c_1a_{n-2}+\cdots+c_{d-1}a_{n-d}\quad(n\ge d)$$
 
-`c[0]` が直前の項 $a_{n-1}$ の係数で、`c[d-1]` が $d$ 個前の項 $a_{n-d}$ の係数です。Fibonacci 数なら `a = {0, 1}`、`c = {1, 1}` です。添字は 0 始まりで、区間は半開区間 $[l,r)$ です。`#include "Math/LinearRecurrence.hpp"` だけで使えます（C++17 以上。内部で ACL を読み込みます）。
+`c[0]` が直前の項 $a_{n-1}$ の係数で、`c[d-1]` が $d$ 個前の項 $a_{n-d}$ の係数です。Fibonacci 数なら `a = {0, 1}`、`c = {1, 1}` です。添字は 0 始まりで、区間は半開区間 $[l,r)$ です。`#include "Math/LinearRecurrence.hpp"` だけで使えます（C++17 以上。内部で ACL の modint と、[convolution](https://mkr33m.github.io/mkreem_library/Math/convolution.hpp.html) の NTT を読み込みます。ACL の畳み込みは使いません）。
 
 ## 目的別の使い分け
 
@@ -221,11 +221,11 @@ $m$ を法として、素数の `static_modint` に限り、$2^e$ を $m-1$ を�
 - 「小〜中次数」はおよそ $d\le200$（AVX2 が使えるときは約 100）です。変換長が 2 倍になった直後の次数（$d=257$ 前後から約 320 まで。AVX2 では 129 から約 160 まで）も内積を使います。NTT に向かない法（素数でない、動的、$2d>2^e$）では $d\le768$ まで内積を使います。これらは速度調整用の値で、変わることがあります。
 - 変換領域の方法の条件は $2d\le2^e$ です。$998244353$ なら $d\le2^{22}$、$469762049$（$e=26$）なら $d\le2^{25}$ です。
 - 3 素数 CRT は、$167772161$、$469762049$、$754974721$ で畳み込み、法 $m$ に戻します。$m<2^{31}$ なら成立するので、$10^9+7$、動的な法、素数でない法でも使えます。符号付きの積の上界から $d\le2^{22}$ に制限されます。変換領域の方法より定数が大きくなります。
-- `coefficients(n)` は Kitamasa 法です。$n<d$ なら単位ベクトル、$n-d<8$ なら項を順に展開します。素数の `static_modint` で $e\ge7$、$d\ge96$、$2d\le2^e$ なら変換領域の乗算で、そうでなくても $512\le d\le2^{23}$ なら多項式の積（ACL の畳み込み、または 3 素数 CRT）で、どちらも $O(d\log d\log n)$ です。それ以外は $O(d^2\log n)$ です。
+- `coefficients(n)` は Kitamasa 法です。$n<d$ なら単位ベクトル、$n-d<8$ なら項を順に展開します。素数の `static_modint` で $e\ge7$、$d\ge96$、$2d\le2^e$ なら変換領域の乗算で、そうでなくても $512\le d\le2^{23}$ なら多項式の積（`convolution.hpp` と共通の NTT による直接の畳み込み、または 3 素数 CRT）で、どちらも $O(d\log d\log n)$ です。それ以外は $O(d^2\log n)$ です。
 
 ### AVX2
 
-x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれば、NTT に AVX2 を自動で使います。対象は、3 素数 CRT の変換と、法 $m<2^{30}$ のときの変換領域の方法・`coefficients` の変換です。$m<2^{30}$ なら、内積を使う次数の境界も下げます。コンパイルオプションは要りません。無効にするには、`#include` より前に `#define MKREEM_RECURRENCE_PORTABLE` を書くか、`-DMKREEM_RECURRENCE_PORTABLE` を付けます。それ以外の環境では最初から使いません。答えは同じで、変わるのは速度だけです。回帰テストの CI 用スクリプトは、通常の設定（GCC）と `-DMKREEM_RECURRENCE_PORTABLE`（Clang）の両方でビルドして実行する構成です。
+x86-64 の GCC / Clang では、実行時に CPU が AVX2 に対応していれば、NTT に AVX2 を自動で使います。対象は、3 素数 CRT の変換と、法 $m<2^{30}$ のときの変換領域の方法・`coefficients` の変換です。$m<2^{30}$ なら、内積を使う次数の境界も下げます。コンパイルオプションは要りません。無効にするには、`#include` より前に `#define MKREEM_RECURRENCE_PORTABLE` を書くか、`-DMKREEM_RECURRENCE_PORTABLE` を付けます。共通の NTT 側の `CONVOLUTION_PORTABLE` を定義しても、AVX2 のコードは読み込まれなくなります。それ以外の環境では最初から使いません。答えは同じで、変わるのは速度だけです。回帰テストの CI 用スクリプトは、通常の設定（GCC）と `-DMKREEM_RECURRENCE_PORTABLE`（Clang）の両方でビルドして実行する構成です。
 
 ## アルゴリズムの要点
 
