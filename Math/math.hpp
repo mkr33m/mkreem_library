@@ -2,6 +2,7 @@
 #define math_HPP
 
 #include "../Others/macros.hpp"
+#include "detail/inv_gcd.hpp"
 #include <array>
 #include <cassert>
 #include <climits>
@@ -10,11 +11,46 @@
 #include <initializer_list>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace math::detail {
+
+    template<class Mul>
+    constexpr std::uint64_t modular_power(std::uint64_t x, std::uint64_t n, Mul mul) {
+        std::uint64_t r = 1;
+        while (n) {
+            r ^= (r ^ mul(r, x)) & -(n & 1);
+            x = mul(x, x);
+            n >>= 1;
+        }
+        return r;
+    }
+
+    // 奇数 m の逆元を mod 2^64 で求める。初期値の下位 5 bit から毎回倍増。
+    constexpr std::uint64_t inverse_odd(std::uint64_t m) {
+        std::uint64_t x = (3 * m) ^ 2;
+        for (int i = 0; i < 4; ++i) x *= 2 - m * x;
+        return x;
+    }
+
+    template<bool Lazy>
+    constexpr std::uint64_t power_odd(std::uint64_t x, std::uint64_t n,
+                                      std::uint64_t m, std::uint64_t inv) {
+        // R = 2^64。底だけに R を掛けておくと、累積値は常に通常の剰余で済む。
+        const auto mul = [=](std::uint64_t a, std::uint64_t b) {
+            const auto hi = std::uint64_t(__uint128_t(a) * b >> 64);
+            const auto sub = std::uint64_t(__uint128_t(a * b * inv) * m >> 64);
+            // ab < mR なので -m < hi - sub < m。4m <= R なら [0,2m) で次も乗算可能。
+            if constexpr (Lazy) return hi + m - sub;
+            else return hi - sub + (hi < sub ? m : 0);
+        };
+        const auto base = std::uint64_t((__uint128_t(x) << 64) % m);
+        const auto r = modular_power(base, n, mul);
+        return r < m ? r : r - m;
+    }
 
     constexpr int log2_floor_u64(std::uint64_t n) {
         if (!n) return -1;
@@ -214,6 +250,62 @@ namespace math {
         assert(m > 0);
         const T q = T(x) / T(m), r = T(x) % T(m);
         return std::pair<T, T>{T(q - (r < 0)), T(r < 0 ? r + T(m) : r)};
+    }
+
+    // n >= 0, m >= 1。0^0 = 1 としてから剰余を取る。
+    constexpr ll pow_mod(ll x, ll n, int m) {
+        assert(n >= 0 && m > 0);
+        if (m == 1 || !n) return m != 1;
+        std::uint32_t base = detail::residue(x, m);
+        if (base <= 1 || n == 1) return base;
+        const std::uint32_t mod = m;
+        const std::uint64_t inv = UINT64_MAX / mod;
+        // 遅延 Barrett 還元。積 z < 4m^2 < 2^64 より推定商の不足は高々 1。
+        // 毎回の補正を省き、最後の 1 回だけ [0,2m) から [0,m) に戻す。
+        const auto mul = [=](std::uint32_t a, std::uint32_t b) {
+            const std::uint64_t z = std::uint64_t(a) * b;
+            return std::uint32_t(z) - std::uint32_t(__uint128_t(z) * inv >> 64) * mod;
+        };
+        std::uint32_t r = 1;
+        do {
+            r = mul(r, (n & 1) ? base : 1u);
+            base = mul(base, base);
+            n >>= 1;
+        } while (n);
+        return r < mod ? r : r - mod;
+    }
+
+    // int を超える法にも対応。偶数なら 2 の冪と奇数部に分けて最後に合成する。
+    template<class M, std::enable_if_t<std::is_integral_v<M> && !std::is_same_v<M, int>, int> = 0>
+    constexpr ll pow_mod(ll x, ll n, M m) {
+        assert(n >= 0 && m > 0 && std::uint64_t(m) <= LLONG_MAX);
+        if (m <= INT_MAX) return pow_mod(x, n, int(m));
+        if (!n) return 1;
+        const std::uint64_t base = detail::residue(x, m);
+        if (base <= 1 || n == 1) return base;
+        const std::uint64_t two = std::uint64_t(m) & -std::uint64_t(m);
+        const std::uint64_t odd = std::uint64_t(m) >> detail::log2_floor_u64(two);
+        const auto inv = detail::inverse_odd(odd);
+        const auto r = odd < (1ULL << 62) ? detail::power_odd<true>(base, n, odd, inv)
+                                          : detail::power_odd<false>(base, n, odd, inv);
+        if (two == 1) return r;
+        const auto low = detail::modular_power(base, n, [](std::uint64_t a, std::uint64_t b) {
+            return a * b;
+        });
+        return r + odd * (((low - r) * inv) & (two - 1));
+    }
+
+    constexpr std::optional<ll> try_inv_mod(ll x, ll m) {
+        const auto [g, inv] = detail::inv_gcd(detail::residue(x, m), m);
+        if (g != 1) return std::nullopt;
+        return inv;
+    }
+
+    // m >= 1 かつ gcd(x, m) = 1。法が 1 のときも 0 を返す。
+    constexpr ll inv_mod(ll x, ll m) {
+        const auto [g, inv] = detail::inv_gcd(detail::residue(x, m), m);
+        assert(g == 1);
+        return inv;
     }
 
     // 戻り値の型に倍数が収まること。
