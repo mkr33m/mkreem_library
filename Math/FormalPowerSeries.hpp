@@ -60,7 +60,7 @@ class Products {
     template<bool Ready>
     void correct(const V& f, V& g, int m, int k) {
         load(x, f, 2 * m);
-        Ntt::template fused<Ready, true>(x, y, 2 * m, 2 * m, m);
+        Ntt::template fused<Ready>(x, y, 2 * m, 2 * m, m);
         std::copy_n(x + m, k, x);
         std::fill(x + k, x + m, 0u);
         Ntt::template fused<true>(x, y, 2 * m, m, m);
@@ -135,13 +135,31 @@ public:
         }
     }
 
+    // b*q の m-1 次以降は a と一致する。巡回積の折り返し分も a から引き戻せる。
+    bool remainder(const V& a, const V& b, const V& q, V& r, int m) {
+        if constexpr (!cap) return false;
+        int k = int(q.size());
+        if (std::max(m, k) > int(cap)) return false;
+        int z = 1;
+        while (z < std::max(m, k)) z *= 2;
+        if (m <= z / 2 + 1 || k <= z / 16 || k + m - 2 <= z || !Ntt::can_fuse(z)) return false;
+        reserve(z);
+        load(x, q, k <= z / 2 ? z / 2 : z);
+        load(y, b, z);
+        Ntt::fused(x, y, z, k, m);
+        r.resize(m - 1);
+        for (int i = 0; i < m - 1; ++i) r[i] = a[i] - M::raw(x[i]);
+        for (int i = 0; i < k + m - 1 - z; ++i) r[i] += a[i + z];
+        return true;
+    }
+
     // 商の前半と後半で分母の逆数 h の変換を共用する。
     bool quotient(const V& a, const V& b, const V& h, V& q, int m, int k) {
         if (!fast(m, k)) return false;
         reserve(2 * m, 3);
         load(x, a, m);
         load(y, h, m);
-        Ntt::template fused<false, true>(x, y, 2 * m, m, m);
+        Ntt::fused(x, y, 2 * m, m, m);
         q.resize(m + k);
         for (int i = 0; i < m; ++i) q[i] = M::raw(x[i]);
         load(tmp, b, 2 * m);
@@ -173,12 +191,12 @@ public:
         } else {
             load(x, a, 2 * m);
             load(tmp, g, m);
-            Ntt::template fused<false, true>(x, tmp, 2 * m, 2 * m, m);
+            Ntt::fused(x, tmp, 2 * m, 2 * m, m);
             std::copy_n(x + m, k, x);
         }
         std::fill(x + k, x + m, 0u);
         load(y, h, m);
-        Ntt::template fused<false, true>(x, y, 2 * m, m, m);
+        Ntt::fused(x, y, 2 * m, m, m);
         if constexpr (!Root) {
             for (int i = 0; i < k; ++i) x[i] = (M::raw(x[i]) * iv[m + i]).val();
             std::fill(x + k, x + m, 0u);
@@ -306,6 +324,50 @@ class FormalPowerSeries : public std::vector<Mint> {
             y[i] = s * scale * iv[i];
         }
         return y;
+    }
+
+    // 形式的な除算。分母の逆数を前半だけ計算し、残差から商の後半を補う。
+    F divide(const F& b, int n, Products& work) const {
+        assert(n >= 0);
+        if (!n) return {};
+        assert(b.coeff(0) != M(0));
+        Terms terms;
+        if (b.sparse(n, 32, terms)) return solve_sparse(*this, terms, b[0].inv(), n);
+        int m = 1;
+        while (m < n - m) m *= 2;
+        work.prepare(n, 3);
+        F h = b.inverse(m, work), q;
+        if (work.quotient(*this, b, h, q, m, n - m)) return q;
+        q = work.part(*this, h, m);
+        auto r = work.part(b, q, n - m, m);
+        for (int i = m; i < n; ++i) r[i - m] = coeff(i) - r[i - m];
+        auto t = work.part(r, h, n - m);
+        q.insert(q.end(), t.begin(), t.end());
+        return q;
+    }
+
+    // D = x d/dx として、Dg = d*g, g[0] = c を解く。
+    // pow では d を直接作り、log の積分と exp の微分を相殺する。
+    static F solve_dense(const F& d, M c, int n, Products& work) {
+        F g{c}, h{c.inv()};
+        g.reserve(n);
+        h.reserve(n / 2);
+        const auto iv = inverse_table<M>(n - 1);
+        work.prepare(n, 3);
+        while (g.len() < n) {
+            const int m = g.len(), k = std::min(m, n - m);
+            const int next = std::min(m, n - m - k - m);
+            if (work.template step<false>(d, g, h, k, next, iv.data())) continue;
+            // h = 1/g mod x^m。
+            // D(f - log g) = (g*Df - Dg)*h。分子の下位 m 項は 0。
+            auto e = work.part(d, g, k, m);
+            e = work.part(e, h, k);
+            for (int i = 0; i < k; ++i) e[i] *= iv[m + i];
+            auto t = work.part(g, e, k);
+            g.insert(g.end(), t.begin(), t.end());
+            if (next > 0) work.extend_inverse(g, h, next);
+        }
+        return g;
     }
 
     // 各区間で階乗の部分積を独立に計算し、区間の境界だけで倍率を伝播させる。
@@ -483,25 +545,10 @@ public:
     }
     F inv() const { return inv(len()); }
 
-    // 形式的な除算。分母の逆数を前半だけ計算し、残差から商の後半を補う。
+    // 形式的な除算。
     F div(const F& b, int n) const {
-        assert(n >= 0);
-        if (!n) return {};
-        assert(b.coeff(0) != M(0));
-        Terms terms;
-        if (b.sparse(n, 32, terms)) return solve_sparse(*this, terms, b[0].inv(), n);
-        int m = 1;
-        while (m < n - m) m *= 2;
         Products work;
-        work.prepare(n, 3);
-        F h = b.inverse(m, work), q;
-        if (work.quotient(*this, b, h, q, m, n - m)) return q;
-        q = work.part(*this, h, m);
-        auto r = work.part(b, q, n - m, m);
-        for (int i = m; i < n; ++i) r[i - m] = coeff(i) - r[i - m];
-        auto t = work.part(r, h, n - m);
-        q.insert(q.end(), t.begin(), t.end());
-        return q;
+        return divide(b, n, work);
     }
     F div(const F& b) const { return div(b, len()); }
 
@@ -522,27 +569,10 @@ public:
         Terms terms;
         if (sparse(n, 48, terms)) return sparse_fps_exp(n, terms);
 
-        F g{1}, h{1}, d(std::min(n, len()));
-        g.reserve(n);
-        h.reserve(n / 2);
+        F d(std::min(n, len()));
         for (int i = 1; i < d.len(); ++i) d[i] = (*this)[i] * M::raw(i);
-        const auto iv = inverse_table<M>(n - 1);
         Products work;
-        work.prepare(n, 3);
-        while (g.len() < n) {
-            const int m = g.len(), k = std::min(m, n - m);
-            const int next = std::min(m, n - m - k - m);
-            if (work.template step<false>(d, g, h, k, next, iv.data())) continue;
-            // D = x d/dx, h = 1/g mod x^m。
-            // D(f - log g) = (g*Df - Dg)*h。分子の下位 m 項は 0。
-            auto e = work.part(d, g, k, m);
-            e = work.part(e, h, k);
-            for (int i = 0; i < k; ++i) e[i] *= iv[m + i];
-            auto t = work.part(g, e, k);
-            g.insert(g.end(), t.begin(), t.end());
-            if (next > 0) work.extend_inverse(g, h, next);
-        }
-        return g;
+        return solve_dense(d, M(1), n, work);
     }
     F exp() const { return exp(len()); }
 
@@ -566,7 +596,9 @@ public:
             y[shift] = (*this)[s].pow(k);
             return y;
         }
-        F a(this->begin() + s, this->begin() + s + std::min(size, len() - s));
+        F tail;
+        if (s) tail.assign(this->begin() + s, this->begin() + s + std::min(size, len() - s));
+        const F& a = s ? tail : *this;
         Terms terms;
         if (size <= M::mod() && a.sparse(size, 32, terms))
             return sparse_power(terms, a[0], a[0].pow(k), M(k), size) << shift;
@@ -575,23 +607,25 @@ public:
         for (auto t = k; t > 1; t >>= 1) cost += (t & 1) ? 5 : 2;
         if (size > M::mod() || cost <= 9) {
             Products work;
+            F base = s ? std::move(tail) : F(this->begin(), this->begin() + std::min(size, len()));
             F y;
             while (k) {
                 if (k & 1) {
-                    if (y.empty()) y = a;
-                    else y = work.part(y, a, int(std::min<long long>(size, 1LL * y.len() + a.len() - 1)));
+                    if (y.empty()) y = base;
+                    else y = work.part(y, base, int(std::min<long long>(size, 1LL * y.len() + base.len() - 1)));
                 }
                 k >>= 1;
-                if (k) a = work.part(a, a, int(std::min<long long>(size, 2LL * a.len() - 1)));
+                if (k) base = work.part(base, base, int(std::min<long long>(size, 2LL * base.len() - 1)));
             }
             y.resize(size);
             return std::move(y) << shift;
         }
-        const M c = a[0].pow(k);
-        a /= a[0];
-        F y = (a.log(size) * M(k)).exp(size);
-        y *= c;
-        return std::move(y) << shift;
+        Products work;
+        F d(std::min(size, a.len()));
+        const M exponent = k;
+        for (int i = 1; i < d.len(); ++i) d[i] = (exponent * M::raw(i)) * a[i];
+        d = d.divide(a, size, work);
+        return solve_dense(d, a[0].pow(k), size, work) << shift;
     }
     F pow(long long k) const { return pow(k, len()); }
 
@@ -607,7 +641,9 @@ public:
         if (!r) return std::nullopt;
         const int size = n - s;
         const M half = M(2).inv();
-        F a(this->begin() + s, this->begin() + std::min(n, len()));
+        F tail;
+        if (s) tail.assign(this->begin() + s, this->begin() + std::min(n, len()));
+        const F& a = s ? tail : *this;
         F g{*r};
         Terms terms;
         if (size <= M::mod() && a.sparse(size, 24, terms)) {
@@ -659,9 +695,10 @@ public:
         } else {
             F x(this->rend() - n, this->rend() - n + k);
             F y(b.rend() - m, b.rend() - m + std::min(m, k));
-            q = x.div(y, k);
+            Products work;
+            q = x.divide(y, k, work);
             std::reverse(q.begin(), q.end());
-            r = pre(m - 1) - q.mul_trunc(b, m - 1);
+            if (!work.remainder(*this, b, q, r, m)) r = pre(m - 1) - work.part(q, b, m - 1);
         }
         r.shrink();
         return {std::move(q), std::move(r)};

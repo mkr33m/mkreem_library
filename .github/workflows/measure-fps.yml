@@ -22,7 +22,7 @@ jobs:
       - name: Run comparisons
         run: |
           set -eu
-          echo v2
+          echo v4
 
           cat > old/driver.cpp <<'CPP'
           #include "Math/FormalPowerSeries.hpp"
@@ -173,3 +173,8 @@ jobs:
                   print("MEASURE",label,exe,*[round(statistics.median(a),2) for a in zip(*rows)],flush=True)
 
           PY
+          clang++ -std=c++17 -I. -O1 -fsanitize=address,undefined -fno-sanitize-recover=all tests/formal_power_series.cpp -o check
+          ./check
+          g++ -std=c++17 -O2 -I. -DCONVOLUTION_PORTABLE -DMODINT_PORTABLE tests/formal_power_series.cpp -o portable
+          ./portable
+          echo passed

@@ -620,14 +620,14 @@ public:
         (void)n;
         return false;
     }
-    // 直前の 4 分割の積で b に残った正変換を再利用する場合、同じ長さの別の a に掛ける。
 #ifdef CONVOLUTION_AVX2
     static std::vector<Factor>& factor_storage() {
         static thread_local std::vector<Factor> saved;
         return saved;
     }
 #endif
-    template<bool Reuse = false, bool Keep = false>
+    // b は積の後に正変換が残る。Reuse なら同じ長さの変換済みの b を渡す。
+    template<bool Reuse = false>
     static void fused(U* a, U* b, int n, int na, int nb,
                       const U* src_a = nullptr, const U* src_b = nullptr) {
 #ifdef CONVOLUTION_AVX2
@@ -655,11 +655,11 @@ public:
             }
             r[-1] = Factor(P - 1);
             r[-2] = r[1];
-            if (!Reuse && !Keep && eight(n, std::max(na, nb))) {
+            if (eight(n, Reuse ? na : std::max(na, nb))) {
                 const int h = n / 8;
                 if (src_a) first_eight<true>(a, src_a, h, r);
                 else first_eight<false>(a, a, h, r);
-                if (a != b) {
+                if (!Reuse && a != b) {
                     if (src_b) first_eight<true>(b, src_b, h, r);
                     else first_eight<false>(b, b, h, r);
                 }
