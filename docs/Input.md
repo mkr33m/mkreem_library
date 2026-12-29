@@ -7,7 +7,7 @@ documentation_of: //Others/Input.hpp
 
 入力を宣言と同時に読むマクロ集と、答えを 1 行で出す `out`・`yesno` です。`INT(n, m);` のように型名のマクロで変数を作って読み、`VI(a, n);` で長さ `n` の `std::vector<int>` を作って読みます。宣言済みの変数、`vector`、`pair`、`tuple` へ読むなら `input::read` を使います。`__int128_t` も読めます（内部で [INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) を include するため、別途の include は不要です）。
 
-出力は `out(ans)`、`out(a, b, c)`、`out(v)`、`yesno(ok)` でそのまま書けます。引数を渡さない `Graph` の辺入力（`g.read_undirected(m)` など）と `Tree::read_parents` も、同じ入出力を使います。次のように続けて書けます。
+出力は `out(ans)`、`out(a, b, c)`、`out(v)`、`yesno(ok)` でそのまま書けます。読み取り器を省略した `Graph` の辺入力（`g.read_undirected(m)` など）と `Tree::read_parents` も、同じ入出力を使います。次のように続けて書けます。
 
 ```cpp
 #include "Graph/Graph.hpp"
