@@ -67,18 +67,15 @@ def time_all(exes,files,repeat=3):
                 ms[k].append(elapsed)
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
 
-futs=[pool.submit(gen,i) for i in [0,1]]
-codes={}
-for i in [0,1]:
-    src=Path('tests/verify/offline_dynamic_tree')/(tasks[i]+'.test.cpp')
-    for k,subs in {"merge":[],"mid":[["24 : 12","40 : 20"],["tolerance = 3","tolerance = 5"]],"small":[["24 : 12","14 : 8"],["tolerance = 3","tolerance = 2"]]}.items():
-        s=bundle(src)
-        for old,new in subs:
-            s=s.replace(old,new)
-        codes[i,k]=pool.submit(compile_code,s,w/(k+str(i)))
-for i,f in zip([0,1],futs):
-    files=f.result()
+futs=[pool.submit(gen,i) for i in range(3)]
+for i in [0,1,2]:
+    files=futs[i].result()
     exes={}
-    for (j,k),v in codes.items():
-        if i==j:v.result();exes[k]=w/(k+str(i))
+    src=Path('tests/verify/offline_dynamic_tree')/(tasks[i]+'.test.cpp')
+    for code in (['path1','path3','path4'] if i!=2 else ['forest2','forest3']):
+        t=Path('DataStructure')/('OfflineDynamicTreePath.hpp' if i!=2 else 'OfflineDynamicForestSum.hpp')
+        t.write_text(Path(code+'.hpp').read_text())
+        s=bundle(src)
+        compile_code(s,w/code)
+        exes[code]=w/code
     time_all(exes,files,3)
