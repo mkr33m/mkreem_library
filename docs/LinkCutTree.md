@@ -19,6 +19,19 @@ documentation_of: //DataStructure/LinkCutTree.hpp
 | 経路への一様な作用と積 | `LinkCutTree<S, op, e, F, mapping, composition, id, Commutative>` |
 | 経路への一様な作用と、部分木・連結成分の積 | 作用つきの型で `Commutative = true` にして、末尾に `inverse` を足す（`op` は可換な群） |
 
+最初の森が辺リストで与えられるときは、辺リストつきのコンストラクタで線形時間に構築できます。根を変えずに経路の積を求める `path_prod(u, v)` と、隣り合う頂点の片側の積を求める `edge_side_prod(p, v)` も使えます。
+
+## オンライン版とオフライン版の使い分け
+
+このページの `LinkCutTree` は、操作を 1 つずつ受け取り、その場で答えを返します（オンライン）。`link` の成否、LCA、`jump`、経路への作用など、結果を見て次の操作を決める使い方ができます。
+
+すべての操作が先に分かっていて、答えをまとめて求めてよいなら、操作を記録して `solve()` で一括して答える次の 2 つも使えます。
+
+- [OfflineDynamicTreePath](https://mkr33m.github.io/mkreem_library/DataStructure/OfflineDynamicTreePath.hpp.html): 常に 1 本の木で、木を保つ辺の交換、頂点への代入、向きのある経路積を扱います。
+- [OfflineDynamicForestSum](https://mkr33m.github.io/mkreem_library/DataStructure/OfflineDynamicForestSum.hpp.html): 孤立点から始めて常に森を保ち、点加算と、連結成分や隣接辺の片側の和を扱います。
+
+どちらも対象は限られます。範囲外の操作（`apply`、`lca`、`jump` など）や、答えに依存する操作が要るときは、この `LinkCutTree` を使います。`OfflineDynamicTreePath` は、内部でもこの `LinkCutTree` に切り替えることがあります。使い方は各ページを見てください。
+
 ## 使用例
 
 頂点 $i$ の値を $2^i$ にします。経路和を 2 進数で読むと、通った頂点が分かります。辺を張り、外し、別の頂点につなぎ直して、経路和の変化を `assert` で確かめます。入力は要りません。
@@ -118,9 +131,53 @@ int main() {
     assert(tree.prod(2, 4) == "cbde");  // 経路 2, 1, 3, 4
     assert(tree.prod(4, 2) == "edbc");  // 向きを変えると逆順
     assert(tree.prod(1, 1) == "b");     // 両端を含むので、u == v なら 1 頂点
+    assert(tree.path_prod(4, 2) == "edbc");  // path_prod も同じ向きの積。根は変わらない
 
     tree.set(1, "xy");
     assert(tree.prod(2, 4) == "cxyde");
+}
+```
+
+### 辺リストから構築する
+
+最初の森が辺リストで与えられるときは、`link_unchecked` を繰り返さずに、値と辺リストを渡して構築します。辺の向きと順序は問いません。`path_prod(u, v)` は `prod(u, v)` と同じ積を、根を変えずに返します。`edge_side_prod(p, v)` は、隣り合う `p` と `v` の辺を外したときの `v` 側の積です（`inverse` のある型）。
+
+```cpp
+#include <cassert>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+#include "DataStructure/LinkCutTree.hpp"
+
+long long add(long long x, long long y) { return x + y; }
+long long zero() { return 0; }
+long long negate_value(long long x) { return -x; }
+
+int main() {
+    using Tree = LinkCutTreeGroup<long long, add, zero, negate_value>;
+    std::vector<long long> values{1, 2, 4, 8, 16, 32};
+    // 辺 0-1, 1-2, 1-3, 3-4。頂点 5 は孤立。森であること
+    std::vector<std::pair<int, int>> edges{ {0, 1}, {1, 2}, {1, 3}, {3, 4} };
+    Tree tree(values, edges);
+
+    assert(tree.path_prod(0, 4) == 1 + 2 + 8 + 16);  // 経路 0, 1, 3, 4
+    assert(tree.component_prod(0) == 31 && tree.component_prod(5) == 32);
+
+    tree.make_root(2);  // 構築直後の根は決まっていないので、必要なら決める
+    assert(tree.edge_side_prod(1, 3) == 8 + 16);     // 辺 1-3 を外したときの 3 側 {3, 4}
+    assert(tree.edge_side_prod(3, 1) == 1 + 2 + 4);  // 1 側 {0, 1, 2}
+    assert(tree.path_prod(4, 0) == 16 + 8 + 2 + 1);
+    assert(tree.root(4) == 2 && tree.root(0) == 2);  // 根は変わらない
+
+    // 辺 2-4 を足すと 2-1-3-4-2 が閉路になり、構築は例外を投げる
+    edges.emplace_back(2, 4);
+    bool thrown = false;
+    try {
+        Tree invalid(values, edges);
+    } catch (const std::invalid_argument&) {
+        thrown = true;
+    }
+    assert(thrown);
 }
 ```
 
@@ -265,12 +322,14 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 
 ## 操作
 
-`u`, `v`, `r` は頂点番号で、範囲外は `assert` で検査します（`NDEBUG` を定義すると検査しません）。下表の時間は、`op`, `e`, `mapping`, `composition`, `inverse` と、`S`, `F` のコピーが定数時間であるとした値です。
+`u`, `v`, `r`, `p` は頂点番号で、範囲外は `assert` で検査します（`NDEBUG` を定義すると検査しません）。辺リストの頂点も同じです。下表の「償却」の時間は、辺リストなしで構築した場合の値です。辺リストで構築した場合は、後の「計算量」を見てください。時間は、`op`, `e`, `mapping`, `composition`, `inverse` と、`S`, `F` のコピーが定数時間であるとした値です。
 
 | 操作 | 内容 | 必要な型 | 時間 |
 | --- | --- | --- | --- |
 | `LinkCutTree(n = 0)` | 頂点 $0, \ldots, n-1$、辺のない森を作る。値ありなら全頂点が `e()` | 全部 | $O(n)$ |
 | `LinkCutTree(values)` | 頂点 `i` の値が `values[i]`、辺のない森を作る | 値あり | $O(n)$ |
+| `LinkCutTree(n, edges)` | 頂点 $0, \ldots, n-1$ と辺リスト `edges`（`std::vector<std::pair<int, int>>`）の森を作る。閉路があれば `std::invalid_argument` | 全部 | $O(n + m)$（$m$ は辺の数） |
+| `LinkCutTree(values, edges)` | 値つきで、辺リストの森を作る。閉路があれば `std::invalid_argument` | 値あり | $O(n + m)$ |
 | `size()` | 頂点数（`const`） | 全部 | $O(1)$ |
 | `make_root(v)` | `v` を、`v` の属する木の根にする | 全部 | 償却 $O(\log n)$ |
 | `root(v)` | `v` の属する木の根 | 全部 | 償却 $O(\log n)$ |
@@ -286,8 +345,10 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 | `get(v)` | `v` の値 | 値あり | 作用なしなら $O(1)$、作用ありなら償却 $O(\log n)$ |
 | `set(v, x)` | `v` の値を `x` に置き換える | 値あり | 償却 $O(\log n)$ |
 | `prod(u, v)` | 経路 `u` から `v` の積 | 値あり | 償却 $O(\log n)$ |
+| `path_prod(u, v)` | `prod(u, v)` と同じ積。根を変えない | 値あり | 償却 $O(\log n)$ |
 | `apply(u, v, f)` | 経路 `u` から `v` の全頂点に作用 `f` を適用する | 作用あり | 償却 $O(\log n)$ |
 | `subtree_prod(r, v)` | `r` を根としたときの、`v` の部分木の積 | `inverse` あり | 償却 $O(\log n)$ |
+| `edge_side_prod(p, v)` | 隣り合う `p` と `v` の辺を外したときの、`v` 側の連結成分の積。根を変えない | `inverse` あり | 償却 $O(\log n)$ |
 | `component_prod(v)` | `v` の属する連結成分の全頂点の積 | `inverse` あり | 償却 $O(\log n)$ |
 
 「必要な型」を満たさない関数を呼ぶと、コンパイルエラーになります。`size` 以外の関数は、参照だけの操作（`get`, `connected`, `prod` など）も内部の構造を書き換えるため、`const` ではありません。
@@ -298,6 +359,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 
 - 経路は `u` から `v` への単純路で、**両端を含み**ます。頂点数は `dist(u, v) + 1` です。`u == v` なら `u` だけです。
 - `prod(u, v)` は、経路上の頂点を `u` 側から順に `op` で掛けた積です。`prod(v, u)` は逆順の積になります。`u == v` なら `u` の値です。
+- `path_prod(u, v)` は、`prod(u, v)` と同じ値を返します。違いは根で、`prod` は `u` を根にしますが、`path_prod` は根を変えません。根に依存する `root`, `parent` などを続けて使うときや、根を動かしたくないときに使います。`u`, `v` が同じ木にあることが必要で、`assert` で検査します。
 - `apply(u, v, f)` は、両端を含む経路上の全頂点に `f` を適用します。続けて呼ぶと、後の作用ほど後に適用されます。
 - `jump(u, v, k)` は、経路を `u` から数えた第 `k` 頂点です。`u` が第 0 頂点、`v` が第 `dist(u, v)` 頂点です。
 - `prod`, `apply`, `subtree_prod` は、引数の頂点が**同じ木に属している**ことが必要です。`assert` で検査し、`NDEBUG` では結果が不定です。事前に `connected` で確かめてください。
@@ -315,7 +377,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 
 ### 根
 
-各木は根を 1 つ持ち、`root`, `depth`, `parent`, `lca` は今の根を基準に答えます。根は他の操作でも動くので、これらの結果が根に依存するときは、直前に `make_root(r)` で根を決めてください。`dist`, `jump`, `prod`, `apply`, `subtree_prod` の結果は、直前の根に依存しません。
+各木は根を 1 つ持ち、`root`, `depth`, `parent`, `lca` は今の根を基準に答えます。根は他の操作でも動くので、これらの結果が根に依存するときは、直前に `make_root(r)` で根を決めてください。辺リストで構築した直後は、各木の根は決まっていません。`dist`, `jump`, `prod`, `path_prod`, `apply`, `subtree_prod`, `edge_side_prod` の結果は、直前の根に依存しません。
 
 | 操作 | 根の変化 |
 | --- | --- |
@@ -324,7 +386,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 | `cut(u, v)` | `u != v` なら、失敗しても `u` の属する木の根が `u` になる。成功すると、`u` と `v` がそれぞれの木の根になる。`u == v` なら何も変わらない |
 | `dist(u, v)`, `jump(u, v, k)`, `prod(u, v)`, `apply(u, v, f)` | 先頭の引数 `u` の属する木の根が `u` になる（`-1` を返すときも同じ） |
 | `subtree_prod(r, v)` | `r` の属する木の根が `r` になる |
-| その他（`root`, `depth`, `parent`, `lca`, `connected`, `get`, `set`, `component_prod`） | 変わらない |
+| その他（`root`, `depth`, `parent`, `lca`, `connected`, `get`, `set`, `path_prod`, `edge_side_prod`, `component_prod`） | 変わらない |
 
 `root(v)` を連結成分の代表として使うときは、間に根を動かす操作を挟まないでください。連結判定だけなら `connected` を使います。
 
@@ -334,17 +396,26 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 - `link_unchecked(u, v)` は、同じ木かどうかの検査を省きます。`u` と `v` が**別の木に属する**ことが必須です。同じ木に呼ぶと（`u == v` を含む）構造が壊れ、以降の結果は不定です。構築のように、別の木と分かっているときに使います。
 - `cut(u, v)` は、`u` と `v` を結ぶ辺があれば外します。`cut(v, u)` でも同じ辺を外せます。辺がなければ `false` です（別の木、同じ木で隣り合っていない、`u == v` のすべてを含みます）。
 
+### 辺リストからの構築
+
+- `LinkCutTree(n, edges)`, `LinkCutTree(values, edges)` は、`edges` の各 `(u, v)` を辺とする森を作ります。辺の向きと順序は問いません。木ごとの根は決まっていません。
+- 辺リストが閉路を含むと、`std::invalid_argument` を投げます。自己ループと多重辺も閉路です。頂点番号が範囲外のときは `assert` で検査します。
+- 構築は、葉から順に辺を取り除く線形時間の処理で、`link_unchecked` を繰り返しません。
+- 構築した直後は、すべての辺が内部で仮想辺（優先パスに含まれない辺）になっています。そのため、最初の 1 回の操作が $O(n)$ かかることがあります。
+
 ### 部分木と連結成分
 
 - `subtree_prod(r, v)` は、`r` を根としたとき、`v` と、`v` から見て `r` と反対側にある頂点の値の積です。頂点 `p` が `v` に隣り合うなら、`subtree_prod(p, v)` は、`p` と `v` を結ぶ辺を外したときの `v` 側の連結成分の積になります。`subtree_prod(v, v)` は `component_prod(v)` と同じです。
+- `edge_side_prod(p, v)` は、`p` と `v` を結ぶ辺を外したときの `v` 側の連結成分の積です。`subtree_prod(p, v)` と同じ値ですが、根を変えません。`p` と `v` が隣り合うことが必要で、`assert` で検査します（`NDEBUG` では結果が不定です）。`edge_side_prod(v, p)` は `p` 側の積で、2 つの和が `component_prod(v)` になります。
 - `component_prod(v)` は、`v` を含む木の全頂点の積です。引数は 1 つで、根にも向きにも依存しません。
 - 部分木・連結成分の積は、逆元のある可換群（`inverse` を指定した型）でだけ使えます。`inverse` を指定するには `Commutative = true` が必要です（`static_assert`）。
 - 部分木の全頂点への作用は扱えません。作用は経路だけです。作用つきの型に `inverse` を足すと、経路への作用の後でも、部分木・連結成分の積が正しく求まります。
 
 ### 計算量
 
-- 構築は $O(n)$、空間は $O(n)$ です。
-- `size` と、作用なしの型の `get` は $O(1)$ です。そのほかの操作は、いずれも償却 $O(\log n)$ です。作用ありの型の `get` も同じです。
+- 辺リストなしの構築は $O(n)$、辺リストつきは $O(n + m)$（$m$ は辺の数）です。空間は $O(n)$ です。
+- `size` と、作用なしの型の `get` は $O(1)$ です。そのほかの操作は、いずれも償却 $O(\log n)$ です。作用ありの型の `get` も同じです。`path_prod`, `edge_side_prod` も償却 $O(\log n)$ です。
+- 辺リストで構築すると、全辺が仮想辺の状態から始まるので、最初の 1 操作に $O(n)$ かかることがあります。構築から $q$ 回の操作までの合計は $O((n + q)\log(n + 1))$ です。
 - 償却なので、1 回ごとの時間は保証されません。操作列全体で見積もってください。
 - `op`, `e`, `mapping`, `composition`, `inverse` と、`S`, `F` のコピーは、定数時間と仮定します。`std::string` のように大きさが変わる型では、その分が掛かります。
 
@@ -373,7 +444,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 
 ## Verify
 
-- Library Checker「Dynamic Tree Vertex Add Path Sum」: `LinkCutTreeSum<long long>` で、`link_unchecked` による構築、`cut` と `link_unchecked` による辺の張り替え、`set` による加算、`prod` による経路和を行います（`tests/verify/link_cut_tree/dynamic_tree_vertex_add_path_sum.test.cpp`）。
-- Library Checker「Dynamic Tree Vertex Add Subtree Sum」: `LinkCutTreeGroup<long long, add, zero, neg>` で、頂点の加算と辺の張り替えを行い、頂点 `v` の親を `p` とした部分木の和を `subtree_prod(p, v)` で求めます（`tests/verify/link_cut_tree/dynamic_tree_vertex_add_subtree_sum.test.cpp`）。
-- Library Checker「Dynamic Tree Vertex Set Path Composite」: 非可換な `LinkCutTree<Affine, op, e>` で、頂点の 1 次関数（ModInt の係数）を `set` で書き換え、`prod(u, v)` で経路に沿った合成を求めます（`tests/verify/link_cut_tree/dynamic_tree_vertex_set_path_composite.test.cpp`）。
-- 回帰テスト: `tests/link_cut_tree.cpp`（頂点数 1, 2, 9, 31 の森に対するランダムな操作列を、隣接行列で持つ愚直な森と照合。`link` と `cut` の成否（`link_unchecked` は `void` で成否を返さないので、異なる成分の連結になることを確認）、`set`, `apply`, `prod`（非可換な文字列では両方向）、`subtree_prod`, `component_prod`、`make_root` の後の `root`, `depth`, `parent`, `lca`、`connected`, `dist`, `jump`, `get` を確認。値なしの `LinkCutTree<>`、作用・逆元つきの可換な和、文字ごとのアフィン変換を作用に持つ非可換な文字列連結の 3 種類を使う。長さ $2 \times 10^5$ の鎖で、両向きの `apply`、`jump`、`subtree_prod`、`cut`、`component_prod`、および `LinkCutTreeSum` の `link` と `cut` の失敗時の挙動を確認）。
+- Library Checker「Dynamic Tree Vertex Add Path Sum」: `LinkCutTreeSum<long long>` で、辺リストつきのコンストラクタ `LinkCutTreeSum<long long> tree(a, edges)` による構築、`cut` と `link_unchecked` による辺の張り替え、`set` による加算、`path_prod` による経路和を行います（`tests/verify/link_cut_tree/dynamic_tree_vertex_add_path_sum.test.cpp`）。
+- Library Checker「Dynamic Tree Vertex Add Subtree Sum」: `LinkCutTreeGroup<long long, add, zero, neg>` を辺リストつきで構築し、頂点の加算と辺の張り替えを行い、頂点 `v` の親を `p` とした部分木の和を `edge_side_prod(p, v)` で求めます（`tests/verify/link_cut_tree/dynamic_tree_vertex_add_subtree_sum.test.cpp`）。
+- Library Checker「Dynamic Tree Vertex Set Path Composite」: 非可換な `LinkCutTree<Affine, op, e>` を辺リストつきで構築し、頂点の 1 次関数（ModInt の係数）を `set` で書き換え、`path_prod(u, v)` で経路に沿った合成を求めます（`tests/verify/link_cut_tree/dynamic_tree_vertex_set_path_composite.test.cpp`）。
+- 回帰テスト: `tests/link_cut_tree.cpp`（頂点数 1, 2, 9, 31 の森に対するランダムな操作列を、隣接行列で持つ愚直な森と照合。`link` と `cut` の成否（`link_unchecked` は `void` で成否を返さないので、異なる成分の連結になることを確認）、`set`, `apply`, `prod`（非可換な文字列では両方向）、`path_prod`（実行の前後で根が変わらないことも確認）、`subtree_prod`, `edge_side_prod`（両方向、根が変わらないこと）、`component_prod`、`make_root` の後の `root`, `depth`, `parent`, `lca`、`connected`, `dist`, `jump`, `get` を確認。値なしの `LinkCutTree<>`、作用・逆元つきの可換な和、文字ごとのアフィン変換を作用に持つ非可換な文字列連結の 3 種類を使う。長さ $2 \times 10^5$ の鎖で、両向きの `apply`、`jump`、`subtree_prod`、`cut`、`component_prod`、および `LinkCutTreeSum` の `link` と `cut` の失敗時の挙動を確認。辺リストからの構築は、値なし・値ありで頂点 7 の小さな森を作り、`dist`, `connected`, `component_prod`, `make_root` 後の `apply`, `path_prod`, `edge_side_prod` を確認し、閉路を含む辺リストで `std::invalid_argument` が投げられることも確認）。
