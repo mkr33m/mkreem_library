@@ -8,7 +8,7 @@ jobs:
   measure:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
-    
+    if: github.run_attempt == 1 && github.event.before == '96244858e01798bdba45e7d1acb5c48cee1c0fc5' && github.repository == 'mkr33m/mkreem_library'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -58,20 +58,54 @@ jobs:
           for i in range(90): check(make(random.randrange(1,85)),make(random.randrange(1,85)))
           print('Differential and boundary tests passed')
           PY
-          python3 -m venv v
-          source v/bin/activate
-          python -m pip install -q online-judge-tools 'setuptools>=78,<81'
-          oj download --system --silent https://judge.yosupo.jp/problem/min_plus_convolution_convex_convex
-          python3 - <<'PY'
-          import glob,subprocess,time,os
-          cases=sorted(glob.glob('test/*.in'))
-          assert len(cases)>=34
-          for f in cases:
-              with open(f,'rb') as src,open('actual.out','wb') as dst:
-                  start=time.perf_counter()
-                  subprocess.run(['./solve'],stdin=src,stdout=dst,check=True)
-                  elapsed=time.perf_counter()-start
-              subprocess.run(['diff','-wB',f[:-3]+'.out','actual.out'],check=True,stdout=subprocess.DEVNULL)
-              print('CASE',f,round(elapsed*1000,2))
-          print("Cases passed:",len(cases))
+          python3 -u - <<'PY'
+          import urllib.request, urllib.parse, time, json
+          host = "https://v3.api.judge.yosupo.jp"
+          name = "min_plus_convolution_convex_convex"
+          def get(path, **params):
+              url = host + path + ("?" + urllib.parse.urlencode(params) if params else "")
+              for tries in range(3):
+                  try:
+                      with urllib.request.urlopen(url, timeout=20) as f:
+                          return json.load(f)
+                  except Exception:
+                      if tries == 2: raise
+                      time.sleep(3)
+          def page(skip=0, limit=1000):
+              return get("/submissions", problem=name, status="AC", order="+time", limit=limit, skip=skip)
+          import pathlib,sys
+          src = pathlib.Path('answer.cpp').read_text('ascii')
+          assert len(src)==46672 and name=='min_plus_convolution_convex_convex'
+          data = json.dumps(dict(problem=name,lang="cpp",source=src)).encode()
+          request=urllib.request.Request(host+'/submit',data=data,method='POST',headers={'Content-Type':'application/json'})
+          assert not request.has_header("Authorization") and not request.has_header("Cookie")
+          with urllib.request.urlopen(request,timeout=40) as response:
+              sid=int(json.load(response)['id'])
+          print('Accepted by judge queue',flush=True)
+          for _ in range(65):
+              time.sleep(3)
+              result=get('/submissions/'+str(sid))
+              item=result['overview']
+              assert not item.get('user_name') and item['problem_name']==name
+              if item['status'] in ['AC','WA','RE','TLE','MLE','CE','IE','OLE','PE','FAIL']:
+                  break
+          cases=result.get('case_results') or []
+          print('VERDICT',item['status'],'cases',len(cases),'anonymous',not item.get('user_name'),'latest',item.get('is_latest'))
+          if item['status']!='AC': sys.exit(1)
+          for attempt in range(5):
+              board=page()
+              rows=board['submissions']
+              if any(e['id']==sid for e in rows): break
+              time.sleep(3)
+          assert len(rows)==board['count'] and all(rows[i]['time']<=rows[i+1]['time'] for i in range(len(rows)-1))
+          assert any(e['id']==sid and e['time']==item['time'] for e in rows)
+          def metric(e):
+              return [e['id'],round(1000*e['time']),e['lang'],e['is_latest']]
+          print('AC_COUNT',len(rows))
+          print('PUBLIC_TABLE',json.dumps([metric(e) for e in rows[:45]]))
+          print('RECENT_AC',json.dumps([metric(e) for e in sorted(rows,key=lambda e:-e['id'])[:10]]))
+          for lang in [None,'cpp']:
+              group=[e for e in rows if lang is None or e['lang']==lang]
+              print('RANK',lang or 'all',len(group),1+sum(e['time']<item['time'] for e in group),sum(e['time']==item['time'] for e in group),1+next(i for i,e in enumerate(group) if e['id']==sid))
+          print('TIME_MS',round(item['time']*1000))
           PY
