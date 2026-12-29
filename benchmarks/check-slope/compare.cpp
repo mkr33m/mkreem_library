@@ -1,9 +1,9 @@
 // g++ -std=c++17 -O3 -DNDEBUG -I. benchmarks/slope_trick.cpp -o bench && ./bench
 #include "DataStructure/SlopeTrick.hpp"
-#include "F.hpp"
-#include "H.hpp"
-#include "G.hpp"
-#include "K.hpp"
+#include "J.hpp"
+#include "L.hpp"
+#include "M.hpp"
+#include "N.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -124,10 +124,10 @@ void bench(const char* name, const vector<T>& a) {
             double dt=0;
             switch(k){
                 case 0: dt=run<Mode,SlopeTrick<>>(a,ans[k]);break;
-                case 1: dt=run<Mode,SlopeF<>>(a,ans[k]);break;
-                case 2: dt=run<Mode,SlopeH<>>(a,ans[k]);break;
-                case 3: dt=run<Mode,SlopeG<>>(a,ans[k]);break;
-                case 4: dt=run<Mode,SlopeK<>>(a,ans[k]);break;
+                case 1: dt=run<Mode,SlopeJ<>>(a,ans[k]);break;
+                case 2: dt=run<Mode,SlopeL<>>(a,ans[k]);break;
+                case 3: dt=run<Mode,SlopeM<>>(a,ans[k]);break;
+                case 4: dt=run<Mode,SlopeN<>>(a,ans[k]);break;
             }
             if(t) ms[k].push_back(dt);
         }
@@ -189,10 +189,10 @@ void special(const char* name,const vector<T>& a){
             int k=(j+i)%K; double dt=0;
             switch(k){
                 case 0: dt=more<Mode,SlopeTrick<>>(a,ans[k]);break;
-                case 1: dt=more<Mode,SlopeF<>>(a,ans[k]);break;
-                case 2: dt=more<Mode,SlopeH<>>(a,ans[k]);break;
-                case 3: dt=more<Mode,SlopeG<>>(a,ans[k]);break;
-                case 4: dt=more<Mode,SlopeK<>>(a,ans[k]);break;
+                case 1: dt=more<Mode,SlopeJ<>>(a,ans[k]);break;
+                case 2: dt=more<Mode,SlopeL<>>(a,ans[k]);break;
+                case 3: dt=more<Mode,SlopeM<>>(a,ans[k]);break;
+                case 4: dt=more<Mode,SlopeN<>>(a,ans[k]);break;
             }
             if(i)ms[k].push_back(dt);
         }
@@ -205,7 +205,7 @@ int main() {
     mt19937 rng(73027);
     vector<T> a(n);
     for (auto& x : a) x = T(rng() % 2000001) - 1000000;
-    cout << "TIME case,Trick,F,H,G,K\n" << fixed << setprecision(3);
+    cout << "TIME case,Trick,J,L,M,N\n" << fixed << setprecision(3);
     bench<0>("abs", a);
     bench<1>("shift_abs", a);
     bench<2>("prefix_abs", a);
