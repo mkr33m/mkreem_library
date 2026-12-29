@@ -142,7 +142,34 @@ void random_test(int n) {
     }
 }
 
+// 長い補助木の上部に遅延が残ったまま内部の頂点を splay する。
+void nested_updates() {
+    constexpr int n = 4096;
+    std::vector<I> a(n);
+    for (int i = 0; i < n; ++i) a[i] = i;
+    Sums tree(a);
+    for (int i = 1; i < n; ++i) tree.link_unchecked(i, i - 1);
+    std::mt19937 rng(713);
+    for (int i = 0; i < 3000; ++i) {
+        int u = int(rng() % n), v = int(rng() % n);
+        if (i % 3 == 0) { u = n - 1; v = 0; }
+        Affine f{int(rng() % 3) - 1, int(rng() % 2001) - 1000};
+        tree.apply(u, v, f);
+        for (int x = std::min(u, v); x <= std::max(u, v); ++x) a[x] = f.a * a[x] + f.b;
+        if (i % 3 == 2) {
+            int x = int(rng() % n);
+            CHECK(tree.get(x) == a[x]);
+            I sum = 0;
+            for (int j = x; j < n; ++j) sum += a[j];
+            CHECK(tree.subtree_prod(0, x) == sum);
+            CHECK(tree.prod(n - 1, x) == sum);
+        }
+    }
+    for (int i = 0; i < n; ++i) CHECK(tree.get(i) == a[i]);
+}
+
 int main() {
+    nested_updates();
     CHECK(LinkCutTree<>(0).size() == 0);
     CHECK(Sums(std::vector<I>{}).size() == 0);
     for (int n : {1, 2, 9, 31}) random_test(n);

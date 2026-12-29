@@ -15,8 +15,18 @@ clang++ -std=c++20 -O3 -DNDEBUG -Wall -Wextra -Werror tests/link_cut_tree.cpp -o
 g++ -std=c++17 -O3 -DNDEBUG benchmarks/link_cut_tree.cpp -o "$dir/bench"
 "$dir/bench"
 
-if [[ -f docs/LinkCutTree.md ]]; then
-    awk '/^```cpp$/ { code=1; next } /^```$/ { if (code) exit } code' docs/LinkCutTree.md > "$dir/example.cpp"
-    g++ -std=c++17 -Wall -Wextra -Werror -I. "$dir/example.cpp" -o "$dir/example"
+# Compile each self-contained example in isolation.
+python3 - "$dir" <<'PY'
+import pathlib, re, sys
+doc = pathlib.Path("docs/LinkCutTree.md").read_text()
+examples = [s for s in re.findall(r"^```cpp\n(.*?)^```", doc, re.M | re.S) if "int main(" in s]
+if not examples:
+    raise SystemExit("Missing LinkCutTree examples")
+for i, code in enumerate(examples):
+    pathlib.Path(sys.argv[1], f"example-{i}.cpp").write_text(code)
+PY
+for example in "$dir"/example-*.cpp; do
+    g++ -std=c++17 -Wall -Wextra -Werror -I. "$example" -o "$dir/example"
     "$dir/example"
-fi
+    echo "Passed ${example##*/}"
+done

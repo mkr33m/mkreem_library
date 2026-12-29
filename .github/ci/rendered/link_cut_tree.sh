@@ -6,3 +6,6 @@ grep -Fq 'LinkCutTreeSum' "$html"
 for task in vertex_add_path_sum vertex_set_path_composite vertex_add_subtree_sum; do
     grep -Fq "tests/verify/link_cut_tree/dynamic_tree_$task.test.cpp" "$html"
 done
+for target in Graph/HeavyLightLazy Graph/EulerTour_AbelianGroup Others/Monoid; do
+    grep -Fq "/$target.hpp.html" "$html"
+done

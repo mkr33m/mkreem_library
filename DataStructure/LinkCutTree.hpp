@@ -67,8 +67,9 @@ class LinkCutTree {
     using Lazy = link_cut_tree_detail::Lazy<F, id>;
 
     struct Node : Aggregate, Reverse, Branches, Lazy {
-        // 正の親は補助木内、負の親は補助木間の辺。len の符号が反転フラグ。
-        int ch[2] = {}, p = 0, len = 1;
+        // 正の親は補助木内、負の親は補助木間の辺。len の最上位ビットが反転フラグ。
+        int ch[2] = {}, p = 0;
+        unsigned len = 1;
         explicit Node(const Value& x) : Aggregate(x), Reverse(x) {}
     };
     std::vector<Node> t; // 0 は空、頂点 v の内部番号は v + 1
@@ -86,29 +87,40 @@ class LinkCutTree {
         assert(0 <= v && v < size());
         return v + 1;
     }
-    int length(int x) const {
-        int n = t[x].len;
-        return n < 0 ? -n : n;
-    }
+    static constexpr unsigned reversed = 1u << std::numeric_limits<int>::digits;
+    int length(int x) const { return int(t[x].len & ~reversed); }
     void pull(int x) {
         auto& a = t[x];
         int l = a.ch[0], r = a.ch[1];
         a.len = length(l) + 1 + length(r);
         if constexpr (weighted) {
-            a.forward = op(op(t[l].forward, a.value), t[r].forward);
-            if constexpr (ordered)
-                a.backward = op(op(t[r].backward, a.value), t[l].backward);
+            if constexpr (ordered) {
+                // 関数合成などでは空の子との演算も高価。
+                if (!l) {
+                    a.forward = r ? op(a.value, t[r].forward) : a.value;
+                    a.backward = r ? op(t[r].backward, a.value) : a.value;
+                } else if (!r) {
+                    a.forward = op(t[l].forward, a.value);
+                    a.backward = op(a.value, t[l].backward);
+                } else {
+                    a.forward = op(op(t[l].forward, a.value), t[r].forward);
+                    a.backward = op(op(t[r].backward, a.value), t[l].backward);
+                }
+            } else a.forward = op(op(t[l].forward, a.value), t[r].forward);
             if constexpr (group)
                 a.off_path = op(op(t[l].off_path, a.side), t[r].off_path);
         }
     }
-    Value total(int x) const { return op(t[x].forward, t[x].off_path); }
+    auto total(int x) const {
+        if constexpr (group) return op(t[x].forward, t[x].off_path);
+        else return Empty{};
+    }
 
     void flip(int x) {
         if (!x) return;
         auto& a = t[x];
         std::swap(a.ch[0], a.ch[1]);
-        a.len = -a.len;
+        a.len ^= reversed;
         if constexpr (ordered) std::swap(a.forward, a.backward);
     }
     static Value mapped(const Action& f, const Value& x, int len) {
@@ -120,6 +132,11 @@ class LinkCutTree {
         if (!x) return;
         auto& a = t[x];
         a.value = mapped(f, a.value, 1);
+        if (length(x) == 1) {
+            a.forward = a.value;
+            if constexpr (ordered) a.backward = a.value;
+            return;
+        }
         a.forward = mapped(f, a.forward, length(x));
         if constexpr (ordered) a.backward = mapped(f, a.backward, length(x));
         if (a.pending) a.tag = composition(f, a.tag);
@@ -127,10 +144,10 @@ class LinkCutTree {
     }
     void push(int x) {
         auto& a = t[x];
-        if (a.len < 0) {
+        if (a.len & reversed) {
             flip(a.ch[0]);
             flip(a.ch[1]);
-            a.len = -a.len;
+            a.len ^= reversed;
         }
         if constexpr (lazy) {
             if (a.pending) {
@@ -190,31 +207,47 @@ class LinkCutTree {
         if constexpr (Finish) pull(x);
     }
 
+    void detach_right(int y) {
+        int r = t[y].ch[1];
+        if (r) {
+            t[r].p = -y;
+            if constexpr (group) t[y].side = op(t[y].side, total(r));
+            t[y].ch[1] = 0;
+        }
+    }
+
     // 根から x を 1 本にまとめる。直前に expose(u) した同じ木なら LCA を返す。
     int expose(int x) {
-        int last = 0;
-        for (int y = x; y; ) {
-            auto& a = t[y];
-            if (a.p <= 0 && !a.ch[1] && !last) {
-                push(y);
-            } else {
-                splay<false>(y);
-                int r = a.ch[1];
-                if (r) {
-                    t[r].p = -y;
-                    if constexpr (group) a.side = op(a.side, total(r));
-                }
-                if (last) {
-                    t[last].p = y;
-                    if constexpr (group) a.side = op(a.side, inverse(total(last)));
-                }
-                a.ch[1] = last;
-                pull(y);
-            }
-            last = y;
-            y = -a.p;
+        if (!t[x].p && !t[x].ch[1]) {
+            push(x);
+            return x;
         }
-        if (last != x) splay(x);
+        splay<group>(x);
+        [[maybe_unused]] auto branch = total(x);
+        detach_right(x);
+        int last = x, p = 0;
+        // 接続する補助木の根はすべて push 済みで、右の辺だけでつながる。
+        // 最後の splay(x) の zig-zig を 2 頂点ずつその場で行い、再走査を省く。
+        for (int y = -t[x].p; y; ) {
+            splay<group>(y);
+            int next = -t[y].p;
+            if constexpr (group) {
+                auto whole = total(y);
+                t[y].side = op(t[y].side, inverse(branch));
+                branch = std::move(whole);
+            }
+            detach_right(y);
+            if (p) {
+                lift(p, y, 1);
+                lift(x, p, 1);
+                p = 0;
+            } else p = y;
+            last = y;
+            y = next;
+        }
+        if (p) lift(x, p, 1);
+        t[x].p = 0;
+        pull(x);
         return last;
     }
     void reroot(int x) {
