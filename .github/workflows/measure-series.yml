@@ -22,7 +22,7 @@ jobs:
       - name: Run comparisons
         run: |
           set -eu
-          echo v11
+          echo v12
           lscpu | grep "Model name"
           cat > old/driver.cpp <<'CPP'
           #include "Math/FormalPowerSeries.hpp"
@@ -146,6 +146,7 @@ jobs:
           }
 
           CPP
+          cp driver.cpp old/driver.cpp
           g++ -std=c++17 -O2 -march=native -I. tests/formal_power_series.cpp -o test
           ./test
           g++ -std=c++23 -O2 -march=native -DONLINE_JUDGE -Iold old/driver.cpp -o oldversion

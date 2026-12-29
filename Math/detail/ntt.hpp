@@ -788,6 +788,20 @@ public:
         }
     }
 #endif
+    // 両方とも長さ m の正変換が残っているときの巡回積。b の変換は保持する。
+    static void cached_cyclic(U* a, U* b, int m) {
+#ifdef CONVOLUTION_AVX2
+        std::vector<Factor> temp;
+        auto r = factors(m, temp);
+        const int h = m / 4;
+        for (int i = 0; i < 4; ++i) chunks<true, false, true>(a + i * h, b + i * h, h, i, r);
+        merge_zero<true>(a, h, r[1].negative());
+#else
+        (void)a;
+        (void)b;
+        (void)m;
+#endif
+    }
     // b の前半に長さ m の正変換、後半に元の係数があるとき、積の下位 m 項を返す。
     static void doubled_low(U* a, U* b, int m) {
 #ifdef CONVOLUTION_AVX2

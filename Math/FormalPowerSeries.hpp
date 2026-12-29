@@ -236,12 +236,27 @@ public:
                 x[i] = (e * iv[m + i]).val();
             }
             std::fill(x + k, x + m, 0u);
+            if (next > m / 2) {
+                h.resize(m + next);
+                for (int i = 0; i < next; ++i) h[m + i] = M::raw(x[i]);
+            }
             Ntt::doubled_low(x, tmp, m);
         }
         g.resize(m + k);
         for (int i = 0; i < k; ++i) g[m + i] = M::raw(x[i]);
-        if (next > m / 2) correct<true>(g, h, m, next);
-        else if (next > 0) extend_inverse(g, h, next);
+        if (next > m / 2) {
+            if constexpr (Root) correct<true>(g, h, m, next);
+            else {
+                // 更新前に gh = 1 + x^m U。g を g(1 + x^m E) に延ばすとき
+                // h の追記分は -h(U + E)。巡回積 1 + U は残った変換だけで作れる。
+                Ntt::cached_cyclic(tmp, y, m);
+                for (int i = 0; i < next; ++i) tmp[i] = (M::raw(tmp[i]) + h[m + i]).val();
+                tmp[0] = (M::raw(tmp[0]) - M(1)).val();
+                std::fill(tmp + next, tmp + m, 0u);
+                Ntt::template fused<true, false, true>(tmp, y, 2 * m, m, m);
+                for (int i = 0; i < next; ++i) h[m + i] = -M::raw(tmp[i]);
+            }
+        } else if (next > 0) extend_inverse(g, h, next);
         return true;
     }
 
