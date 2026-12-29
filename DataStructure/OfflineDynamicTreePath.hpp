@@ -100,6 +100,7 @@ class OfflineDynamicTreePath {
         }
 
         // 左が高い場合のみ実装し、右が高い場合は全体を反転して扱う。
+        // 分割で外れた内部節点 i を連結先で再利用する。
         int concat(int l, int r, int i) {
             int d = height(l) - height(r);
             if (d > tolerance) return append(l, r, i);
@@ -129,12 +130,11 @@ class OfflineDynamicTreePath {
             for (int k = path.n-2; k >= 0; --k) {
                 unsigned u = path.edge[k];
                 int side = (u >> 1) & 1;
-                {
-                    int other = tree[u >> 2].c[side ^ 1] ^ dir ^ int(Rev);
-                    other &= -int(side == dir);
-                    if constexpr (Rev) s = op(s, prod(other));
-                    else s = op(prod(other), s);
-                }
+                // 経路外の兄弟は単位元を持つ番兵 (参照 0) に置き換える。
+                int other = tree[u >> 2].c[side ^ 1] ^ dir ^ int(Rev);
+                other &= -int(side == dir);
+                if constexpr (Rev) s = op(s, prod(other));
+                else s = op(prod(other), s);
                 dir ^= u & 1;
             }
             int tip = tree[p.leaf].c[dir ^ 1];
@@ -152,6 +152,7 @@ class OfflineDynamicTreePath {
             int root = build(0, n);
             tree[root >> 1].parent = 0;
         }
+        bool on_path(int v) const { return place[v].leaf != 0; }
         void warm(int v) const {
 #if defined(__GNUC__) || defined(__clang__)
             __builtin_prefetch(&place[v]);
@@ -187,6 +188,7 @@ class OfflineDynamicTreePath {
             }
             while (a) { l.edge[l.n++] = a; a = tree[a >> 2].parent; }
             while (b) { r.edge[r.n++] = b; b = tree[b >> 2].parent; }
+            // 両端からの親辺が最初に異なる節点が共通祖先。
             while (l.edge[l.n-1] == r.edge[r.n-1]) { --l.n; --r.n; }
             return op(fold<false>(x, l), fold<true>(y, r));
         }
@@ -308,10 +310,6 @@ class OfflineDynamicTreePath {
                 const auto& f = events[i+16];
                 path.warm(f.u);
                 if (f.w != -1) path.warm(f.v);
-#if defined(__GNUC__) || defined(__clang__)
-                __builtin_prefetch(&depth[f.u]);
-                if (f.w == -2) __builtin_prefetch(&depth[f.v]);
-#endif
             }
             if (i+6 < events.size()) {
                 const auto& f = events[i+6];
@@ -321,9 +319,9 @@ class OfflineDynamicTreePath {
             int u = q.u, v = q.v;
             if (q.w >= 0) path.replace(u, v, q.w, q.x);
             else if (q.w == -1) {
-                if (depth[u] == 0) path.set(u, updates[v]);
+                if (path.on_path(u)) path.set(u, updates[v]);
                 else values[u] = updates[v];
-            } else if (!(depth[u] | depth[v])) out.push_back(path.query(u, v));
+            } else if (path.on_path(u) && path.on_path(v)) out.push_back(path.query(u, v));
             else {
                 int a = depth[u], b = depth[v];
                 budget -= a+b;

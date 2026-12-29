@@ -419,6 +419,8 @@ public:
     void set(int v, const Value& value) {
         static_assert(weighted);
         int x = index(v);
+        // 補助木が浅ければ、構造を変えずに積を上書きする。
+        // 仮想辺に積を持つ群や、遅延作用のある場合は従来通り伝播する。
         if constexpr (!lazy && !group) {
             t[x].value = value;
             int y = x;
@@ -448,6 +450,8 @@ public:
         static_assert(weighted);
         int x = index(u), y = index(v);
         if constexpr (!lazy) {
+            // 両端から補助木の親と仮想辺をたどり、共通の末尾を取り除く。
+            // 長い場合は通常の expose に移り、直接探索を定数回に抑える。
             constexpr int cap = 64;
             int a[cap], b[cap];
             int i = 0, j = 0, l = x, r = y;
@@ -464,6 +468,8 @@ public:
                 assert(a[i-1] == b[j-1]);
                 do { --i; --j; } while (i && j && a[i-1] == b[j-1]);
                 int w = a[i];
+                // d は経路を w 側に延ばす子の向き。仮想辺の下では左端から入り、
+                // 補助木内では各節点の反転フラグに従う。
                 auto walk = [&](int* s, int k, bool back) -> Value {
                     Value acc = e();
                     bool d = k && ((t[w].ch[0] == s[k-1]) ^ bool(t[w].len & reversed));
@@ -506,6 +512,7 @@ public:
             if (!next) {
                 assert(x == z || t[x].p);
                 if (p) lift(y, p, 1);
+                // LCA では x 側の優先辺を残す。y 側の成分全体の積は変わらない。
                 t[y].p = -z;
                 pull(y);
                 return op(prefix(z), t[y].forward);

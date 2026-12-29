@@ -1,6 +1,6 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/dynamic_tree_vertex_add_path_sum
 #include "../../../DataStructure/OfflineDynamicTreePath.hpp"
-#include "../offline_dynamic_tree/io.hpp"
+#include "io.hpp"
 #include <vector>
 
 int main() {

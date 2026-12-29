@@ -69,7 +69,9 @@ class OfflineDynamicForestSum {
         std::vector<Node> a;
         a.reserve(n);
         for (T val : init) a.push_back({U(val), -1, -1, 1});
-        std::vector<int> index(m+1, m);
+        // index は link なら対応する cut、cut なら現在その期限を持つ子。
+        // 最後まで残る辺は期限 m とする。
+        std::vector<int> index(changes.size() + 1, m);
         long long budget = 48LL * (init.size() + changes.size() + adds.size() + asks.size());
         {
             std::vector<int> first(n, m);
@@ -80,7 +82,9 @@ class OfflineDynamicForestSum {
                     first[e.u] = i;
                 } else {
                     int* p = &first[e.u];
-                    while (changes[*p].v != e.v) {
+                    for (;;) {
+                        assert(*p != m);
+                        if (changes[*p].v == e.v) break;
                         p = &index[*p];
                         if (--budget < 0) return {};
                     }
@@ -98,11 +102,8 @@ class OfflineDynamicForestSum {
             }
         }
 
-
-        auto combine = [&](int x, int y) {
-            a[x].sum += a[y].sum;
-            a[x].count += a[y].count;
-        };
+        // どの期限で足切りしても同じ連結成分になる森を保つ。
+        // 期限 t 以上の辺でつながる頂点は、新しい辺の端点として交換可能。
         auto insert = [&](int x, int y, int t) {
             while (a[x].expire >= t) { x = a[x].p; --budget; }
             while (a[y].expire >= t) { y = a[y].p; --budget; }
@@ -127,6 +128,8 @@ class OfflineDynamicForestSum {
                 a[x].p = y;
                 a[x].expire = t;
                 index[t] = x;
+                // x の元の親辺は y と parent を結ぶ辺に移せる。
+                // dx, dy はそれぞれ元の祖先へまだ反映していない差分。
                 Delta lost{U(U(0) - a[x].sum), -a[x].count};
                 a[x].sum += dx.sum;
                 a[x].count += dx.count;
@@ -143,6 +146,7 @@ class OfflineDynamicForestSum {
                 while (a[y].expire >= t) ascend(y, dy);
             }
         };
+        // 最も期限の近い辺を外すと、実際に cut された後の成分と一致する。
         auto split = [&](int i) {
             int v = index[i], x = a[v].p;
             a[v].p = a[v].expire = -1;
@@ -166,7 +170,8 @@ class OfflineDynamicForestSum {
                 a[x].p = y;
                 a[x].expire = end;
                 index[end] = x;
-                combine(y, x);
+                a[y].sum += a[x].sum;
+                a[y].count += a[x].count;
             };
             while (i < m && changes[i].stamp == 0) {
                 auto c = changes[i];
@@ -182,6 +187,7 @@ class OfflineDynamicForestSum {
         std::vector<T> out;
         out.reserve(asks.size());
         for (int time = 0; time < int(asks.size()); ++time) {
+            if (budget < 0) return {};
 #if defined(__GNUC__) || defined(__clang__)
             if (time + 12 < int(asks.size())) __builtin_prefetch(&a[asks[time+12]]);
             if (j+5 < int(adds.size())) __builtin_prefetch(&a[adds[j+5].v]);
@@ -215,7 +221,15 @@ class OfflineDynamicForestSum {
             }
             int v = asks[time];
             while (a[v].p >= 0) { --budget; v = a[v].p; }
-            out.push_back(T(a[v].sum));
+            // 符号付きでも内部の減算は符号なしで行い、最後に値を戻す。
+            U sum = a[v].sum;
+            if constexpr (std::is_signed_v<T>) {
+                if (sum > U(std::numeric_limits<T>::max())) {
+                    out.push_back(T(-1 - T(U(~sum))));
+                    continue;
+                }
+            }
+            out.push_back(T(sum));
         }
         return out;
     }
@@ -250,6 +264,7 @@ public:
         int n = int(init.size()), k = int(asks.size());
         if (!k) return {};
         if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            // 操作の偏りで探索が長くなる場合は、元の時間分割で解き直す。
             auto result = scheduled<std::make_unsigned_t<T>>();
             if (!result.empty()) return result;
         }
