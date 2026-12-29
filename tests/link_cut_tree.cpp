@@ -376,6 +376,12 @@ void conversion_limits() {
     std::vector<std::pair<int, int>> edges;
     for (int i = 1; i < 128; ++i) edges.emplace_back(i-1, i);
     LinkCutTreeGroup<I, add, zero, negate_value> tree(std::vector<I>(128, 1), edges);
+    LinkCutTreeSum<I> zeros(128, edges);
+    zeros.set(2, 50);
+    CHECK(zeros.path_prod(0, 127) == 50);
+    CHECK(zeros.cut(30, 31));
+    zeros.link_unchecked(0, 31);
+    CHECK(zeros.root(127) == 31 && zeros.path_prod(30, 127) == 50);
     CHECK(tree.connected(3, 127) && !tree.link(1, 121));
     CHECK(tree.subtree_prod(0, 0) == 128 && tree.root(10) == 0);
     CHECK(tree.subtree_prod(15, 16) == 112 && tree.root(10) == 15);

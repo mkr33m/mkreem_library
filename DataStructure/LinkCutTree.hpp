@@ -371,8 +371,8 @@ struct CompactTree {
     bool spine() const { return ends[0] >= 0; }
     bool pending() const { return cut_u >= 0; }
 
-    CompactTree(const std::vector<S>& values, const std::vector<std::pair<int, int>>& edges)
-        : value(values), parent(value.size(), -1) {
+    CompactTree(std::vector<S> values, const std::vector<std::pair<int, int>>& edges)
+        : value(std::move(values)), parent(value.size(), -1) {
         int n = int(value.size());
         struct Vertex { int degree = 0, near = 0, last = -1; };
         std::vector<Vertex> a(n);
@@ -430,19 +430,19 @@ struct CompactTree {
         }
         if (spine()) path = Path<S, op, e, Commutative>(std::move(line), group ? part : value, n);
     }
-    bool neighboring_cores(int u, int v) const {
+    bool spine_edge(int u, int v) const {
         const auto& neighbors = next[u];
         return path.on_path(u) && (neighbors[0] == v || neighbors[1] == v);
     }
     bool adjacent(int u, int v) const {
-        return parent[u] == v || parent[v] == u || (spine() && neighboring_cores(u, v));
+        return parent[u] == v || parent[v] == u || (spine() && spine_edge(u, v));
     }
     // 切断は即時に論理状態へ反映する。次が再連結なら 2 操作の構造変更をまとめる。
     bool cut(int u, int v) {
         if (pending()) return false;
         if (spine()) {
             path.warm(v);
-            if (!neighboring_cores(u, v)) return false;
+            if (!spine_edge(u, v)) return false;
             path.touch(u);
             path.touch(v);
         } else if (parent[u] != v && parent[v] != u) return false;
@@ -523,9 +523,9 @@ struct CompactTree {
         int u = cut_u, v = cut_v;
         if (spine()) {
             if (!prepare_end(x) || !prepare_end(y)) return false;
+            root = path.replace(u, v, x, y, ends);
             remove(u, v); remove(v, u);
             add(x, y); add(y, x);
-            root = path.replace(u, v, x, y, ends);
         } else {
             // u を切り離した部分木の根、x をその中の新しい端点にそろえる。
             if (parent[v] == u) std::swap(u, v);
@@ -684,6 +684,9 @@ class LinkCutTree {
             t.swap(normal.t);
             compact.clear();
         }
+    }
+    static bool can_start_compact(std::size_t n, std::size_t m) {
+        return n >= 128 && n <= std::size_t(std::numeric_limits<int>::max()/4) && m == n-1;
     }
     static Value identity() {
         if constexpr (weighted) return e();
@@ -954,8 +957,7 @@ public:
     LinkCutTree(const std::vector<Value>& values, const std::vector<std::pair<int, int>>& edges) {
         static_assert(weighted);
         if constexpr (adaptive) {
-            if (values.size() >= 128 && values.size() <= std::size_t(std::numeric_limits<int>::max()/4)
-                    && edges.size()+1 == values.size()) {
+            if (can_start_compact(values.size(), edges.size())) {
                 compact.emplace_back(values, edges);
                 return;
             }
@@ -964,8 +966,17 @@ public:
         t.swap(normal.t);
         build_forest(edges);
     }
-    LinkCutTree(int n, const std::vector<std::pair<int, int>>& edges)
-        : LinkCutTree(n) { build_forest(edges); }
+    LinkCutTree(int n, const std::vector<std::pair<int, int>>& edges) {
+        if constexpr (adaptive) {
+            if (can_start_compact(n, edges.size())) {
+                compact.emplace_back(std::vector<Value>(n, identity()), edges);
+                return;
+            }
+        }
+        LinkCutTree normal(n);
+        t.swap(normal.t);
+        build_forest(edges);
+    }
     int size() const {
         if constexpr (adaptive) if (!compact.empty()) return int(compact.front().value.size());
         return int(t.size() - 1);
