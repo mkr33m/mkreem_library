@@ -35,14 +35,13 @@ def gen(i):
     folder=w/p
     folder.mkdir(exist_ok=True)
     paths=['common/random.h','tree/'+p+'/gen/toptree.hpp','tree/'+p+'/gen/almost_line.cpp','tree/'+p+'/gen/max_random.cpp','tree/'+p+'/hash.json']
-    if i<2:paths.append('tree/'+p+'/gen/issue_1216.cpp')
     for path in paths:
         name=folder/Path(path).name
         subprocess.run(['curl','-fsSL','--retry','3','https://raw.githubusercontent.com/yosupo06/library-checker-problems/3fa0e478c1440b8cf2c0c119a49c3bca70b1cfb8/'+path,'-o',str(name)],check=True)
     (w/('params'+str(i)+'.h')).write_text('#define N_AND_Q_MAX 200000\n#define A_AND_X_MIN 0LL\n#define A_AND_X_MAX 1000000000LL\n#define MOD 998244353LL\n')
     os.replace(w/('params'+str(i)+'.h'),w/'params.h')
     files=[]
-    for stem in (['almost_line','issue_1216'] if i<2 else ['almost_line','max_random']):
+    for stem in ['almost_line','max_random']:
         subprocess.run(['g++','-std=c++17','-O2','-I.',stem+'.cpp','-o','gen'],check=True,cwd=folder)
         name=stem+'_00.in'
         with (folder/name).open('wb') as out:
@@ -70,11 +69,11 @@ def time_all(exes,files,repeat=3):
 
 futs=[pool.submit(gen,i) for i in range(3)]
 for i in [0,1,2]:
-    if not (["pathbase","path10","path11"] if i!=2 else ["forestbase","forest8","forest9"]): continue
+    if not (["path11","path12","path13"] if i!=2 else ["forestbase","forest10","forest11"]): continue
     files=futs[i].result()
     exes={}
     src=Path('tests/verify/offline_dynamic_tree')/(tasks[i]+'.test.cpp')
-    for code in (["pathbase","path10","path11"] if i!=2 else ["forestbase","forest8","forest9"]):
+    for code in (["path11","path12","path13"] if i!=2 else ["forestbase","forest10","forest11"]):
         t=Path('DataStructure')/('OfflineDynamicTreePath.hpp' if i!=2 else 'OfflineDynamicForestSum.hpp')
         t.write_text(Path(code+'.hpp').read_text())
         s=bundle(src)
