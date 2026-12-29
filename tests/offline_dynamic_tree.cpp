@@ -114,8 +114,19 @@ void run(int n, int stem, int q) {
 int main() {
     CHECK(Sum({}, {}).solve().empty());
     for (int n : {1, 2, 7, 73, 512}) run(n, 0, 2400);
+    run(64, 2, 3000);
+    run(1024, 320, 6000);
     run(8192, 8192, 3000);
     run(9216, 8192, 4000);
+    // 固定の枝内で合流する問い合わせと、核上で合流する問い合わせ。
+    Sum twig({1, 2, 3, 4, 5, 6}, {{0, 1}, {1, 2}, {1, 3}, {3, 4}, {3, 5}});
+    twig.relink(0, 1, 0, 2);
+    twig.set(1, 7);
+    twig.set(3, 8);
+    twig.query_prod(4, 5);
+    twig.query_prod(4, 1);
+    twig.query_prod(4, 0);
+    CHECK(twig.solve() == std::vector<I>({19, 20, 24}));
     // 辺交換なしで長い列を繰り返し照会し、直接探索の上限を超える。
     constexpr int n = 8192;
     std::vector<std::pair<int, int>> edges;

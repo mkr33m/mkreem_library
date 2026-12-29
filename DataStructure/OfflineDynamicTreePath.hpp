@@ -223,11 +223,17 @@ class OfflineDynamicTreePath {
                 r = leaf(m, high);
                 swap_ends = p.index > q.index;
             } else {
-                Trail a, b;
-                i = fork(p.leaf, q.leaf, a, b);
+                // 隣り合う葉の共通祖先は近いことが多い。親の高さを比べて昇る。
+                int a = p.leaf, b = q.leaf;
+                for (;;) {
+                    int pa = tree[a].parent, pb = tree[b].parent;
+                    if (pa == pb) { i = pa; break; }
+                    if (tree[pa].h < tree[pb].h) a = pa;
+                    else b = pb;
+                }
                 l = tree[i].c[0];
                 r = tree[i].c[1];
-                swap_ends = (r >> 1) == a.node[a.n-1];
+                swap_ends = (r >> 1) == a;
             }
             // 根へ向かう間に切断位置の左右をそれぞれ結合する。
             while (int j = tree[i].parent) {
@@ -326,6 +332,10 @@ class OfflineDynamicTreePath {
                 const auto& f = events[i+16];
                 path.warm(f.u);
                 if (f.w != -1) path.warm(f.v);
+#if defined(__GNUC__) || defined(__clang__)
+                __builtin_prefetch(&depth[f.u]);
+                if (f.w == -2) __builtin_prefetch(&depth[f.v]);
+#endif
             }
             if (i+6 < events.size()) {
                 const auto& f = events[i+6];
@@ -335,8 +345,8 @@ class OfflineDynamicTreePath {
             int u = q.u, v = q.v;
             if (q.w >= 0) path.replace(u, v, q.w, q.x);
             else if (q.w == -1) {
-                values[u] = updates[v];
-                if (depth[u] == 0) path.set(u, values[u]);
+                if (depth[u] == 0) path.set(u, updates[v]);
+                else values[u] = updates[v];
             } else if (!(depth[u] | depth[v])) out.push_back(path.query(u, v));
             else {
                 int a = depth[u], b = depth[v];
@@ -352,7 +362,8 @@ class OfflineDynamicTreePath {
                     v = parent[v];
                     --a;
                 }
-                S mid = u == v ? values[u] : path.query(u, v);
+                // 枝の中で合流した場合だけ values を参照する。核の値は path が持つ。
+                S mid = a ? values[u] : path.query(u, v);
                 out.push_back(op(op(left, mid), right));
             }
         }
@@ -403,6 +414,8 @@ class OfflineDynamicTreePath {
                 b.clear();
                 for (; u != -1; u = p[u]) a.push_back(u);
                 for (; v != -1; v = p[v]) b.push_back(v);
+                // 1 回で非常に深い探索が発生した場合も、残りの予算を待たず切り替える。
+                if (a.size() + b.size() > 4096) return false;
                 budget -= std::int64_t(a.size() + b.size());
                 if (budget < 0) return false;
                 int i = int(a.size())-1, j = int(b.size())-1;
