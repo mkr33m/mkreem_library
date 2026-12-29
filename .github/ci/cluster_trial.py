@@ -69,7 +69,7 @@ def time_all(exes,files,repeat=3):
 
 
 ids=[0,1,2]
-opts=["p11","p18","p19","p20","f11","f12","f15","f16"]
+opts=["p11","p21","p22","p23","f11","f12","f17"]
 fs={i:pool.submit(gen,i) for i in ids}
 basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
 for i in ids:
@@ -87,7 +87,7 @@ for i in ids:
             s=s.replace('Affine op(Affine f, Affine g) { return {g.a * f.a, g.a * f.b + g.b}; }','Affine op(Affine f, Affine g) { return {g.a * f.a, Mint::raw((1ULL * g.a.val() * f.b.val() + g.b.val()) % 998244353)}; }')
         h.write_text(basefiles[header])
         exes[code]=w/(str(i)+code)
-        pending[code]=pool.submit(compile_code,s,exes[code],['-O3'])
+        pending[code]=pool.submit(compile_code,s,exes[code],['-O3','-fpeel-loops','-fipa-cp-clone'])
     files=fs[i].result()
     for job in pending.values():job.result()
-    time_all(exes,files,4)
+    time_all(exes,files[:1],5)
