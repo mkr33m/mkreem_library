@@ -175,7 +175,7 @@ public:
         r.assign(a.begin(), a.begin() + d);
         load(y, h, w);
         load(tmp, b, w);
-        for (int s = 0; s < k; s += w) {
+        for (int s = 0; s < k;) {
             const int len = std::min(w, k - s);
             // 前の積の上半分のうち、商の末尾を越えた部分は余りに回す。
             if (s && len < d)
@@ -196,6 +196,7 @@ public:
             }
             if (s) Ntt::template fused<true, true>(x, tmp, 2 * w, w, w);
             else Ntt::template fused<false, true>(x, tmp, 2 * w, w, w);
+            s += len;
         }
         for (int i = 0; i < d; ++i) r[d - 1 - i] -= M::raw(x[i]);
     }
@@ -860,7 +861,8 @@ public:
             Products work;
             int w = 256;
             while (w < m && w < k / 2) w *= 2;
-            if (w >= m && k >= 2 * w && work.can_split(w, w)) {
+            Terms terms;
+            if (w >= m && w <= k / 2 && work.can_split(w, w) && !y.sparse(m, 8, terms)) {
                 work.prepare(2 * w, 3);
                 work.divide_blocks(*this, y, y.inverse(w, work), q, r, k, w);
             } else {
@@ -1213,6 +1215,7 @@ public:
             }
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
             if constexpr (batch && (p & 1)) for (int s = 0; s < 3; ++s) {
+                if (!used[s]) continue;
                 const int d = 2 << s;
                 F t(d + 1);
                 for (int i = 0; i < used[s]; ++i) {

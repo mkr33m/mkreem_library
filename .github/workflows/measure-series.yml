@@ -1,4 +1,4 @@
-name: Compare series
+name: Check shared transform boundaries
 on:
   push:
     branches: [measure/fps-road]
@@ -14,121 +14,99 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          ref: c0c6bccad27f62f26707d1339558af302216e23e
-          path: old
-          persist-credentials: false
       - name: Run comparisons
         run: |
+          lscpu | grep 'Model name'
           set -eu
-          echo v12
-          lscpu | grep "Model name"
-          cat > driver.cpp <<'CPP'
+          g++ -std=c++17 -O2 -Wall -Wextra -I. tests/formal_power_series.cpp -o check
+          ./check
+          clang++ -std=c++17 -I. -march=x86-64-v4 -fsyntax-only tests/formal_power_series.cpp
+          echo OK native
+          g++ -std=c++17 -I. -O2 -DCONVOLUTION_PORTABLE -DMODINT_PORTABLE tests/formal_power_series.cpp -o portable
+          ./portable
+          echo OK portable
+          clang++ -std=c++17 -I. -march=native -O1 -fsanitize=address,undefined -fno-sanitize-recover=all tests/formal_power_series.cpp -o sanitize
+          ./sanitize
+          echo OK sanitizer
+          cat > big.cpp <<'CPP'
           #include "Math/FormalPowerSeries.hpp"
-          #include "tests/verify/fps/io.hpp"
-          #include <chrono>
-          #include <cstdio>
+          #include <cassert>
           #include <random>
-          #include <string>
-          #include <tuple>
-          #include <algorithm>
-          #include <cstdlib>
-          using F = FPS<>;
-          using Clock=std::chrono::steady_clock;
-          int main(int argc,char**argv) {
-              SeriesIO io;
-              auto start=Clock::now();
-              int n;
-              io.stream.read(n);
-              std::string mode=argv[1];
-              F a,b,y,r;F::Product acc;
-              bool prod=mode=="prod"; int m=0;
-              if (prod) {
-              std::unique_ptr<std::uint32_t[]> raw(new std::uint32_t[2 * n + 500000]);
-              int pos = 0, end = 0;
-              // 未読の各多項式には次数と定数項が必ずあるので、その分まで一括で読む。
-              auto ensure = [&](int count, int rest) {
-                  if (pos + count <= end) return;
-                  const int next = pos + count + 2 * rest;
-                  if (!io.stream.read_n(raw.get() + end, next - end)) std::abort();
-                  end = next;
-              };
-              for (int i = 0; i < n; ++i) {
-                  ensure(2, n - i - 1);
-                  int d = raw[pos++];
-                  ensure(d + 1, n - i - 1);
-                  acc.push_reduced(raw.get() + pos, d + 1);
-                  pos += d + 1;
+          int main() {
+              using F = FPS<>;
+              const int d = 1 << 18;
+              F g(d+1);
+              g[0] = g[d] = 1;
+              F r = F::product(std::vector<F>(8,g));
+              int a[] = {1,8,28,56,70,56,28,8,1};
+              assert(r.size() == 8*d+1);
+              for(int i = 0; i <= 8*d; ++i) assert(r[i] == (i % d ? 0 : a[i/d]));
+              std::mt19937 rnd(127);
+              for(int n: {393215,393216,393217,429249,500000,524287,524288,524289,786433}) {
+                  F f(n);
+                  for (auto &x: f) x=rnd();
+                  f[0]=1;
+                  assert(f.log().exp() == f);
+                  assert(f.pow(33)==f.pow(32).mul_trunc(f,n));
               }
-              } else {
-                  if(mode=="div")io.stream.read(m);
-                  a=io.read(n);
-                  if(mode=="div")b=io.read(m);
-              }
-              auto mid=Clock::now();
-              if(mode=="log")y=a.log();
-              if(mode=="exp")y=a.exp();
-              if(mode=="sqrt")y=std::move(*a.sqrt());
-              if(mode=="pow")y=a.pow(12345678987654321LL);
-              if(mode=="inv")y=a.inv();
-              if(mode=="div")std::tie(y,r)=a.divmod(b);
-              if(mode=="shift")y=a.taylor_shift(123412);
-              if(prod)y=acc.finish();
-              auto stop=Clock::now();
-              io.write(y);
-              if(!r.empty())io.write(r);
-              io.stream.flush();
-              auto end=Clock::now();
-              auto us=[](auto t){return std::chrono::duration<double,std::milli>(t).count();};
-              fprintf(stderr,"%.2f %.2f %.2f %.2f\n",us(mid-start),us(stop-mid),us(end-stop),us(end-start));
           }
-
           CPP
-          cp driver.cpp old/
-          g++ -std=c++17 -I. -O2 -march=native tests/formal_power_series.cpp -o test && ./test || exit 1
-          function compile {
-           g++ -std=c++23 -O2 -march=native -DONLINE_JUDGE -DEVAL -I"$1" "$1"/driver.cpp -o "$2"
+          g++ -std=c++17 -O2 -march=native -I. big.cpp -o big
+          ./big
+          echo OK large
+          set -eu
+          cat > mixed.cpp <<'CPP'
+          #include "Math/FormalPowerSeries.hpp"
+          #include <random>
+          #include <cassert>
+          #include <cstdio>
+          std::mt19937 rng(5353141);
+          template<int P>
+          void check() {
+              using M=StaticModInt<P>;
+              using F=FPS<M>;
+              for(int rep=0; rep<8; ++rep) {
+                  typename F::Product acc;
+                  int deg=0;
+                  M at[6]={1,1,1,1,1,1};
+                  for(int i=0;i<3500;++i) {
+                      int d=1;
+                      if(rep && rng()%10<2) d=1+(rng()%(rep<4?9:260));
+                      F t(d+1);
+                      for(auto& x:t) x=rng();
+                      if(rep==2 || rep==5) t.back()=-1;
+                      if(rep==0 || P<100) { t[0]=1; t.back()=1; }
+                      for(int j=0;j<6;++j) at[j]*=t.eval(j);
+                      deg+=d;
+                      acc.push(t);
+                      if(i%751==251 || i==3499) {
+                          auto a=acc.finish();
+                          assert(int(a.size())==deg+1);
+                          for(int j=0;j<6;++j) assert(a.eval(j)==at[j]);
+                      }
+                  }
+              }
+              if constexpr(P>5000) {
+                  for(int n=128;n<4096;n+=1+rng()%17) {
+                      F f(33+rng()%(n+20));
+                      for(auto& x:f)x=rng();
+                      f[0]=1;
+                      auto l=f.log(n);
+                      assert(l.diff().mul_trunc(f,n-1)==f.diff().pre(n-1));
+                      assert(l.exp(n)==f.pre(n));
+                      auto b=f.pow(19,n);
+                      auto a=f.pre(n);
+                      auto y=a.mul_trunc(a,n).mul_trunc(a,n);
+                      for(int i=0;i<4;++i)a=a.mul_trunc(a,n);
+                      assert(b==y.mul_trunc(a,n));
+                  }
+              }
+              printf("OK mod %d\n",P);
           }
-          compile old original
-          compile . fast
-          sed -i 's/if (w >= m /if (0 > 1 /' Math/FormalPowerSeries.hpp
-          compile . before
-          python3 - original before fast <<'PY'
-          import random,os,sys,time,statistics,subprocess,hashlib
-          r=random.Random(1212)
-          def data(n):return ' '.join(str(r.randrange(998244353)) for i in range(n))
-          for mode,n in [('div',500000)]*10:
-              if mode=='prod':
-                  if not globals().get('prod'):
-                      size=[1]*n;prod=True
-                  else:
-                      size=[0]*n
-                      for i in range(n):size[r.randrange(n)]+=1
-                  a=str(n)+'\n'+'\n'.join(str(d)+' '+data(d+1) for d in size)+'\n'
-                  label=mode+str(size.count(1))
-              elif mode=='div':
-                  ms=globals().get("ms",iter([33,509,2048,8192,16383,50001,65537,100001,131072,150001]));m=next(ms)
-                  a=f"{n} {m}\n{data(n)}\n{data(m)}\n"
-                  label=mode+str(m)
-              else:
-                  a=f"{n}\n"+("0" if mode=="exp" else "1")+" "+data(n-1)+"\n"
-                  label=mode+str(n)
-              open('test.in','w').write(a)
-              expect=None
-              results={}
-              for j in range(7):
-                  xs=sys.argv[1:];r.shuffle(xs)
-                  for exe in xs:
-                      with open('test.in') as f,open('test.out','wb') as out:
-                          proc=subprocess.run(['./'+exe,mode],stdin=f,stdout=out,stderr=subprocess.PIPE)
-                      if proc.returncode:
-                          print(proc.stderr.decode()[:3000]);raise Exception('crashed')
-                      h=hashlib.sha256(open('test.out','rb').read()).hexdigest()
-                      if expect is None:expect=h
-                      assert expect==h,(label,exe)
-                      results.setdefault(exe,[]).append(list(map(float,proc.stderr.split())))
-              for exe,rows in sorted(results.items()):
-                  print("MEASURE",label,exe,*[round(statistics.median(a),2) for a in zip(*rows)],flush=True)
-
-          PY
+          int main(){
+              check<2>();check<3>();check<257>();check<65537>();
+              check<469762049>();check<998244353>();check<1000000007>();check<1004535809>();
+          }
+          CPP
+          g++ -march=native -std=c++17 -O2 -I. mixed.cpp -o mixed
+          ./mixed
