@@ -1,8 +1,6 @@
 // g++ -std=c++17 -O3 -DNDEBUG -I. benchmarks/slope_trick.cpp -o bench && ./bench
 #include "DataStructure/SlopeTrick.hpp"
-#include "benchmarks/convex-check/A.hpp"
-#include "benchmarks/convex-check/C.hpp"
-#include "benchmarks/convex-check/D.hpp"
+#include "benchmarks/convex-check/Old.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -105,7 +103,7 @@ double run(const vector<T>& a, vector<T>& out) {
 
 template<int Mode>
 void bench(const char* name, const vector<T>& a) {
-    constexpr int K=4;
+    constexpr int K=2;
     vector<T> ans[K];
     for(auto& z: ans)z.resize(n);
     vector<double> ms[K];
@@ -115,9 +113,7 @@ void bench(const char* name, const vector<T>& a) {
             double dt = 0;
             switch(k){
                 case 0: dt=run<Mode,SlopeTrick<>>(a,ans[k]);break;
-                case 1: dt=run<Mode,SlopeA<>>(a,ans[k]);break;
-case 2: dt=run<Mode,SlopeC<>>(a,ans[k]);break;
-case 3: dt=run<Mode,SlopeD<>>(a,ans[k]);break;
+                case 1: dt=run<Mode,SlopeOld<>>(a,ans[k]);break;
             }
             if(t)ms[k].push_back(dt);
         }
