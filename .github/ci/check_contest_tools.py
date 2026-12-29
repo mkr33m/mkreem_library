@@ -42,6 +42,8 @@ PAGES = [
     ("Geometry/geometry", "cross_point"),
     ("Geometry/geometry_integer", "convex_contains", "connectivity_geometry/abc296_g"),
     ("Others/macros", "tbit", "macros/submask"),
+    ("Others/FastIO", "FastInput.hpp.html", "fast_io/many_aplusb"),
+    ("Others/FastInput", "input", "input/unionfind"),
     ("Others/Input", "input", "connectivity_geometry/scc"),
 ]
 
@@ -63,7 +65,8 @@ def check(entry):
     expected.extend(f"tests/verify/{test}.test.cpp" for test in tests)
     if header == "Others/Input":
         expected.extend(["VI3(a, b, c, n)", "VI4(a, b, c, d, n)", "INPUT_FASTIO",
-                         "Others/INT128.hpp.html", "Others/FastIO.hpp.html", "tests/verify/input/unionfind.test.cpp"])
+                         "Others/INT128.hpp.html", "Others/FastIO.hpp.html",
+                         "Others/FastInput.hpp.html", "tests/verify/input/unionfind.test.cpp"])
     if missing := [item for item in expected if item not in html]:
         raise ValueError(f"{url} is missing {missing}")
     return f"{url}  {api}  {len(tests)} Verify links"

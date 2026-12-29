@@ -8,6 +8,8 @@ documentation_of: //default_includes.hpp
 `default_includes.hpp` は、どの問題でも使う `Others/Debug.hpp`、`Others/Input.hpp`、`Others/macros.hpp` の3件だけをまとめてインクルードします。
 UnionFind や RollingHash などそれ以外のライブラリは、必要な問題ごとに各ヘッダーを直接 `#include` してください。
 全ライブラリの一括インクルード・コンパイル検証には `all_includes.hpp` を使います。`default_includes.hpp` はこのファイルを読みません。
+ただし、`gen.py` が生成する `all_includes.hpp` は、入力方式を切り替える `Others/FastInput.hpp` を含めません。
+高速な入力が必要なときは、[FastInput](https://mkr33m.github.io/mkreem_library/Others/FastInput.hpp.html) の `#include "Others/FastInput.hpp"` を、`default_includes.hpp` より先に書いてください（`FastInput.hpp` だけで入力マクロも使えるため、`default_includes.hpp` は不要です）。
 
 ## 使用例
 
