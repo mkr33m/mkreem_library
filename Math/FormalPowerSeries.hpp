@@ -167,6 +167,40 @@ public:
         return true;
     }
 
+    // 逆順にした係数を幅 w で割る。除数とその逆数は最初の 1 回だけ正変換する。
+    void divide_blocks(const V& a, const V& b, const V& h, V& q, V& r, int k, int w) {
+        const int d = int(b.size()) - 1;
+        reserve(2 * w, 3);
+        q.resize(k);
+        r.assign(a.begin(), a.begin() + d);
+        load(y, h, w);
+        load(tmp, b, w);
+        for (int s = 0; s < k;) {
+            const int len = std::min(w, k - s);
+            // 前の積の上半分のうち、商の末尾を越えた部分は余りに回す。
+            if (s && len < d)
+                for (int j = len; j < d; ++j) r[d - 1 - j + len] -= M::raw(x[j]);
+            for (int i = 0; i < len; ++i) {
+                M v = a[k + d - 1 - s - i];
+                if (s && i < d) v -= M::raw(x[i]);
+                x[i] = v.val();
+            }
+            std::fill(x + len, x + w, 0u);
+            if (s) Ntt::template fused<true, false, true>(x, y, 2 * w, w, w);
+            else Ntt::template fused<false, false, true>(x, y, 2 * w, w, w);
+            for (int i = 0; i < len; ++i) q[k - 1 - s - i] = M::raw(x[i]);
+            // 最後のブロックの端も w に合わせて、余りへの寄与を上半分に置く。
+            if (len < w) {
+                std::move_backward(x, x + len, x + w);
+                std::fill(x, x + w - len, 0u);
+            }
+            if (s) Ntt::template fused<true, true>(x, tmp, 2 * w, w, w);
+            else Ntt::template fused<false, true>(x, tmp, 2 * w, w, w);
+            s += len;
+        }
+        for (int i = 0; i < d; ++i) r[d - 1 - i] -= M::raw(x[i]);
+    }
+
     // 商の前半と後半で分母の逆数 h の変換を共用する。
     // log と pow では分子が Da = x*a'。係数を使う位置で作り、微分の配列を省く。
     enum class Mode { Divide, Log, Power };
@@ -823,12 +857,20 @@ public:
             }
             r.resize(m - 1);
         } else {
-            F x(this->rend() - n, this->rend() - n + k);
             F y(b.rend() - m, b.rend() - m + std::min(m, k));
             Products work;
-            q = x.divide(y, k, work);
-            std::reverse(q.begin(), q.end());
-            if (!work.remainder(*this, b, q, r, m)) r = pre(m - 1) - work.part(q, b, m - 1);
+            int w = 256;
+            while (w < m && w < k / 2) w *= 2;
+            Terms terms;
+            if (w >= m && w <= k / 2 && work.can_split(w, w) && !y.sparse(m, 32, terms)) {
+                work.prepare(2 * w, 3);
+                work.divide_blocks(*this, y, y.inverse(w, work), q, r, k, w);
+            } else {
+                F x(this->rend() - n, this->rend() - n + k);
+                q = x.divide(y, k, work);
+                std::reverse(q.begin(), q.end());
+                if (!work.remainder(*this, b, q, r, m)) r = pre(m - 1) - work.part(q, b, m - 1);
+            }
         }
         r.shrink();
         return {std::move(q), std::move(r)};
@@ -940,17 +982,58 @@ public:
             if constexpr (D < 32) stage<2 * D>(x);
         }
 
+        // 同じ次数 D の因子を 4 列で集めて 64 次の積を 4 組作る。
+        std::array<V, 3> small;
+        std::array<int, 3> used{};
+
+        template<int D>
         __attribute__((target("avx2"))) static void four_products(U* buf) {
             __m256i x[128];
-            for (int i = 0; i < 64; ++i) {
-                __builtin_memcpy(x + 2 * i, buf + 8 * i, 32);
-                x[2 * i + 1] = _mm256_srli_epi64(x[2 * i], 32);
+            if constexpr (D == 1) {
+                for (int i = 0; i < 64; ++i) {
+                    __builtin_memcpy(x + 2 * i, buf + 8 * i, 32);
+                    x[2 * i + 1] = _mm256_srli_epi64(x[2 * i], 32);
+                }
+            } else {
+                for (int i = 0; i < 64 / D; ++i)
+                    for (int j = 0; j <= D; ++j) {
+                        __m128i v;
+                        __builtin_memcpy(&v, buf + 4 * ((D + 1) * i + j), 16);
+                        x[2 * D * i + j] = _mm256_cvtepu32_epi64(v);
+                    }
             }
-            stage<1>(x);
+            stage<D>(x);
             for (int i = 0; i < 65; ++i) {
                 W words[4];
                 __builtin_memcpy(words, x + i, 32);
                 for (int j = 0; j < 4; ++j) buf[65 * j + i] = U(words[j]);
+            }
+        }
+
+        template<int D>
+        void flush(U* data) {
+            four_products<D>(data);
+            // 各組で 64/D - 1 回の Montgomery 還元を行った分を戻す。
+            constexpr U restore = convolution_detail::power((W(1) << 32) % p, 256 / D - 4, p);
+            scalar *= M::raw(restore);
+            for (int j = 0; j < 4; ++j) {
+                ensure(a, 65);
+                std::copy_n(data + 65 * j, 65, a.data());
+                carry(65);
+            }
+        }
+
+        template<int D>
+        void pack() {
+            constexpr int s = D == 2 ? 0 : D == 4 ? 1 : 2;
+            auto& v = small[s];
+            ensure(v, (256 / D) * (D + 1));
+            int i = used[s]++;
+            U* q = v.data() + 4 * (D + 1) * (i / 4) + i % 4;
+            for (int j = 0; j <= D; ++j) q[4 * j] = a[j];
+            if (used[s] == 256 / D) {
+                used[s] = 0;
+                flush<D>(v.data());
             }
         }
 #endif
@@ -970,16 +1053,7 @@ public:
                 if (__builtin_cpu_supports("avx2")) {
                     if (count < 256) return;
                     count = 0;
-                    four_products(linears.data());
-                    // 64 個の積 4 組で計 252 回の Montgomery 還元を行った分を戻す。
-                    constexpr U restore = convolution_detail::power((W(1) << 32) % p, 252, p);
-                    scalar *= M::raw(restore);
-                    for (int j = 0; j < 4; ++j) {
-                        ensure(a, 65);
-                        std::copy_n(linears.data() + 65 * j, 65, a.data());
-                        carry(65);
-                    }
-                    return;
+                    return flush<1>(linears.data());
                 }
             }
 #endif
@@ -1008,7 +1082,27 @@ public:
         void carry(int n) {
             int saved = 0;
             if constexpr (batch) n = complete(n);
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
+            if constexpr (batch && (p & 1)) {
+                if (n <= 9 && __builtin_cpu_supports("avx2")) {
+                    if (n == 3) return pack<2>();
+                    if (n == 5) return pack<4>();
+                    if (n == 9) return pack<8>();
+                }
+            }
+#endif
             int j = n == 2 ? 0 : 32 - __builtin_clz(unsigned(n - 2));
+            // 繰り上がり先で計算し、大きな積と部分変換のコピーを避ける。
+            int dst = j;
+            while (dst < 31 && sizes[dst]) ++dst;
+            V& a = bins[dst];
+            int words = n;
+            if constexpr (convolution_detail::capacity<p> && p < (1u << 30)) {
+                if (dst > j && 7 <= dst && dst <= 20 && U(1 << dst) <= convolution_detail::capacity<p> &&
+                    convolution_detail::Ntt<p>::can_fuse(1 << dst)) words = (2 << dst) + 1;
+            }
+            ensure(a, words);
+            std::copy_n(this->a.data(), n, a.data());
             for (; sizes[j]; ++j) {
                 V& b = bins[j];
                 const int m = sizes[j];
@@ -1087,9 +1181,6 @@ public:
                 n = len;
             }
             cached[j] = saved != 0;
-            int words = saved ? saved : n;
-            ensure(bins[j], words);
-            std::copy_n(a.data(), words, bins[j].data());
             sizes[j] = n;
         }
 
@@ -1122,6 +1213,19 @@ public:
                 if (result.empty()) result = std::move(t);
                 else result *= t;
             }
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
+            if constexpr (batch && (p & 1)) for (int s = 0; s < 3; ++s) {
+                if (!used[s]) continue;
+                const int d = 2 << s;
+                F t(d + 1);
+                for (int i = 0; i < used[s]; ++i) {
+                    const U* q = small[s].data() + 4 * (d + 1) * (i / 4) + i % 4;
+                    for (int j = 0; j <= d; ++j) t[j] = M::raw(q[4 * j]);
+                    if (result.empty()) result = t;
+                    else result *= t;
+                }
+            }
+#endif
             for (int j = 0; j < 32; ++j) if (sizes[j]) {
                 F b(sizes[j]);
                 for (int i = 0; i < sizes[j]; ++i) b[i] = M::raw(bins[j][i]);
