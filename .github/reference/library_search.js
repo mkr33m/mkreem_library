@@ -7,17 +7,18 @@
 
     // Common names that are missing from the title or also match unrelated names.
     const aliases = {
-        fenwicktree: ["BIT", "フェニック木"],
+        fenwicktree: ["BIT", "フェンウィック木", "フェニック木"],
         unionfind: ["DSU", "素集合", "ユニオンファインド"],
         linkcuttree: ["LCT", "動的木"],
         formalpowerseries: ["FPS", "形式的冪級数"],
-        graph: ["ダイクストラ", "Dijkstra", "SCC", "強連結成分分解", "最短路"],
+        graph: ["ダイクストラ", "Dijkstra", "SCC", "強連結成分分解", "最短路", "最短経路"],
         heavylightlazy: ["HLD", "HL分解"],
         convexhulltrick: ["CHT"],
-        prefixsum: ["累積和"],
+        prefixsum: ["累積和", "区間和"],
         prefixsum2d: ["二次元累積和"],
         mincostflow: ["最小費用流", "MCF"],
         maxflow: ["最大流", "最小カット"],
+        staticrmq: ["RMQ", "区間最小値"],
         twosat: ["2-SAT"],
         bisect: ["二分探索"],
         rerootingdp: ["全方位木DP"],
@@ -25,9 +26,10 @@
 
     function normalize(text) {
         return text.normalize("NFKC").toLowerCase().replace(/[\s_-]+/g, "")
-            .replace(/セグ(?:メント)?木|segmenttree/g, "segtree")
+            .replace(/セグ(?:メント)?木?|segmenttree/g, "segtree")
             .replace(/遅延/g, "lazy").replace(/永続/g, "persistent")
-            .replace(/双対/g, "dual").replace(/動的/g, "dynamic");
+            .replace(/双対/g, "dual").replace(/動的/g, "dynamic").replace(/圧縮/g, "compressed")
+            .replace(/[二2]次元/g, "2d").replace(/2dsegtree/g, "segtree2d");
     }
 
     const entries = Array.from(list.querySelectorAll("li[data-path]"), row => {
@@ -40,7 +42,8 @@
     });
 
     function update() {
-        const terms = input.value.split(/\s+/).map(normalize).filter(Boolean);
+        const query = input.value.normalize("NFKC").replace(/segment\s+tree/gi, "segtree");
+        const terms = query.split(/\s+/).map(normalize).filter(Boolean);
         const empty = terms.length === 0;
         list.hidden = !empty;
         results.hidden = empty;
