@@ -880,17 +880,58 @@ public:
             if constexpr (D < 32) stage<2 * D>(x);
         }
 
+        // 同じ次数 D の因子を 4 列で集めて 64 次の積を 4 組作る。
+        std::array<V, 3> small;
+        std::array<int, 3> used{};
+
+        template<int D>
         __attribute__((target("avx2"))) static void four_products(U* buf) {
             __m256i x[128];
-            for (int i = 0; i < 64; ++i) {
-                __builtin_memcpy(x + 2 * i, buf + 8 * i, 32);
-                x[2 * i + 1] = _mm256_srli_epi64(x[2 * i], 32);
+            if constexpr (D == 1) {
+                for (int i = 0; i < 64; ++i) {
+                    __builtin_memcpy(x + 2 * i, buf + 8 * i, 32);
+                    x[2 * i + 1] = _mm256_srli_epi64(x[2 * i], 32);
+                }
+            } else {
+                for (int i = 0; i < 64 / D; ++i)
+                    for (int j = 0; j <= D; ++j) {
+                        __m128i v;
+                        __builtin_memcpy(&v, buf + 4 * ((D + 1) * i + j), 16);
+                        x[2 * D * i + j] = _mm256_cvtepu32_epi64(v);
+                    }
             }
-            stage<1>(x);
+            stage<D>(x);
             for (int i = 0; i < 65; ++i) {
                 W words[4];
                 __builtin_memcpy(words, x + i, 32);
                 for (int j = 0; j < 4; ++j) buf[65 * j + i] = U(words[j]);
+            }
+        }
+
+        template<int D>
+        void flush(U* data) {
+            four_products<D>(data);
+            // 各組で 64/D - 1 回の Montgomery 還元を行った分を戻す。
+            constexpr U restore = convolution_detail::power((W(1) << 32) % p, 256 / D - 4, p);
+            scalar *= M::raw(restore);
+            for (int j = 0; j < 4; ++j) {
+                ensure(a, 65);
+                std::copy_n(data + 65 * j, 65, a.data());
+                carry(65);
+            }
+        }
+
+        template<int D>
+        void pack() {
+            constexpr int s = D == 2 ? 0 : D == 4 ? 1 : 2;
+            auto& v = small[s];
+            ensure(v, (256 / D) * (D + 1));
+            int i = used[s]++;
+            U* q = v.data() + 4 * (D + 1) * (i / 4) + i % 4;
+            for (int j = 0; j <= D; ++j) q[4 * j] = a[j];
+            if (used[s] == 256 / D) {
+                used[s] = 0;
+                flush<D>(v.data());
             }
         }
 #endif
@@ -910,16 +951,7 @@ public:
                 if (__builtin_cpu_supports("avx2")) {
                     if (count < 256) return;
                     count = 0;
-                    four_products(linears.data());
-                    // 64 個の積 4 組で計 252 回の Montgomery 還元を行った分を戻す。
-                    constexpr U restore = convolution_detail::power((W(1) << 32) % p, 252, p);
-                    scalar *= M::raw(restore);
-                    for (int j = 0; j < 4; ++j) {
-                        ensure(a, 65);
-                        std::copy_n(linears.data() + 65 * j, 65, a.data());
-                        carry(65);
-                    }
-                    return;
+                    return flush<1>(linears.data());
                 }
             }
 #endif
@@ -948,6 +980,15 @@ public:
         void carry(int n) {
             int saved = 0;
             if constexpr (batch) n = complete(n);
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
+            if constexpr (batch && (p & 1)) {
+                if (n <= 9 && __builtin_cpu_supports("avx2")) {
+                    if (n == 3) return pack<2>();
+                    if (n == 5) return pack<4>();
+                    if (n == 9) return pack<8>();
+                }
+            }
+#endif
             int j = n == 2 ? 0 : 32 - __builtin_clz(unsigned(n - 2));
             for (; sizes[j]; ++j) {
                 V& b = bins[j];
@@ -1062,6 +1103,18 @@ public:
                 if (result.empty()) result = std::move(t);
                 else result *= t;
             }
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
+            if constexpr (batch && (p & 1)) for (int s = 0; s < 3; ++s) {
+                const int d = 2 << s;
+                F t(d + 1);
+                for (int i = 0; i < used[s]; ++i) {
+                    const U* q = small[s].data() + 4 * (d + 1) * (i / 4) + i % 4;
+                    for (int j = 0; j <= d; ++j) t[j] = M::raw(q[4 * j]);
+                    if (result.empty()) result = t;
+                    else result *= t;
+                }
+            }
+#endif
             for (int j = 0; j < 32; ++j) if (sizes[j]) {
                 F b(sizes[j]);
                 for (int i = 0; i < sizes[j]; ++i) b[i] = M::raw(bins[j][i]);

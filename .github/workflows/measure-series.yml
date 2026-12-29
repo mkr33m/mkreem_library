@@ -1,4 +1,4 @@
-name: Analyze operation counts
+name: Compare series
 on:
   push:
     branches: [measure/fps-road]
@@ -9,58 +9,125 @@ jobs:
   compare:
     if: github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: c0c6bccad27f62f26707d1339558af302216e23e
+          path: old
+          persist-credentials: false
       - name: Run comparisons
         run: |
           set -eu
-          python3 - <<'PY'
-          import time, urllib.parse, json, http.client, re, collections
-          def get(path, **params):
-              url = "/" + path + (("?" + urllib.parse.urlencode(params)) if params else "")
-              for n in range(4):
-                  time.sleep(.16+n*2)
-                  con = http.client.HTTPSConnection("v3.api.judge.yosupo.jp", timeout=20)
-                  try:
-                      con.request("GET",url)
-                      r=con.getresponse()
-                      if r.status==200: return json.loads(r.read())
-                  except (OSError,http.client.HTTPException,ValueError): pass
-                  finally: con.close()
-              raise RuntimeError("Query unavailable")
-          def ms(v): return round(v["time"]*1000)
-          def detail(v): return get("submissions/"+str(v["id"]))
-          def top(p,limit=1000,skip=0): return get("submissions",problem=p,status="AC",order="+time",limit=limit,skip=skip)
-          names=["inv_of_formal_power_series","log_of_formal_power_series","sqrt_of_formal_power_series","pow_of_formal_power_series","exp_of_formal_power_series","polynomial_taylor_shift","division_of_polynomials","product_of_polynomial_sequence"]
+          echo v2
+          lscpu | grep "Model name"
+          cat > driver.cpp <<'CPP'
+          #include "Math/FormalPowerSeries.hpp"
+          #include "tests/verify/fps/io.hpp"
+          #include <chrono>
+          #include <cstdio>
+          #include <random>
+          #include <string>
+          #include <tuple>
+          #include <algorithm>
+          #include <cstdlib>
+          using F = FPS<>;
+          using Clock=std::chrono::steady_clock;
+          int main(int argc,char**argv) {
+              SeriesIO io;
+              auto start=Clock::now();
+              int n;
+              io.stream.read(n);
+              std::string mode=argv[1];
+              F a,b,y,r;F::Product acc;
+              bool prod=mode=="prod"; int m=0;
+              if (prod) {
+              std::unique_ptr<std::uint32_t[]> raw(new std::uint32_t[2 * n + 500000]);
+              int pos = 0, end = 0;
+              // 未読の各多項式には次数と定数項が必ずあるので、その分まで一括で読む。
+              auto ensure = [&](int count, int rest) {
+                  if (pos + count <= end) return;
+                  const int next = pos + count + 2 * rest;
+                  if (!io.stream.read_n(raw.get() + end, next - end)) std::abort();
+                  end = next;
+              };
+              for (int i = 0; i < n; ++i) {
+                  ensure(2, n - i - 1);
+                  int d = raw[pos++];
+                  ensure(d + 1, n - i - 1);
+                  acc.push_reduced(raw.get() + pos, d + 1);
+                  pos += d + 1;
+              }
+              } else {
+                  if(mode=="div")io.stream.read(m);
+                  a=io.read(n);
+                  if(mode=="div")b=io.read(m);
+              }
+              auto mid=Clock::now();
+              if(mode=="log")y=a.log();
+              if(mode=="exp")y=a.exp();
+              if(mode=="sqrt")y=std::move(*a.sqrt());
+              if(mode=="pow")y=a.pow(12345678987654321LL);
+              if(mode=="inv")y=a.inv();
+              if(mode=="div")std::tie(y,r)=a.divmod(b);
+              if(mode=="shift")y=a.taylor_shift(123412);
+              if(prod)y=acc.finish();
+              auto stop=Clock::now();
+              io.write(y);
+              if(!r.empty())io.write(r);
+              io.stream.flush();
+              auto end=Clock::now();
+              auto us=[](auto t){return std::chrono::duration<double,std::milli>(t).count();};
+              fprintf(stderr,"%.2f %.2f %.2f %.2f\n",us(mid-start),us(stop-mid),us(end-stop),us(end-start));
+          }
 
+          CPP
+          cp driver.cpp old/
+          g++ -std=c++17 -I. -O2 -march=native tests/formal_power_series.cpp -o test && ./test || exit 1
+          function compile {
+           g++ -std=c++23 -O2 -march=native -DONLINE_JUDGE -DEVAL -I"$1" "$1"/driver.cpp -o "$2"
+          }
+          compile old original
+          compile . fast
 
-          for idx,p in enumerate(names):
-              q=top(p,50)
-              a=q["submissions"]
-              print("TOP",p,[(ms(z),z["lang"],z['is_latest']) for z in a[:6]])
-              z=next(v for v in a if v["lang"]=='cpp')
-              x=detail(z)
-              s=x["source"]
-              print("CASES",sorted([(ms(v),v.get("case","")) for v in x.get("case_results",[])],reverse=True)[:6])
-              # Only extract the public solution's algorithm structure. Never run external code.
-              s=re.sub(r'//[^\n]*|/\*.*?\*/','',s,flags=re.S)
-              ms0=list(re.finditer(r'\b([A-Za-z_]\w*)\s*\([^;{}]{0,430}?\)\s*(?:const\s*)?(?:noexcept\s*)?\{',s))
-              functions={}
-              for m in ms0:
-                  f=m.group(1)
-                  if f in ('while','for','switch','if','constexpr','noexcept','requires','static_assert'):continue
-                  depth=1;i=m.end()
-                  while i<len(s) and depth:
-                      depth+=(s[i]=='{')-(s[i]=='}')
-                      i+=1
-                  functions[f]=s[m.end():i]
-              special=[['inverse_step','inverse_direct','inverse_log','inverse_bottom','leaf_product','forward_radix4'],['log_block','log_blocks'],['sqrt_step','sqrt_steps','sqrt_last_step'],['exp','exp_last_step','log_blocks'],['exp','exp_last_step','exp_newton'],['TaylorShift','shift','shift_small'],['divide_blocks'],['lead_product','product','pointwise_products','leaf_products']][idx]
-              for name in special:
-                  b=functions.get(name,"")
-                  calls=collections.Counter(t for t in re.findall(r'\b([A-Za-z_]\w*)(?:<[^<>{};]{0,120}>)?\s*\(',b) if not t.startswith('_mm'))
-                  print('METHOD',idx,name,len(b),calls.most_common(24),sorted(set(re.findall(r'\b\d{2,8}\b',b)))[:15])
-              if idx in [0,4,7]:print("FUNC",idx,list(functions.keys())[-75:])
+          python3 - original fast <<'PY'
+          import random,os,sys,time,statistics,subprocess,hashlib
+          r=random.Random(1212)
+          def data(n):return ' '.join(str(r.randrange(998244353)) for i in range(n))
+          for mode,n in [('prod',500000),('prod',500000)]:
+              if mode=='prod':
+                  if not globals().get('prod'):
+                      size=[1]*n;prod=True
+                  else:
+                      size=[0]*n
+                      for i in range(n):size[r.randrange(n)]+=1
+                  a=str(n)+'\n'+'\n'.join(str(d)+' '+data(d+1) for d in size)+'\n'
+                  label=mode+str(size.count(1))
+              elif mode=='div':
+                  m=1+globals().get('div',50000);div=250000
+                  a=f"{n} {m}\n{data(n)}\n{data(m)}\n"
+                  label=mode+str(m)
+              else:
+                  a=f"{n}\n"+("0" if mode=="exp" else "1")+" "+data(n-1)+"\n"
+                  label=mode+str(n)
+              open('test.in','w').write(a)
+              expect=None
+              results={}
+              for j in range(9):
+                  xs=sys.argv[1:];r.shuffle(xs)
+                  for exe in xs:
+                      with open('test.in') as f,open('test.out','wb') as out:
+                          proc=subprocess.run(['./'+exe,mode],stdin=f,stdout=out,stderr=subprocess.PIPE)
+                      if proc.returncode:
+                          print(proc.stderr.decode()[:3000]);raise Exception('crashed')
+                      h=hashlib.sha256(open('test.out','rb').read()).hexdigest()
+                      if expect is None:expect=h
+                      assert expect==h,(label,exe)
+                      results.setdefault(exe,[]).append(list(map(float,proc.stderr.split())))
+              for exe,rows in sorted(results.items()):
+                  print("MEASURE",label,exe,*[round(statistics.median(a),2) for a in zip(*rows)],flush=True)
+
           PY
