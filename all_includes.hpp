@@ -57,6 +57,7 @@
 #include "DataStructure/LazySegtree_arith.hpp"
 #include "DataStructure/LazySegtree_arith_add.hpp"
 #include "DataStructure/LiChaoTree.hpp"
+#include "DataStructure/LinkCutTree.hpp"
 #include "DataStructure/NDArray.hpp"
 #include "DataStructure/PartiallyPersistentPotentializedUnionFind.hpp"
 #include "DataStructure/PartiallyPersistentUnionFind.hpp"
