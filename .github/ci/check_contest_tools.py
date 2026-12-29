@@ -60,6 +60,9 @@ def check(entry):
         html = Path(url).read_text(encoding="utf-8")
     expected = [f"/blob/{revision}/{header}.hpp", "使用例", api, "Verified with"]
     expected.extend(f"tests/verify/{test}.test.cpp" for test in tests)
+    if header == "Others/Input":
+        expected.extend(["VI3(a, b, c, n)", "VI4(a, b, c, d, n)", "INPUT_FASTIO",
+                         "Others/INT128.hpp.html", "Others/FastIO.hpp.html", "tests/verify/input/unionfind.test.cpp"])
     if missing := [item for item in expected if item not in html]:
         raise ValueError(f"{url} is missing {missing}")
     return f"{url}  {api}  {len(tests)} Verify links"
