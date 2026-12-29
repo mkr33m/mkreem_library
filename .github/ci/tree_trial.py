@@ -66,20 +66,19 @@ def time_all(exes,files,repeat=3):
                 assert hashlib.sha256(z.stdout).hexdigest()==expected,(k,f)
                 ms[k].append(elapsed)
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
+def get_source(path):
+    return subprocess.check_output(['git','show','d0ab87b62677e42e8b0dab9e79ced13a761a799a:'+path]).decode()
+def prep(names, ids=None, reps=3):
+    picks=ids or [0,1,2]
+    results=[pool.submit(gen,i) for i in picks]
+    tests={}
+    for i in picks:
+        for name in names:
+            s=bundle(Path('tests/verify/'+name)/(tasks[i]+'.test.cpp'))
+            tests[i,name]=pool.submit(compile_code,s,w/(name+str(i)))
+    for i,f in zip(picks,results):
+        files=f.result()
+        for name in names:tests[i,name].result()
+        time_all({name:w/(name+str(i)) for name in names},files,reps)
 
-futs=[pool.submit(gen,i) for i in range(3)]
-for i in range(3):
-    files=futs[i].result()
-    exes={}
-    for a in ('old','new','fixed'):
-        src=Path('tests/verify/link_cut_tree')/(tasks[i]+'.test.cpp')
-        s=bundle(src)
-        if a!='old':
-            header=Path('DataStructure/LinkCutTree.hpp')
-            backup=header.read_text()
-            header.write_text(Path('trial.hpp').read_text())
-            s=bundle(Path('tests/verify/'+a)/(tasks[i]+'.test.cpp'))
-            header.write_text(backup)
-        compile_code(s,w/a)
-        exes[a]=w/a
-    time_all(exes,files,3)
+prep(["offline_dynamic_tree"],[0,1],3)

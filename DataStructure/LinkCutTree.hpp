@@ -1,6 +1,7 @@
 #ifndef LinkCutTree_HPP
 #define LinkCutTree_HPP
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <limits>
@@ -158,11 +159,18 @@ class LinkCutTree {
         }
     }
 
+    // 回転の前後で補助木全体の列は変わらない。
+    void inherit(int x, int root) {
+        t[x].len = t[root].len;
+        if constexpr (weighted) t[x].forward = t[root].forward;
+        if constexpr (ordered) t[x].backward = t[root].backward;
+        if constexpr (group) t[x].off_path = t[root].off_path;
+    }
     // x を p の上に回す。さらに上への接続は二重回転でも一度だけ行う。
     void lift(int x, int p, int d) {
         int b = t[x].ch[d ^ 1];
         t[p].ch[d] = b;
-        if (b) t[b].p = p;
+        t[b].p = p; // 番兵の親は読み出さない。
         t[x].ch[d ^ 1] = p;
         t[p].p = x;
         pull(p);
@@ -181,6 +189,7 @@ class LinkCutTree {
             if (g <= 0) {
                 push(p);
                 push(x);
+                if constexpr (Finish) inherit(x, p);
                 lift(x, p, t[p].ch[1] == x);
                 t[x].p = g;
                 break;
@@ -189,6 +198,7 @@ class LinkCutTree {
             push(g);
             push(p);
             push(x);
+            if constexpr (Finish || lazy) inherit(x, g);
             int d = t[p].ch[1] == x, b = t[g].ch[1] == p;
             if (d == b) {
                 lift(p, g, b);
@@ -199,12 +209,9 @@ class LinkCutTree {
             }
             if (h > 0) {
                 t[h].ch[t[h].ch[1] == g] = x;
-                // 次の push で mapping が読む長さと積を確定させる。
-                if constexpr (lazy) pull(x);
             }
             p = t[x].p = h;
         } while (p > 0);
-        if constexpr (Finish) pull(x);
     }
 
     void detach_right(int y) {
@@ -273,6 +280,36 @@ class LinkCutTree {
         assert(ok);
         return y;
     }
+    void build_forest(const std::vector<std::pair<int, int>>& edges) {
+        struct Adj { int degree = 0, neighbors = 0; };
+        std::vector<Adj> a(t.size());
+        for (auto [u, v] : edges) {
+            int x = index(u), y = index(v);
+            ++a[x].degree;
+            ++a[y].degree;
+            a[x].neighbors ^= y;
+            a[y].neighbors ^= x;
+        }
+        std::vector<int> leaves;
+        leaves.reserve(size());
+        for (int i = 0; i < size(); ++i)
+            if (a[i+1].degree == 1) leaves.push_back(i+1);
+        std::size_t left = edges.size();
+        for (std::size_t i = 0; i < leaves.size(); ++i) {
+            int x = leaves[i];
+            if (!a[x].degree) continue;
+            int y = a[x].neighbors;
+            t[x].p = -y;
+            if constexpr (group) {
+                t[y].side = op(t[y].side, total(x));
+                t[y].off_path = t[y].side;
+            }
+            --left;
+            a[y].neighbors ^= x;
+            if (--a[y].degree == 1) leaves.push_back(y);
+        }
+        if (left) throw std::invalid_argument("LinkCutTree: cycle");
+    }
     int select(int x, int k) {
         for (;;) {
             push(x);
@@ -296,6 +333,11 @@ public:
         t[0].len = 0;
         for (const auto& x : values) t.emplace_back(x);
     }
+    // 各木を葉から剥がす。全辺が仮想辺なので値の伝播も一度ずつでよい。
+    LinkCutTree(const std::vector<Value>& values, const std::vector<std::pair<int, int>>& edges)
+        : LinkCutTree(values) { build_forest(edges); }
+    LinkCutTree(int n, const std::vector<std::pair<int, int>>& edges)
+        : LinkCutTree(n) { build_forest(edges); }
     int size() const { return int(t.size() - 1); }
 
     void make_root(int v) { reroot(index(v)); }
@@ -380,6 +422,53 @@ public:
         static_assert(weighted);
         return t[checked_path(u, v)].forward;
     }
+    // 根を維持する経路積。LCA の手前で上昇を止め、両側の積を接続する。
+    Value path_prod(int u, int v) {
+        static_assert(weighted);
+        int x = index(u), y = index(v);
+        expose(x);
+        splay<group>(y);
+        auto prefix = [&](int z) {
+            int r = t[z].ch[1];
+            if (!r) return t[z].value;
+            if constexpr (ordered) return op(t[r].backward, t[z].value);
+            else return op(t[r].forward, t[z].value);
+        };
+        if (!t[y].p) {
+            if constexpr (!group) pull(y);
+            return prefix(y);
+        }
+        [[maybe_unused]] auto branch = total(y);
+        detach_right(y);
+        int p = 0;
+        for (int z = -t[y].p; ; ) {
+            splay<group>(z);
+            int next = -t[z].p;
+            if constexpr (group) {
+                auto whole = total(z);
+                t[z].side = op(t[z].side, inverse(branch));
+                branch = std::move(whole);
+            }
+            if (!next) {
+                assert(x == z || t[x].p);
+                Value a = prefix(z);
+                detach_right(z);
+                if (p) lift(y, p, 1);
+                t[y].p = z;
+                t[z].ch[1] = y;
+                pull(y);
+                pull(z);
+                return op(a, t[y].forward);
+            }
+            detach_right(z);
+            if (p) {
+                lift(p, z, 1);
+                lift(y, p, 1);
+                p = 0;
+            } else p = z;
+            z = next;
+        }
+    }
     void apply(int u, int v, const Action& f) {
         static_assert(lazy);
         apply_node(checked_path(u, v), f);
@@ -388,6 +477,19 @@ public:
         static_assert(group);
         int x = checked_path(r, v);
         return op(t[x].value, t[x].side);
+    }
+    // p と v は隣接。辺を除いた v 側の積を根を変えずに返す。
+    Value edge_side_prod(int p, int v) {
+        static_assert(group);
+        int x = index(p), y = index(v);
+        expose(y);
+        splay(x);
+        if (t[x].p) {
+            assert(t[x].p == -y && !t[x].ch[0]);
+            return op(total(y), inverse(total(x)));
+        }
+        assert(t[x].ch[1] == y && !t[y].ch[0]);
+        return total(y);
     }
     Value component_prod(int v) {
         static_assert(group);
