@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   compare:
-    if: github.run_attempt == 1 && github.event.before == 'bdcba5c0c067984eac62ded8c6830a39f159a4da' && github.event.created == false
+    if: github.run_attempt == 1 && github.event.before == '474c8ea321a563d43f8f5d631ea17ff80a32fba2' && github.event.created == false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -65,7 +65,7 @@ jobs:
               assert a and ms(a[0])<=ms(a[-1])
               print("RESULT",p,"AC",ts,1+sum(ms(z)<ts for z in a),ms(a[0]),sum(ms(z)==ts for z in a),1+sum(ms(z)<ts and z["is_latest"] for z in a),min(ms(z) for z in a if z["is_latest"]),q.get("count",q.get("total",0)),flush=True)
               print("COST",p,sorted([(ms(z),z.get("case","")) for z in x.get("case_results",[])],reverse=True)[:5],flush=True)
-          targets=["sqrt_of_formal_power_series","exp_of_formal_power_series","polynomial_taylor_shift"]
+          targets=["division_of_polynomials"]
           with concurrent.futures.ThreadPoolExecutor(3) as pool:
               sources=dict(zip(targets,pool.map(check,targets)))
           print("CHECKED",len(sources),flush=True)
