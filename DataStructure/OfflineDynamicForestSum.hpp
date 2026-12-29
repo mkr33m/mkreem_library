@@ -67,7 +67,7 @@ class OfflineDynamicForestSum {
         };
         int n = int(init.size()), m = int(changes.size());
         std::vector<Node> a;
-        // index は link なら対応する cut、cut なら現在その期限を持つ子。
+        // index は link なら対応する cut、cut なら対応する link（連結後はその期限を持つ子）。
         // 最後まで残る辺は期限 m とする。
         std::vector<int> index(changes.size() + 1, m);
         long long budget = 48LL * (init.size() + changes.size() + adds.size() + asks.size());
@@ -93,6 +93,7 @@ class OfflineDynamicForestSum {
                     int j = ~*p;
                     *p = index[j];
                     index[j] = i;
+                    index[i] = j;
                 }
             }
         }
@@ -101,6 +102,11 @@ class OfflineDynamicForestSum {
         // どの期限で足切りしても同じ連結成分になる森を保つ。
         // 期限 t 以上の辺でつながる頂点は、新しい辺の端点として交換可能。
         auto insert = [&](int x, int y, int t) {
+            while (a[x].expire >= t && a[y].expire >= t) {
+                x = a[x].p;
+                y = a[y].p;
+                budget -= 2;
+            }
             while (a[x].expire >= t) { x = a[x].p; --budget; }
             while (a[y].expire >= t) { y = a[y].p; --budget; }
             struct Delta {
@@ -146,10 +152,12 @@ class OfflineDynamicForestSum {
         auto split = [&](int i) {
             int v = index[i], x = a[v].p;
             a[v].p = a[v].expire = -1;
+            U sum = a[v].sum;
+            int count = a[v].count;
             while (x >= 0) {
                 --budget;
-                a[x].sum -= a[v].sum;
-                a[x].count -= a[v].count;
+                a[x].sum -= sum;
+                a[x].count -= count;
                 x = a[x].p;
             }
         };
@@ -178,10 +186,18 @@ class OfflineDynamicForestSum {
 #endif
                 auto c = changes[i];
                 if (index[i] == m) connect(c.u, c.v, m);
-                else index[index[i]] = i;
                 ++i;
             }
-            for (int z = m; z-- > i; ) if (changes[z].stamp < 0 && index[z] < i) {
+            // 位置 z >= i の link は期限が z より後。相手が i 未満なら初期辺の cut。
+            for (int z = m; z-- > i; ) {
+#if defined(__GNUC__) || defined(__clang__)
+                if (z >= 16) {
+                    auto f = changes[z-16];
+                    __builtin_prefetch(&a[f.u]);
+                    __builtin_prefetch(&a[f.v]);
+                }
+#endif
+                if (index[z] >= i) continue;
                 auto c = changes[z];
                 connect(c.u, c.v, z);
             }
@@ -199,10 +215,10 @@ class OfflineDynamicForestSum {
                 if ((e.stamp >= 0 ? e.stamp : ~e.stamp) != time) break;
                 if (budget < 0) return {};
 #if defined(__GNUC__) || defined(__clang__)
-                if (i < m - 6 && index[i+6] < n)
-                    __builtin_prefetch(&a[index[i+6]]);
-                if (i < m - 16) {
-                    auto f = changes[i+16];
+                if (i < m - 10 && index[i+10] < n)
+                    __builtin_prefetch(&a[index[i+10]]);
+                if (i < m - 24) {
+                    auto f = changes[i+24];
                     __builtin_prefetch(&a[f.u]);
                     __builtin_prefetch(&a[f.v]);
                 }
