@@ -21,6 +21,8 @@ documentation_of: //DataStructure/LinkCutTree.hpp
 
 最初の森が辺リストで与えられるときは、辺リストつきのコンストラクタで線形時間に構築できます。根を変えずに経路の積を求める `path_prod(u, v)` と、隣り合う頂点の片側の積を求める `edge_side_prod(p, v)` も使えます。
 
+作用なしの値つきの型で、辺リストから 1 本の木を作り、`cut` の直後に `link_unchecked` で辺を付け替えながら、`set` や `path_prod` などで答える使い方には、内部に専用の高速な処理があります。条件と、通常の補助木へ移る場合は「辺リストから作った 1 本の木の高速な処理」にまとめました。公開されている操作と根の意味は、どの場合も同じです。
+
 ## オンライン版とオフライン版の使い分け
 
 このページの `LinkCutTree` は、操作を 1 つずつ受け取り、その場で答えを返します（オンライン）。`link` の成否、LCA、`jump`、経路への作用など、結果を見て次の操作を決める使い方ができます。
@@ -181,6 +183,35 @@ int main() {
 }
 ```
 
+### 辺を付け替え続ける
+
+頂点数 128 以上の 1 本の木を辺リストで作り、`cut` の直後に `link_unchecked` で辺を付け替えます。この使い方は、内部で高速に処理されます（「辺リストから作った 1 本の木の高速な処理」）。書き方は他の例と同じです。頂点数 200 の鎖で、値はすべて 1 です。入力は要りません。
+
+```cpp
+#include <cassert>
+#include <utility>
+#include <vector>
+#include "DataStructure/LinkCutTree.hpp"
+
+int main() {
+    const int n = 200;
+    std::vector<long long> values(n, 1);
+    std::vector<std::pair<int, int>> edges;
+    for (int i = 1; i < n; ++i) edges.emplace_back(i - 1, i);  // 鎖 0-1-2-...-199
+    LinkCutTreeSum<long long> tree(values, edges);
+    assert(tree.path_prod(0, 199) == 200);
+
+    // 辺 99-100 を外し、すぐに 0 と 100 をつなぐ。経路は 99, 98, ..., 1, 0, 100, 101, ..., 199
+    [[maybe_unused]] bool ok = tree.cut(99, 100);
+    assert(ok);
+    tree.link_unchecked(100, 0);
+
+    tree.set(0, 1000);
+    assert(tree.path_prod(99, 100) == 99 + 1000 + 1);     // 経路 99, ..., 1, 0, 100
+    assert(tree.path_prod(99, 199) == 99 + 1000 + 100);   // 経路 99, ..., 1, 0, 100, ..., 199
+}
+```
+
 ### 部分木・連結成分の和
 
 `LinkCutTreeGroup` は、逆元のある可換な演算（加法など）で、部分木と連結成分の積を求めます。`subtree_prod(r, v)` は、`r` を根としたときの `v` の部分木です。
@@ -328,7 +359,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 | --- | --- | --- | --- |
 | `LinkCutTree(n = 0)` | 頂点 $0, \ldots, n-1$、辺のない森を作る。値ありなら全頂点が `e()` | 全部 | $O(n)$ |
 | `LinkCutTree(values)` | 頂点 `i` の値が `values[i]`、辺のない森を作る | 値あり | $O(n)$ |
-| `LinkCutTree(n, edges)` | 頂点 $0, \ldots, n-1$ と辺リスト `edges`（`std::vector<std::pair<int, int>>`）の森を作る。閉路があれば `std::invalid_argument` | 全部 | $O(n + m)$（$m$ は辺の数） |
+| `LinkCutTree(n, edges)` | 頂点 $0, \ldots, n-1$ と辺リスト `edges`（`std::vector<std::pair<int, int>>`）の森を作る。閉路があれば `std::invalid_argument`。値ありなら全頂点が `e()` | 全部 | $O(n + m)$（$m$ は辺の数） |
 | `LinkCutTree(values, edges)` | 値つきで、辺リストの森を作る。閉路があれば `std::invalid_argument` | 値あり | $O(n + m)$ |
 | `size()` | 頂点数（`const`） | 全部 | $O(1)$ |
 | `make_root(v)` | `v` を、`v` の属する木の根にする | 全部 | 償却 $O(\log n)$ |
@@ -401,7 +432,47 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 - `LinkCutTree(n, edges)`, `LinkCutTree(values, edges)` は、`edges` の各 `(u, v)` を辺とする森を作ります。辺の向きと順序は問いません。木ごとの根は決まっていません。
 - 辺リストが閉路を含むと、`std::invalid_argument` を投げます。自己ループと多重辺も閉路です。頂点番号が範囲外のときは `assert` で検査します。
 - 構築は、葉から順に辺を取り除く線形時間の処理で、`link_unchecked` を繰り返しません。
-- 構築した直後は、すべての辺が内部で仮想辺（優先パスに含まれない辺）になっています。そのため、最初の 1 回の操作が $O(n)$ かかることがあります。
+- 通常の補助木で始める場合、構築した直後はすべての辺が内部で仮想辺（優先パスに含まれない辺）になっています。そのため、最初の 1 回の操作が $O(n)$ かかることがあります。次の節の条件を満たすときは、この状態を作らず、簡易な表現で始めます。
+
+### 辺リストから作った 1 本の木の高速な処理
+
+`LinkCutTree(values, edges)` と `LinkCutTree(n, edges)` が次の条件をすべて満たすとき、通常の補助木を作らずに、専用の簡易な表現で始めます。公開されている操作の結果と、根の意味は変わりません。前者の頂点の値は `values` の指定値、後者は全頂点が単位元 `e()` です。
+
+- 値ありで作用なしの型です（`LinkCutTreeSum`, `LinkCutTreeGroup`、作用を持たない `LinkCutTree<S, op, e>`）。
+- 頂点数（`values.size()` または `n`）が 128 以上 `INT_MAX / 4` 以下です。
+- `edges.size() + 1` が頂点数に等しく、辺リストが 1 本の木です。閉路があれば、他の構築と同じく `std::invalid_argument` を投げます。
+
+値なしの型（`LinkCutTree<>`）、作用つきの型、複数の木からなる森、頂点数が範囲外のときは、従来どおり通常の補助木です。
+
+木の直径の頂点数が $\lfloor n/2 \rfloor$ 以上なら、その 1 本の経路を平衡木で持ちます（以下、**経路を持つ木**）。経路にない枝は、親を直接たどります。それ以外の木は、親配列だけで持ちます。
+
+この表現が向くのは、先の操作を見ずに 1 つずつ処理し、`cut` の直後に `link_unchecked` で辺を付け替えながら、`set`, `prod`, `path_prod`, `edge_side_prod`, `component_prod` で答える使い方です。`cut` の後、`link_unchecked` で再連結するまでを「切断中」と呼びます。
+
+**簡易な表現のまま処理する操作**
+
+- `size`, `get`: いつでも。切断中でも移りません。
+- `cut(u, u)`: いつでも `false` を返し、何も変えません。切断中でも移りません。
+- `cut(u, v)`（`u != v`）: 切断中でなく、辺があれば、ただちに論理的な状態を切断して `true` を返します。経路を持つ木では、経路上の辺のときです。内部の構造変更は、次が `link_unchecked` なら、切断と再連結をまとめて 1 回で行います。
+- `link_unchecked(u, v)`: 切断中で、付け替えが内部の探索の上限に収まるとき。経路の端に近い短い枝の先に付ける場合は、経路の端を縮めたり伸ばしたりして対応します。
+- 切断中でないとき（木は 1 本のままです）:
+  - `make_root`, `root`: そのまま答えます。
+  - `connected` は真、`link` は `false`（何も変えません）を返します。
+  - `set`: 作用も逆元もない型ではそのまま行います。逆元つきの型では、親をたどる上限以内のときです。
+  - `prod`, `path_prod`, `edge_side_prod`, `component_prod`: 親をたどる上限以内のとき。`edge_side_prod`, `component_prod` は逆元つきの型です。ただし例外として、逆元つきの型で経路を持つ木に `prod`, `path_prod` を呼ぶと、上限以内でも通常の補助木へ移ります（下の移行条件）。
+  - `subtree_prod(r, v)`: `r == v`、または `r` と `v` が隣り合うとき。根を `r` に変えて答えます。
+
+**通常の補助木へ移る場合**
+
+次のどれかが起きると、その時点の値、根、辺（切断中なら切断も）を保ったまま、通常の splay 木を使う補助木へ移ります。移るのは全体で高々 1 回です。以後は通常の補助木で処理し、簡易な表現には戻りません。
+
+- `depth`, `parent`, `lca`, `dist`, `jump` を呼んだとき。
+- `subtree_prod(r, v)` を、`r != v` かつ隣り合わない組に呼んだとき。
+- 切断中に、上の「移らない」操作（`size`, `get`, `cut(u, u)`, 条件を満たす `link_unchecked`）以外を呼んだとき。`connected`, `link`, `set`, `root`, 問い合わせ、`cut(u, v)` の続けての呼び出しを含みます。切断を反映した状態で処理します。
+- 簡易な表現が扱えない辺に `cut` を呼んだとき。辺のない組（`u != v`。`false` を返します）のほか、経路を持つ木で、経路にない枝の辺を切る場合も含みます。
+- 付け替えや問い合わせ、逆元つきの `set` が、親を直接たどる上限（定数）を超える深い枝にかかるとき。また、経路の端から遠い内部へのつなぎ替えのように、簡易な表現が扱わない形のとき。
+- 逆元つきの型で、経路を持つ木に `prod` または `path_prod` を呼んだとき。親配列だけの木では、枝が浅ければ移りません。
+
+移行には $O(n)$ かかります。移るのは最初の操作とは限りません。移る前の各操作は、償却 $O(\log n)$ です（親をたどる探索の上限は定数で、経路を伸ばすときの `vector` の再確保は単発の $O(n)$）。構築 $O(n + m)$、全体 $O((n + q)\log(n + 1))$、空間 $O(n)$ は、通常の補助木のときと同じです。実装の詳細は「アルゴリズム」の最後に書きました。
 
 ### 部分木と連結成分
 
@@ -415,7 +486,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 
 - 辺リストなしの構築は $O(n)$、辺リストつきは $O(n + m)$（$m$ は辺の数）です。空間は $O(n)$ です。
 - `size` と、作用なしの型の `get` は $O(1)$ です。そのほかの操作は、いずれも償却 $O(\log n)$ です。作用ありの型の `get` も同じです。`path_prod`, `edge_side_prod` も償却 $O(\log n)$ です。
-- 辺リストで構築すると、全辺が仮想辺の状態から始まるので、最初の 1 操作に $O(n)$ かかることがあります。構築から $q$ 回の操作までの合計は $O((n + q)\log(n + 1))$ です。
+- 辺リストで構築して通常の補助木で始めると、全辺が仮想辺の状態から始まるので、最初の 1 操作に $O(n)$ かかることがあります。上の「辺リストから作った 1 本の木の高速な処理」で始めた場合、移行前の各操作は償却 $O(\log n)$ です（経路を伸ばすときの `vector` の再確保は単発の $O(n)$）。通常の補助木への移行は全体で高々 1 回で、$O(n)$ かかります。最初の操作とは限りません。どちらでも、構築から $q$ 回の操作までの合計は $O((n + q)\log(n + 1))$、空間は $O(n)$ です。
 - 償却なので、1 回ごとの時間は保証されません。操作列全体で見積もってください。
 - `op`, `e`, `mapping`, `composition`, `inverse` と、`S`, `F` のコピーは、定数時間と仮定します。`std::string` のように大きさが変わる型では、その分が掛かります。
 
@@ -433,7 +504,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 
 - 頂点数を渡すコンストラクタの引数は `int` です。`n < 0` のとき、またはベクトル版で `values.size() > INT_MAX` のとき、`std::length_error` を投げます。`int` に収まらない値は、`int` 引数への変換の時点で検出できないため、呼ぶ前に範囲を確認してください。
 - 値は頂点にしか持てません。辺に値を持たせたいときは、辺ごとに頂点を 1 つ足して、辺を $u$–（辺の頂点）–$v$ とつなぎ、その頂点に値を持たせます。
-- 操作は再帰せず、木の深さに比例するスタックも要らないので（`path_prod` が使うのは定数長の配列 2 本だけです）、長さ $2 \times 10^5$ の鎖のような深い木でも使えます。
+- 通常の splay 操作は再帰しません。簡易な表現の平衡木の構築や連結は $O(\log n)$ の深さで再帰し、親をたどる固定長の配列も使いますが、元の木の深さに比例するスタックは使いません。長さ $2 \times 10^5$ の鎖のような深い木でも使えます。
 - 参照だけの関数も内部の構造を書き換えるので、同じ木を複数スレッドから同時に使わないでください。
 
 ## アルゴリズム
@@ -448,9 +519,29 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 - **`edge_side_prod`（作用なしの型）**: 隣り合う 2 点の補助木の関係から、短い親列の上で反転を追跡し、片側の積を直接求めます。必要なら、全体の積と逆元を使って反対側の積にします。親列が長いときは、従来どおり `expose` を使います。作用つきの型は常に `expose` を使います。
 - **`set`**: 作用も逆元もない型で補助木が浅ければ、`v` の値を書き換えて、親の側へ積を計算し直すだけです。構造は変わりません。浅くないとき、逆元つきの型（仮想辺に積を持つ）、作用つきの型は、従来どおり splay や `expose` で反映します。
 
+### 辺リストから作った 1 本の木の簡易表現
+
+「辺リストから作った 1 本の木の高速な処理」の条件を満たす木は、`link_cut_tree_detail::CompactTree` で始めます。上の splay 木と優先パスは、移行するまで作りません。
+
+- **構築**: 葉から順に辺を剥がして、各頂点の親を決めます。最後に残った辺の両側で、最後に剥がれた子をたどると、直径が得られます。
+- **形**: 経路を持つ木では、直径の 1 本の経路を、連続した頂点を葉にまとめた平衡木で持ちます（非可換な積では両方向の積を持ちます）。経路上の頂点は隣り合う頂点を覚え、枝の頂点は親を直接たどります。親配列だけの木は、各頂点の親だけを持ちます。
+- **逆元つきの型**: 型は可換群で、積 `op` と逆元 `inverse` で管理します。枝の頂点は、自身を根とする部分木の積を持ちます。経路上の頂点は、自身と、経路に含まれない枝の積を持ち、平衡木の葉にもその積を載せます。親配列全体の積は、公開上の根とは別の、内部の固定の根 `center` に持ちます。
+  - 辺の子側の部分木の積は、子が持つ値そのものです。
+  - 親側の積は、全体の積に子側の積の逆元を合成して求めます。全体の積は、平衡木全体の積（親配列だけなら `center` の積）です。
+  - 経路上の隣り合う 2 頂点の辺は、平衡木の一部の積で求まります。
+  - `component_prod` は全体の積です。一方、経路上の頂点だけの値の積は取り出せないので、経路を持つ木での `prod`, `path_prod` は、通常の補助木へ移ってから求めます。
+- **切断と再連結**: `cut` は、辺と切断の位置を覚えるだけで、構造は変えません。経路を持つ木では、経路上の辺だけを受け付け、枝の辺は移行して通常の補助木で切ります。次が `link_unchecked` なら、経路では平衡木を切断の位置で分けて、新しい辺でつなぎ直します。親配列では、切り離した部分木の親の向きを付け替えます。新しい辺の両端が、分けた 2 本の経路の端になるように、経路の端を縮めたり（縮めた部分は枝になります）、端につながる短い枝を経路に取り込んで伸ばしたりします。経路の延長は、初期の経路と累積の追加数を合わせて $n$ 頂点までです。超えるときは通常の補助木へ移ります。
+- **打ち切り**: 親を直接たどる列は 512 頂点まで、経路の端の調整は 16 頂点以内の枝までです。超えたとき、または「仕様と注意」の同名の節に挙げた、対応しない問い合わせや形が来たときは、通常の補助木へ移ります。
+- **移行**: その時点の値と辺から、通常の補助木を線形時間で作ります。切断中なら、この補助木で `cut` をやり直し、そうでなければ今の根を `make_root` で設定します。値、根、辺は移行の前後で変わりません。
+
 ## Verify
 
 - Library Checker「Dynamic Tree Vertex Add Path Sum」: `LinkCutTreeSum<long long>` で、辺リストつきのコンストラクタ `LinkCutTreeSum<long long> tree(a, edges)` による構築、`cut` と `link_unchecked` による辺の張り替え、`set` による加算、`path_prod` による経路和を行います（`tests/verify/link_cut_tree/dynamic_tree_vertex_add_path_sum.test.cpp`）。
-- Library Checker「Dynamic Tree Vertex Add Subtree Sum」: `LinkCutTreeGroup<long long, add, zero, neg>` を辺リストつきで構築し、頂点の加算と辺の張り替えを行い、頂点 `v` の親を `p` とした部分木の和を `edge_side_prod(p, v)` で求めます（`tests/verify/link_cut_tree/dynamic_tree_vertex_add_subtree_sum.test.cpp`）。
-- Library Checker「Dynamic Tree Vertex Set Path Composite」: 非可換な `LinkCutTree<Affine, op, e>` を辺リストつきで構築し、頂点の 1 次関数（ModInt の係数）を `set` で書き換え、`path_prod(u, v)` で経路に沿った合成を求めます（`tests/verify/link_cut_tree/dynamic_tree_vertex_set_path_composite.test.cpp`）。
+- Library Checker「Dynamic Tree Vertex Add Subtree Sum」: `Sum` を `monoid::Sum<long long>` の別名とし、その `Sum::op`, `Sum::e` と、符号を反転する `neg` で `LinkCutTreeGroup<long long, Sum::op, Sum::e, neg>` を辺リストつきで構築します。`cut` と `link_unchecked` による辺の張り替えと、`set` による加算を行い、頂点 `v` の親を `p` とした部分木の和を `edge_side_prod(p, v)` で求めます（`tests/verify/link_cut_tree/dynamic_tree_vertex_add_subtree_sum.test.cpp`）。
+- Library Checker「Dynamic Tree Vertex Set Path Composite」: 非可換な `LinkCutTree<Affine, op, e>` を辺リストつきで構築し、`cut` と `link_unchecked` による辺の張り替え、頂点の 1 次関数（ModInt の係数）を `set` で書き換える操作、`path_prod(u, v)` による経路に沿った合成を行います（`tests/verify/link_cut_tree/dynamic_tree_vertex_set_path_composite.test.cpp`）。
 - 回帰テスト: `tests/link_cut_tree.cpp`（頂点数 31, 63, 64, 65, 129, 500 の鎖で、非可換な文字列連結と `LinkCutTreeSum` の `path_prod` を愚直な計算と照合。`make_root` と `set` を混ぜ、`path_prod` の直接集計と `expose` への切り替えの境界を跨ぐ。`prod` も一部で照合。頂点数 1, 2, 9, 31 の森に対するランダムな操作列を、隣接行列で持つ愚直な森と照合。`link` と `cut` の成否（`link_unchecked` は `void` で成否を返さないので、異なる成分の連結になることを確認）、`set`, `apply`, `prod`（非可換な文字列では両方向）、`path_prod`（実行の前後で根が変わらないことも確認）、`subtree_prod`, `edge_side_prod`（両方向、根が変わらないこと）、`component_prod`、`make_root` の後の `root`, `depth`, `parent`, `lca`、`connected`, `dist`, `jump`, `get` を確認。値なしの `LinkCutTree<>`、作用・逆元つきの可換な和、文字ごとのアフィン変換を作用に持つ非可換な文字列連結の 3 種類を使う。長さ $2 \times 10^5$ の鎖で、両向きの `apply`、`jump`、`subtree_prod`、`cut`、`component_prod`、および `LinkCutTreeSum` の `link` と `cut` の失敗時の挙動を確認。辺リストからの構築は、値なし・値ありで頂点 7 の小さな森を作り、`dist`, `connected`, `component_prod`, `make_root` 後の `apply`, `path_prod`, `edge_side_prod` を確認し、閉路を含む辺リストで `std::invalid_argument` が投げられることも確認）。
+- 回帰テスト（辺リストから作った 1 本の木の高速な処理）: `tests/link_cut_tree.cpp` の次の 4 つ。`changing_paths`, `changing_branches`, `stretch_ends` は、遅延作用つきの型が常に通常の補助木で処理されることを使い、それに同じ操作列を行った結果と照合します。`conversion_limits` は、固定の期待値と照合します。
+  - `changing_paths`: 頂点数 127, 128, 261, 1025, 8193。長い 1 本の経路の両端に、頂点数 3 と 5 の枝がある木を、辺の順をシャッフルして作ります。経路の途中の辺を外し、2 つの部分の向きを選んでつなぎ直す操作を 512 回繰り返し、`set` の後の `get`, `root` と、`path_prod`, `prod`（`LinkCutTreeGroup` では `edge_side_prod` の両方向と `component_prod`）を照合します。最後に、経路の内部への接続、その後の `parent`, `connected`, `link`, `dist`、通常の補助木への移行後の挙動も確認します。型は `LinkCutTreeSum`、`LinkCutTreeGroup`、非可換な文字列連結（頂点数 1000 未満のみ）です。127 は高速な処理の条件（頂点数 128 以上）を満たさない場合、128 は境界です。
+  - `changing_branches`: 頂点 $v$ の親が $\lfloor (v-1)/2 \rfloor$ である頂点数 512 の木（直径が短い）。葉ではない頂点とその子からなる小さな部分木を、別の頂点の下へ付け替えるたびに、`root`, `set`, `path_prod`, `edge_side_prod` の両方向を照合します。また、切断だけして連結せずに問い合わせる場合と、コピーした森の独立性、重複した辺（閉路）を含む辺リストで `std::invalid_argument` が投げられることも確認します。
+  - `stretch_ends`: 頂点数 300。頂点 0 から 296 までの 297 頂点の経路と、頂点 4 につく 3 頂点の枝からなる木で、辺 150-151 を外して経路の端 296 と枝の先 299 をつなぎます。経路の端を縮めて、枝を取り込む操作になります。`LinkCutTreeSum` の `path_prod`、`LinkCutTreeGroup` の `edge_side_prod` の両方向、`root` を全頂点で照合し、最後に `cut(297, 4)` で非連結になることを確認します。
+  - `conversion_limits`: 頂点数 128 の鎖（境界）。`LinkCutTreeSum` を `(n, edges)` で作り（値は単位元）、`set`、`path_prod`、`cut` の直後の `link_unchecked`、`root` を確認します。`LinkCutTreeGroup` は、`connected` が真で `link` が失敗すること、`subtree_prod` が `r == v` と隣接する組で根を変えて答えること、切断中のコピーを別々に操作しても元の森に影響しないことを確認します。さらに、端の枝を取り込む容量を超える付け替えで通常の補助木へ移った後も、`root`, `edge_side_prod`, `path_prod`, `dist`, `component_prod` が付け替え後の木と一致することを確認します。
