@@ -1,0 +1,48 @@
+name: FPS measurements
+on:
+  push:
+    branches: [measure/fps-compare-1229]
+    paths: ['.github/workflows/measure-fps.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Run comparisons
+        run: |
+          python3 - <<'PY'
+          import time, urllib.parse, json, http.client, re, collections
+          def get(path, **params):
+              url = "/" + path + (("?" + urllib.parse.urlencode(params)) if params else "")
+              for n in range(4):
+                  time.sleep(.16+n*2)
+                  con = http.client.HTTPSConnection("v3.api.judge.yosupo.jp", timeout=20)
+                  try:
+                      con.request("GET",url)
+                      r=con.getresponse()
+                      if r.status==200: return json.loads(r.read())
+                  except (OSError,http.client.HTTPException,ValueError): pass
+                  finally: con.close()
+              raise RuntimeError("Query unavailable")
+          def ms(v): return round(v["time"]*1000)
+          def detail(v): return get("submissions/"+str(v["id"]))
+          def top(p,limit=1000,skip=0): return get("submissions",problem=p,status="AC",order="+time",limit=limit,skip=skip)
+          names=["inv_of_formal_power_series","log_of_formal_power_series","sqrt_of_formal_power_series","pow_of_formal_power_series","exp_of_formal_power_series","polynomial_taylor_shift","division_of_polynomials","product_of_polynomial_sequence"]
+          for p in names:
+              fastest=top(p,100)["submissions"]
+              v=next(v for v in fastest if v["is_latest"])
+              obj=detail(v)
+              s=obj["source"]
+              print("PROFILE",p,ms(v),v["lang"],len(s),[(ms(x),x["lang"]) for x in fastest[:5]])
+              print("CASES",sorted([(ms(x),x.get("case","")) for x in obj.get("case_results",[])],reverse=True)[:7])
+              print("FEATURES",[(x,s.count(x)) for x in ["avx512","m512","m256","avx2","mmap","fread","montgom","Montgom","butterfly","ntt","NTT","pragma","thread","fork(","fwrite","asm(","reciprocal","_mul","scanf","constexpr","__int128"] if x in s])
+              defs=re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\([^;{}]*?\)\s*(?:const\s*)?(?:noexcept\s*)?\{",s)
+              print("ROUTINES",list(dict.fromkeys(x for x in defs if x not in ("if","for","while","switch","else","return")))[-70:])
+              print("PARAMETERS",re.findall(r"(?:constexpr|const int|const size_t|#define)\s+(\w+\s*(?:=|\s)\s*[\d<>()* +\-]{1,20})[;\n,]",s)[-24:])
+          PY
