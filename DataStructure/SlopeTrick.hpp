@@ -19,23 +19,20 @@ class SlopeTrick {
         std::vector<T> heap, edge;
         T offset{}, endpoint{};
         // 優先順のまま追記できる間は先頭を進めるだけでよい。
-        // extra はまだ配列に書き込んでいない末尾と同じ値の個数。
-        std::size_t first = 0, extra = 0;
-        bool ordered = true, has_endpoint = false, paired = true;
+        std::size_t first = 0;
+        bool ordered = true, has_endpoint = false;
 
         static bool better(T a, T b) { return Left ? a > b : a < b; }
         bool empty() const { return !has_endpoint; }
-        std::size_t size() const {
-            return (heap.size() - first + extra) * (paired ? 2 : 1) + edge.size() + has_endpoint;
-        }
+        std::size_t size() const { return heap.size() - first + edge.size() + has_endpoint; }
         T top() const { return endpoint + offset; }
         void clear() {
             heap.clear();
             edge.clear();
             has_endpoint = false;
             offset = T{};
-            first = extra = 0;
-            ordered = paired = true;
+            first = 0;
+            ordered = true;
         }
         void reserve(std::size_t n) {
             heap.reserve(n);
@@ -65,37 +62,13 @@ class SlopeTrick {
             heap.erase(heap.begin(), heap.begin() + first);
             first = 0;
         }
-        void flush_extra() {
-            if (extra) {
-                if (first * 2 >= heap.size()) compact();
-                const T last = heap.back();
-                heap.insert(heap.end(), extra, last);
-                extra = 0;
-            }
-        }
         void as_heap() {
             // 整列済みの列はそのままヒープになる。以降は通常の上下動を使う。
             if (first) compact();
             ordered = false;
         }
-        // add_abs だけならヒープの 1 要素を常に同じ座標の 2 個分として扱える。
-        // 単独の折れ点が必要になったときだけ、未消費の部分を 1 度展開する。
-        void unpair() {
-            paired = false;
-            if (heap.empty()) return;
-            flush_extra();
-            if (first) compact();
-            const auto n = heap.size();
-            heap.resize(n * 2);
-            for (auto i = n; i-- > 0;) heap[2 * i + 1] = heap[2 * i] = heap[i];
-            if (!ordered) heapify();
-        }
-        void heapify() {
-            for (auto i = (heap.size() + 2) / 4; i > 0; --i) down(i - 1, heap[i - 1]);
-        }
         void push_heap(T x) {
             if (ordered) {
-                flush_extra();
                 if (heap.empty() || !better(x, heap.back())) {
                     heap.push_back(x);
                     return;
@@ -103,16 +76,7 @@ class SlopeTrick {
                 as_heap();
             }
             std::size_t i = heap.size();
-            if (!i) {
-                heap.push_back(x);
-                return;
-            }
-            // 最初の 1 段は親子の両方を決め、配列末尾への書き込みを 1 回にする。
-            const auto parent = (i - 1) / 4;
-            const T y = heap[parent];
-            heap.push_back(better(x, y) ? y : x);
-            x = better(x, y) ? x : y;
-            i = parent;
+            heap.push_back(x);
             while (i) {
                 const auto p = (i - 1) / 4;
                 if (!better(x, heap[p])) break;
@@ -129,19 +93,9 @@ class SlopeTrick {
         void push(T x) {
             const T key = x - offset;
             if (!has_endpoint || !better(endpoint, key)) push_top(x);
-            else {
-                if (paired) unpair();
-                push_heap(key);
-            }
+            else push_heap(key);
         }
         void replace_heap(T key) {
-            if (ordered && !better(key, heap.back()) && !better(heap.back(), key)) {
-                // 先頭は key より優先されるので、末尾を残したまま 1 個進められる。
-                ++first;
-                ++extra;
-                return;
-            }
-            flush_extra();
             if (ordered && !better(key, heap.back())) {
                 ++first;
                 if (first * 2 >= heap.size()) compact();
@@ -159,107 +113,32 @@ class SlopeTrick {
             const bool from_edge = !edge.empty() && better(edge.back(), key);
             const T next = from_edge ? edge.back() : key;
             if (!heap.empty() && better(heap[first], next)) {
-                if constexpr (!Twice) {
-                    if (paired) unpair();
-                }
                 endpoint = heap[first];
-                if constexpr (Twice) {
-                    // 片方だけを端点にし、同じ値のもう片方はスタックの末尾に置く。
-                    if (paired) edge.push_back(endpoint);
-                }
                 replace_heap(key);
             } else if (from_edge) {
                 endpoint = edge.back();
                 edge.pop_back();
-                if constexpr (!Twice) {
-                    if (paired) unpair();
-                }
                 push_heap(key);
             } else {
                 endpoint = key;
                 if constexpr (Twice) edge.push_back(key);
                 return;
             }
-            if constexpr (Twice) {
-                if (!paired) push_heap(key);
-            }
-        }
-
-        // 単調な列は、寄与が正になる範囲だけを足す。
-        Sum eval(T x, Sum ans) const {
-            auto cost = [&](T a) -> Sum { return Left ? Sum(a) - Sum(x) : Sum(x) - Sum(a); };
-            auto active = [&](T a) { return better(a + offset, x); };
-            ans += cost(top());
-            if (!edge.empty() && active(edge.back())) {
-                auto it = std::partition_point(edge.rbegin(), edge.rend(), active);
-                for (auto p = it.base(); p != edge.end(); ++p) ans += cost(*p + offset);
-            }
-            if (heap.empty() || !active(heap[first])) return ans;
-            auto end = heap.size();
-            if (ordered && !active(heap.back()))
-                end = std::partition_point(heap.begin() + first, heap.end(), active) - heap.begin();
-            if (extra && active(heap.back())) {
-                const auto d = cost(heap.back() + offset);
-                for (std::size_t i = 0; i < extra; ++i) {
-                    ans += d;
-                    if (paired) ans += d;
-                }
-            }
-            if (paired) {
-                for (auto i = first; i < end; ++i) {
-                    const T a = heap[i] + offset;
-                    // 2 倍した差だけが Sum を超え得るので、最小値から 1 個ずつ足す。
-                    const auto d = cost(better(a, x) ? a : x);
-                    ans += d;
-                    ans += d;
-                }
-            } else {
-                for (auto i = first; i < end; ++i) {
-                    const T a = heap[i] + offset;
-                    ans += cost(better(a, x) ? a : x);
-                }
-            }
-            return ans;
+            if constexpr (Twice) push_heap(key);
         }
 
         template<class F>
         void each(F f) const {
-            if (paired) {
-                for (auto i = first; i < heap.size(); ++i) {
-                    const T a = heap[i] + offset;
-                    f(a);
-                    f(a);
-                }
-            } else {
-                for (auto i = first; i < heap.size(); ++i) f(heap[i] + offset);
-            }
-            for (std::size_t i = 0; i < extra; ++i) {
-                f(heap.back() + offset);
-                if (paired) f(heap.back() + offset);
-            }
+            for (auto i = first; i < heap.size(); ++i) f(heap[i] + offset);
             if (has_endpoint) f(endpoint + offset);
             for (T a : edge) f(a + offset);
         }
-        // 自己マージでも両方を読み終えてから元の格納先を更新する。
-        void join(const Side& g) {
-            std::vector<T> data(size() + g.size());
-            auto out = data.begin();
-            auto append = [&](T a) { *out++ = a; };
-            each(append);
-            g.each(append);
-            clear();
-            heap.swap(data);
-            finish_build();
-        }
         void build(const T* data, std::size_t n) {
             clear();
+            ordered = false;
+            if (!n) return;
             heap.assign(data, data + n);
-            finish_build();
-        }
-        void finish_build() {
-            if (heap.empty()) return;
-            ordered = paired = false;
-            heapify();
+            for (auto i = (n + 2) / 4; i > 0; --i) down(i - 1, heap[i - 1]);
             endpoint = heap.front();
             has_endpoint = true;
             const T last = heap.back();
@@ -284,33 +163,23 @@ class SlopeTrick {
         return true;
     }
 
-    // 最小区間が離れているときだけ、内側の 2 集合を分け直す。
+    // 同程度の大きさなら全折れ点を一度に分割する。
     void merge_bulk(const SlopeTrick& g) {
-        auto before = [](const SlopeTrick& p, const SlopeTrick& q) {
-            return !p.right.empty() && !q.left.empty() && p.right.top() < q.left.top();
-        };
-        const bool reverse = before(g, *this);
-        if (!reverse && !before(*this, g)) {
-            minimum += g.minimum;
-            left.join(g.left);
-            right.join(g.right);
-            return;
-        }
         const auto k = left.size() + g.left.size();
-        std::vector<T> a(size() + g.size());
-        auto out = a.begin();
-        auto append = [&](T x) { *out++ = x; };
-        const auto& p = reverse ? g : *this;
-        const auto& q = reverse ? *this : g;
-        p.left.each(append);
-        q.left.each(append);
-        p.right.each(append);
-        q.right.each(append);
-        // p の左と q の右は、分割後も必ずその側に置ける。
-        std::nth_element(a.begin() + p.left.size(), a.begin() + k,
-                         a.begin() + k + p.right.size());
-        const T x = a[k];
-        minimum = eval(x) + g.eval(x);
+        std::vector<T> a;
+        a.reserve(size() + g.size());
+        auto append = [&](T x) { a.push_back(x); };
+        left.each(append);
+        g.left.each(append);
+        right.each(append);
+        g.right.each(append);
+        if (k && k < a.size()) {
+            std::nth_element(a.begin(), a.begin() + k, a.end());
+            const T x = a[k]; // 和の最小点の一つ
+            minimum = eval(x) + g.eval(x);
+        } else {
+            minimum += g.minimum;
+        }
         left.build(a.data(), k);
         right.build(a.data() + k, a.size() - k);
     }
@@ -334,9 +203,13 @@ public:
                 right.empty() ? std::nullopt : std::optional<T>(right.top())};
     }
     Sum eval(T x) const {
-        if (!left.empty() && x < left.top()) return left.eval(x, minimum);
-        if (!right.empty() && right.top() < x) return right.eval(x, minimum);
-        return minimum;
+        Sum ans = minimum;
+        if (!left.empty() && x < left.top()) {
+            left.each([&](T a) { if (x < a) ans += Sum(a) - Sum(x); });
+        } else if (!right.empty() && right.top() < x) {
+            right.each([&](T a) { if (a < x) ans += Sum(x) - Sum(a); });
+        }
+        return ans;
     }
 
     void add_all(Sum c) { minimum += c; }
@@ -366,8 +239,8 @@ public:
     // f += g。別オブジェクトの g は零関数に戻す。
     void merge(SlopeTrick& g) {
         if (this == &g) {
-            if (size()) merge_bulk(g);
-            else minimum += minimum;
+            auto copy = g;
+            merge(copy);
             return;
         }
         if (size() < g.size()) std::swap(*this, g);
