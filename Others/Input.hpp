@@ -68,7 +68,7 @@ struct Reader {
 
     template <class... Args>
     bool one(std::tuple<Args...>& t) const {
-        return std::apply([this](auto&... xs) { return many(xs...); }, t);
+        return std::apply([&](auto&... xs) { return many(xs...); }, t);
     }
 
     template <class Bit>
@@ -173,6 +173,8 @@ namespace contest_io_detail {
 #ifdef INPUT_FASTIO
 template<>
 struct DefaultIO<void> {
+    static constexpr bool fast = true;
+
     template<class... Args>
     static bool read(Args&... xs) {
         ::input::read(xs...);
@@ -203,6 +205,15 @@ struct DefaultIO<void> {
 };
 #endif
 
+template<class T>
+void put(const T& x) {
+#ifdef INPUT_FASTIO
+    DefaultIO<>::put(x);
+#else
+    std::cout << x;
+#endif
+}
+
 // 空の配列や tuple の前後に余分な空白を入れない。
 struct Line {
     bool first = true;
@@ -211,11 +222,7 @@ struct Line {
     void append(const T& x) {
         if (!first) put(' ');
         first = false;
-#ifdef INPUT_FASTIO
         contest_io_detail::put(x);
-#else
-        std::cout << x;
-#endif
     }
     template<class T, class Alloc>
     void append(const std::vector<T, Alloc>& v) {
@@ -232,7 +239,7 @@ struct Line {
     }
     template<class... Args>
     void append(const std::tuple<Args...>& t) {
-        std::apply([this](const auto&... xs) { (append(xs), ...); }, t);
+        std::apply([&](const auto&... xs) { (append(xs), ...); }, t);
     }
 };
 

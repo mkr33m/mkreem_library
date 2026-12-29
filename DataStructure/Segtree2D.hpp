@@ -151,7 +151,7 @@ public:
     static Segtree2D read(int h, int w, std::istream& in = std::cin) {
         return Segtree2D(h, w, [&](int, int) {
             S x{};
-            contest_io_detail::read_from(in, x);
+            if (!contest_io_detail::read_fast(in, x)) in >> x;
             assert(in);
             return x;
         });

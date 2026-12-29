@@ -5,43 +5,34 @@
 
 namespace contest_io_detail {
 
-// Input.hpp を使わない単体利用では、従来通り標準ストリームを使う。
-// IO の決定を呼び出しの実体化まで遅らせ、ヘッダーの順序に依存させない。
+// Input.hpp の高速版だけが特殊化する。IO の決定を関数の実体化まで遅らせる。
 template<class = void>
 struct DefaultIO {
-    template<class... Args>
-    static bool read(Args&... xs) {
-        return static_cast<bool>((std::cin >> ... >> xs));
-    }
-
-    template<class T>
-    static void put(const T& x) {
-        std::cout << x;
-    }
+    static constexpr bool fast = false;
 };
 
-struct DefaultReader {
-    template<class... Args, class IO = DefaultIO<>>
-    bool read(Args&... xs) const {
-        return IO::read(xs...);
-    }
-};
-
+// 戻り値は高速版で処理したかどうか。成功・失敗は従来通り in の状態で調べる。
+// 通常版の演算子は各ライブラリの定義位置から探す。
 template<class T, class IO = DefaultIO<>>
-bool read_from(std::istream& in, T& x) {
-    if (&in == &std::cin) return IO::read(x);
-    return static_cast<bool>(in >> x);
+bool read_fast(std::istream& in, T& x) {
+    if constexpr (IO::fast) {
+        if (&in == &std::cin) {
+            IO::read(x);
+            return true;
+        }
+    }
+    return false;
 }
 
 template<class T, class IO = DefaultIO<>>
-void put(const T& x) {
-    IO::put(x);
-}
-
-template<class T, class IO = DefaultIO<>>
-void write_to(std::ostream& os, const T& x) {
-    if (&os == &std::cout) IO::put(x);
-    else os << x;
+bool write_fast(std::ostream& os, const T& x) {
+    if constexpr (IO::fast) {
+        if (&os == &std::cout) {
+            IO::put(x);
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace contest_io_detail

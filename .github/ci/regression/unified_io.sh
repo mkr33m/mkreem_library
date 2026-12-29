@@ -20,7 +20,9 @@ numbers = " ".join(map(str, range(-15000, 15000)))
 1 2 5000000000
 2 3 3
 3
+1 2
 .#
+1267650600228229401496703205376
 1 2 3 4
 5 6
 a ba
@@ -31,6 +33,7 @@ a ba
 Yes
 No
 .#
+1267650600228229401496703205376
 10 11
 3
 [2, 4)
@@ -53,6 +56,7 @@ check_io() {
 check_io g++
 check_io g++ -include Others/FastIO.hpp -DINPUT_FASTIO
 check_io clang++ -include Others/FastIO.hpp -DINPUT_FASTIO -DINPUT_FIRST
+check_io clang++ -include Others/FastIO.hpp -DINPUT_FASTIO
 
 # 提出用に Graph.hpp が先に展開されても、INT と辺入力は同じバッファを読む。
 python3 tools/submission.py tests/verify/connectivity_geometry/scc.test.cpp > "$work/bundle.cpp"

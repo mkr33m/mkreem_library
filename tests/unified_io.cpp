@@ -8,11 +8,11 @@
 #endif
 #include "../Graph/Tree.hpp"
 #include "../String/AhoCorasick.hpp"
+#include "../default_includes.hpp"
 #include "../String/Grid.hpp"
 #include "../DataStructure/PrefixSum2D.hpp"
 #include "../DataStructure/Segtree2D.hpp"
 #include "../DataStructure/RangeSet.hpp"
-#include "../default_includes.hpp"
 
 int add_int(int a, int b) { return a + b; }
 int zero() { return 0; }
@@ -40,6 +40,9 @@ int main() {
     out(tree.get_parent(i), tree.get_weighted_depth(i));
     yesno(i == 2);
     yesno(false);
+    Tree<> parents(n);
+    parents.read_parents();
+    assert(parents.get_parent(2) == 1 && parents.get_depth(2) == 2);
 
     std::istringstream other("xy 11 12");
     Grid<char> grid(1, 2);
@@ -49,6 +52,14 @@ int main() {
     assert(os.str() == "x y\n");
     assert(grid.read());
     grid.print();
+    Grid<__int128_t> wide(1, 1);
+    assert(wide.read());
+    wide.print();
+    std::istringstream wide_in("-123");
+    assert(wide.read(wide_in));
+    std::ostringstream wide_out;
+    wide.write(wide_out);
+    assert(wide_out.str() == "-123\n");
     using Table = Segtree2D<int, add_int, zero>;
     assert(Table::read(1, 1, other).all_prod() == 11);
     assert(PrefixSum2D<>::read(1, 1, other).total() == 12);

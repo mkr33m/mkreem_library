@@ -11,11 +11,7 @@ int main() {
     int n, q;
     std::cin >> n >> q;
     Tree<> t(n);
-    for (int v = 1, p; v < n; ++v) {
-        std::cin >> p;
-        t.add_directed_edge(p, v);
-    }
-    t.build();
+    t.read_parents(0, true);
     EulerTourIndex index(t);
     LCA lca(t);
     VirtualTree vt;

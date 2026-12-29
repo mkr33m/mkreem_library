@@ -342,7 +342,7 @@ public:
         assert(!built);
         std::string s;
         for (int i = 0; i < id_count(); ++i) {
-            contest_io_detail::DefaultReader{}.read(s);
+            if (!contest_io_detail::read_fast(std::cin, s)) std::cin >> s;
             add(s, i);
         }
         build();

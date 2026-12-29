@@ -45,7 +45,13 @@ private:
     std::vector<std::vector<Edge>> G;
 
 protected:
-    using DefaultReader = contest_io_detail::DefaultReader;
+    struct DefaultReader {
+        template<class... Args, class IO = contest_io_detail::DefaultIO<>>
+        bool read(Args&... xs) const {
+            if constexpr (IO::fast) return IO::read(xs...);
+            else return static_cast<bool>((std::cin >> ... >> xs));
+        }
+    };
 
     // 旧 read の引数に渡される int や bool を読み取り器と誤認しない。
     template<class Reader>

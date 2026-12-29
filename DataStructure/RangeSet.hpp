@@ -766,12 +766,15 @@ public:
         return result;
     }
     void output() const {
+        auto put = [](const auto& x) {
+            if (!contest_io_detail::write_fast(std::cout, x)) std::cout << x;
+        };
         for (auto [l, r] : *this) {
-            contest_io_detail::put('[');
-            contest_io_detail::put(+l);
-            contest_io_detail::put(", ");
-            contest_io_detail::put(+r);
-            contest_io_detail::put(")\n");
+            put('[');
+            put(+l);
+            put(", ");
+            put(+r);
+            put(")\n");
         }
     }
 };

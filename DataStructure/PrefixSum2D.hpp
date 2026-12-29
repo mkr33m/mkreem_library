@@ -116,7 +116,7 @@ public:
     static PrefixSum2D read(int h, int w, std::istream& in = std::cin) {
         return PrefixSum2D(h, w, [&](int, int) {
             T x{};
-            contest_io_detail::read_from(in, x);
+            if (!contest_io_detail::read_fast(in, x)) in >> x;
             assert(in);
             return x;
         });
