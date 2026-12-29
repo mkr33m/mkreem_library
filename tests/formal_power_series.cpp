@@ -175,7 +175,45 @@ void check_product() {
     assert(acc.finish().empty());
 }
 
+template<class M>
+void batched_product() {
+    using F = FPS<M>;
+    typename F::Product acc;
+    F ref{1};
+    for (int i = 1; i <= 1024; ++i) {
+        F f{M(-1), M(-1)};
+        if (i > 512) f = F{M(rng()), M(rng())};
+        if (i % 2) acc.push(f);
+        else {
+            std::uint32_t raw[]{std::uint32_t(f[0].val()), std::uint32_t(f[1].val())};
+            acc.push_reduced(raw, 2);
+        }
+        ref = product(ref, f, int(ref.size()) + 1);
+        if (i == 31 || i == 32 || i == 33 || i == 127 || i == 128 || i == 129 ||
+            i == 255 || i == 256 || i == 257 || i == 512 || i == 1024)
+            assert(acc.finish() == ref);
+    }
+    // 変換済みの片方だけがある場合、両方がある場合、最高次の折り返しを比べる。
+    for (auto degrees : {std::vector<int>{64, 64, 64, 64}, {33, 34, 63, 64}, {128, 64, 64},
+                         {64, 64, 128}, {1, 3, 1, 1, 7, 1, 6, 1, 1, 1, 5}}) {
+        typename F::Product mix;
+        F expected{1};
+        for (int d : degrees) {
+            F f(d + 1);
+            for (auto& x : f) x = rng();
+            if (d == 34) f.back() = 0;
+            expected = product(expected, f, int(expected.size()) + d);
+            mix.push(f);
+            assert(mix.finish() == expected);
+        }
+    }
+}
+
 int main() {
+    batched_product<ModInt998244353>();
+    batched_product<ModInt1000000007>();
+    batched_product<StaticModInt<257>>();
+    batched_product<StaticModInt<167772161>>();
     check_product<ModInt998244353>();
     check_product<ModInt1000000007>();
     check_product<StaticModInt<1004535809>>();
@@ -223,6 +261,11 @@ int main() {
         assert(a.exp().log() == a);
         auto [q, rem] = (a * b + a.pre(n - 1)).divmod(b);
         assert(q == a && rem == a.pre(n - 1));
+    }
+    F::Product acc;
+    for (int i = 1; i <= 16384; ++i) {
+        acc.push(F{1, 1});
+        if (i == 8192 || i == 16384) assert(acc.finish() == F({1, 1}).pow(i, i + 1));
     }
     F dense(16385);
     for (auto& x : dense) x = rng();

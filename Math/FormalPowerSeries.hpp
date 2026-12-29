@@ -774,8 +774,65 @@ public:
 
         // 一次因子は 32 個ずつ平衡木でまとめる。余りは小さい積の次数をそろえるのに使う。
         static constexpr bool batch = p && p <= 1000000007;
-        std::array<U, 64> linears{};
+        std::array<U, 512> linears{};
         int count = 0;
+
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
+        // 4 本の独立な積を 64 bit の列に置き、各段ごとに Montgomery 還元する。
+        template<int D>
+        __attribute__((target("avx2"))) static void stage(__m256i* x) {
+            using X = __m256i;
+            constexpr U inv = [] {
+                U r = p;
+                for (int i = 0; i < 5; ++i) r *= 2u - r * p;
+                return r;
+            }();
+            const X m = _mm256_set1_epi32(p), m2 = _mm256_set1_epi32(2 * p);
+            const X pinv = _mm256_set1_epi32(inv);
+            for (int l = 0; l < 128; l += 4 * D) {
+                X* a = x + l;
+                X* b = a + 2 * D;
+                X t[2 * D + 1]{};
+                for (int i = 0; i <= D; ++i) {
+                    // 12p² + 2^32 p < 2^64。上位 32 bit だけから p の倍数を除く。
+                    if constexpr (D == 32) {
+                        if (i == 12 || i == 24) for (int k = i; k < i + D; ++k) {
+                            X u = _mm256_srli_epi64(t[k], 32);
+                            u = _mm256_min_epu32(u, _mm256_sub_epi32(u, m2));
+                            u = _mm256_min_epu32(u, _mm256_sub_epi32(u, m));
+                            t[k] = _mm256_blend_epi32(t[k], _mm256_slli_epi64(u, 32), 0xaa);
+                        }
+                    }
+                    for (int k = 0; k < D; ++k)
+                        t[i + k] = _mm256_add_epi64(t[i + k], _mm256_mul_epu32(a[i], b[k]));
+                    t[i + D] = _mm256_mul_epu32(a[i], b[D]);
+                }
+                for (int i = 0; i <= 2 * D; ++i) {
+                    X q = _mm256_mul_epu32(_mm256_mul_epu32(t[i], pinv), m);
+                    X h = _mm256_srli_epi64(t[i], 32);
+                    if constexpr (D >= 16) h = _mm256_min_epu32(h, _mm256_sub_epi32(h, m2));
+                    X u = _mm256_sub_epi32(_mm256_add_epi32(h, m), _mm256_srli_epi64(q, 32));
+                    if constexpr (D >= 4) u = _mm256_min_epu32(u, _mm256_sub_epi32(u, m2));
+                    a[i] = _mm256_min_epu32(u, _mm256_sub_epi32(u, m));
+                }
+            }
+            if constexpr (D < 32) stage<2 * D>(x);
+        }
+
+        __attribute__((target("avx2"))) static void four_products(U* buf) {
+            __m256i x[128];
+            for (int i = 0; i < 64; ++i) {
+                __builtin_memcpy(x + 2 * i, buf + 8 * i, 32);
+                x[2 * i + 1] = _mm256_srli_epi64(x[2 * i], 32);
+            }
+            stage<1>(x);
+            for (int i = 0; i < 65; ++i) {
+                W words[4];
+                __builtin_memcpy(words, x + i, 32);
+                for (int j = 0; j < 4; ++j) buf[65 * j + i] = U(words[j]);
+            }
+        }
+#endif
 
         template<int D>
         void merge_linear() {
@@ -786,7 +843,24 @@ public:
         void linear(U c, U d) {
             linears[2 * count] = c;
             linears[2 * count + 1] = d;
-            if (++count != 32) return;
+            if (++count < 32) return;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
+            if constexpr (batch && (p & 1)) {
+                if (__builtin_cpu_supports("avx2")) {
+                    if (count < 256) return;
+                    count = 0;
+                    four_products(linears.data());
+                    constexpr U restore = convolution_detail::power((W(1) << 32) % p, 252, p);
+                    scalar *= M::raw(restore);
+                    for (int j = 0; j < 4; ++j) {
+                        ensure(a, 65);
+                        std::copy_n(linears.data() + 65 * j, 65, a.data());
+                        carry(65);
+                    }
+                    return;
+                }
+            }
+#endif
             merge_linear<1>();
             ensure(a, 33);
             std::copy_n(linears.data(), 33, a.data());

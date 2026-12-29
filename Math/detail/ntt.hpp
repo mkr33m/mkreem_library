@@ -12,11 +12,6 @@
 #define CONVOLUTION_AVX2 __attribute__((target("avx2")))
 #endif
 
-#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLUTION_PORTABLE) && defined(__x86_64__)
-#pragma GCC push_options
-#pragma GCC optimize("O3","unroll-loops")
-#endif
-
 namespace convolution_detail {
 using U = std::uint32_t;
 using W = std::uint64_t;
@@ -821,9 +816,5 @@ public:
 };
 
 } // namespace convolution_detail
-#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLUTION_PORTABLE) && defined(__x86_64__)
-#pragma GCC pop_options
-#endif
-
 #undef CONVOLUTION_AVX2
 #endif // CONVOLUTION_DETAIL_NTT_HPP
