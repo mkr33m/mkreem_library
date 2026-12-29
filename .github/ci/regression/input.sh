@@ -26,6 +26,10 @@ INPUT
     printf 91
 } > "$RUNNER_TEMP/input-data"
 
+# FastIO の型を使うだけなら、通常版のマクロは std::cin のまま。
+g++ -std=c++20 -include Others/FastIO.hpp tests/default_includes.cpp -o "$RUNNER_TEMP/fast-io-cin"
+"$RUNNER_TEMP/fast-io-cin" < /dev/null
+
 for mode in cin fast fast-header; do
     flags=()
     if [[ $mode == fast ]]; then
@@ -66,20 +70,22 @@ python3 tools/submission.py tests/verify/input/unionfind.test.cpp > "$RUNNER_TEM
 env -u CPLUS_INCLUDE_PATH g++ -std=c++17 -O2 "$RUNNER_TEMP/input-bundle.cpp" -o "$RUNNER_TEMP/input-bundle"
 test "$(printf '3 3\n0 0 1\n1 0 1\n1 0 2\n' | "$RUNNER_TEMP/input-bundle")" = $'1\n0'
 
-# 掲載している 4 つの単独実行例を、そのままコンパイルして出力まで確認する。
+# Input と FastInput の単独実行例を、そのままコンパイルして出力まで確認する。
 python3 - "$RUNNER_TEMP" <<'PY'
 from pathlib import Path
 import re
 import subprocess
 import sys
 
-doc = Path("docs/Input.md").read_text(encoding="utf-8")
+doc = "\n".join(Path(path).read_text(encoding="utf-8")
+                for path in ("docs/Input.md", "docs/FastInput.md"))
 examples = [s for s in re.findall(r"```cpp\n(.*?)\n```", doc, re.S) if "int main()" in s]
 cases = [
     ("3 2\n7 8 9\n1 2\n2 3\n", "24\n0 1\n1 2\n"),
     ("abc 170141183460469231731687303715884105727\n", "abc 170141183460469231731687303715884105727\n"),
     ("2\n3 ab\n-7 cd\n", "-7 cd\n"),
     ("3\n0 0 1\n1 0 1\n1 0 2\n", "1\n2\n"),
+    ("3\n4 5 6\n", "15\n"),
 ]
 assert len(examples) == len(cases)
 exe = Path(sys.argv[1]) / "input-example"
