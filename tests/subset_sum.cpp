@@ -76,6 +76,8 @@ int main() {
     }
     check(subset_sum_indices(vector<int>{3, 5, 7, 11}, 10) == vector<int>({0, 2}));
     verify({4, 4, 4, 1}, 11);
+    // 17 の束を 1, 2, 4, 3 個に分けて複数の 64 bit 語をまたぐ。
+    verify({17, 17, 17, 17, 17, 19, 17, 17, 17, 17, 17}, 189);
     verify({790, 808, 109, 0}, 1680);
     const vector<int> many(100000, 3);
     witness(many, 299997, true);
