@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -57,28 +56,15 @@ class Products {
         return false;
     }
 
-    // 自前の固定法 ModInt なら連続した係数を NTT の初段で直接読める。
-    static constexpr bool direct = modular::detail::native<M> && mod &&
-        sizeof(M) == sizeof(U) && std::is_trivially_copyable_v<M>;
-    using Source = std::conditional_t<direct, M, U>;
-    static const Source* input(U* dst, const V& src, int n) {
-        if constexpr (direct) {
-            if (int(src.size()) >= n) return src.data();
-        }
-        load(dst, src, n);
-        return nullptr;
-    }
-
-    // y に残る g の正変換を補正の 2 回の積で共用する。
+    // y は g の下位 m 項の変換結果。補正項を求める 2 回の積で共用する。
     template<bool Ready>
     void correct(const V& f, V& g, int m, int k) {
-        const Source* left = input(x, f, 2 * m);
-        const Source* right = Ready ? nullptr : input(y, g, m);
-        Ntt::template fused<Ready, true, false, Source, true>(x, y, 2 * m, 2 * m, m, left, right);
+        load(x, f, 2 * m);
+        Ntt::template fused<Ready, true>(x, y, 2 * m, 2 * m, m);
         std::fill(x + k, x + m, 0u);
-        Ntt::template fused<true, false, true, U, true>(x, y, 2 * m, m, m);
+        Ntt::template fused<true>(x, y, 2 * m, m, m);
         g.resize(m + k);
-        for (int i = 0; i < k; ++i) g[m + i] = M::raw(x[i]);
+        for (int i = 0; i < k; ++i) g[m + i] = -M::raw(x[i]);
     }
 
     template<U P>
@@ -138,7 +124,6 @@ class Products {
     }
 
 public:
-    static bool can_split(int m, int k) { return fast(m, k); }
     void prepare(int n, int lanes = 2) {
         if constexpr (cap) {
             if (n >= 4096 && unsigned(n) <= cap && Ntt::can_fuse(n)) {
@@ -168,40 +153,21 @@ public:
     }
 
     // 商の前半と後半で分母の逆数 h の変換を共用する。
-    // log と pow では分子が Da = x*a'。係数を使う位置で作り、微分の配列を省く。
-    enum class Mode { Divide, Log, Power };
-    template<Mode mode = Mode::Divide>
-    bool quotient(const V& a, const V& b, const V& h, V& q, int m, int k, M scale = M(1)) {
+    bool quotient(const V& a, const V& b, const V& h, V& q, int m, int k) {
         if (!fast(m, k)) return false;
         reserve(2 * m, 3);
-        auto numerator = [&](int i) {
-            if (i >= int(a.size())) return M(0);
-            if constexpr (mode != Mode::Divide) return a[i] * M::raw(i);
-            else return a[i];
-        };
-        const Source* left = nullptr;
-        if constexpr (mode != Mode::Divide) {
-            for (int i = 0; i < m; ++i) x[i] = numerator(i).val();
-        } else left = input(x, a, m);
-        Ntt::template fused<false, false, true, Source>(x, y, 2 * m, m, m, left, input(y, h, m));
-        // log は逆数表に、pow は定数倍した結果を直接書き出す。
-        auto write = [&](int start, int len) {
-            for (int i = 0; i < len; ++i) {
-                M v = M::raw(x[i]);
-                if constexpr (mode == Mode::Log) v *= q[start + i];
-                if constexpr (mode == Mode::Power) v *= scale;
-                q[start + i] = v;
-            }
-        };
-        if constexpr (mode == Mode::Log) q = inverse_table<M>(m + k - 1);
-        else q.resize(m + k);
-        write(0, m);
-        Ntt::template fused<false, true, false, Source>(x, tmp, 2 * m, m, 2 * m, nullptr, input(tmp, b, 2 * m));
+        load(x, a, m);
+        load(y, h, m);
+        Ntt::fused(x, y, 2 * m, m, m);
+        q.resize(m + k);
+        for (int i = 0; i < m; ++i) q[i] = M::raw(x[i]);
+        load(tmp, b, 2 * m);
+        Ntt::template fused<false, true>(x, tmp, 2 * m, m, 2 * m);
         for (int i = 0; i < k; ++i)
-            x[i] = (numerator(m + i) - M::raw(x[i])).val();
+            x[i] = ((m + i < int(a.size()) ? a[m + i] : M(0)) - M::raw(x[i])).val();
         std::fill(x + k, x + m, 0u);
-        Ntt::template fused<true, false, true>(x, y, 2 * m, m, m);
-        write(m, k);
+        Ntt::template fused<true>(x, y, 2 * m, m, m);
+        for (int i = 0; i < k; ++i) q[m + i] = M::raw(x[i]);
         return true;
     }
 
@@ -213,7 +179,8 @@ public:
         if (m < 128 || !fast(m, k) || int(h.size()) < k) return false;
         reserve(2 * m, Root ? 2 : 3);
         if constexpr (Root) {
-            Ntt::template fused<false, false, false, Source>(x, x, m, m, m, input(x, g, m));
+            load(x, g, m);
+            Ntt::fused(x, x, m, m, m);
             const M half = M::raw((mod + 1) / 2);
             for (int i = 0; i < k; ++i) {
                 M s = i < int(a.size()) ? a[i] : M(0);
@@ -221,42 +188,22 @@ public:
                 x[i] = ((s - M::raw(x[i])) * half).val();
             }
         } else {
-            // d = d0 + x^m d1 と分ける。d0*g の下半分は Dg なので、
-            // 巡回積からそれを引けば上半分だけが残る。d1*g*h は d1 に戻る。
-            load(tmp + m, g, m);
-            Ntt::template fused<false, false, false, Source>(x, tmp, m, m, m, input(x, a, m), input(tmp, g, m));
-            for (int i = 0; i < k; ++i) x[i] = (M::raw(x[i]) - M::raw(i) * g[i]).val();
+            load(x, a, 2 * m);
+            load(tmp, g, m);
+            Ntt::template fused<false, true>(x, tmp, 2 * m, 2 * m, m);
         }
         std::fill(x + k, x + m, 0u);
-        Ntt::template fused<false, false, true, Source>(x, y, 2 * m, m, m, nullptr, input(y, h, m));
+        load(y, h, m);
+        Ntt::fused(x, y, 2 * m, m, m);
         if constexpr (!Root) {
-            for (int i = 0; i < k; ++i) {
-                M e = M::raw(x[i]);
-                if (m + i < int(a.size())) e += a[m + i];
-                x[i] = (e * iv[m + i]).val();
-            }
+            for (int i = 0; i < k; ++i) x[i] = (M::raw(x[i]) * iv[m + i]).val();
             std::fill(x + k, x + m, 0u);
-            if (next > m / 2) {
-                h.resize(m + next);
-                for (int i = 0; i < next; ++i) h[m + i] = M::raw(x[i]);
-            }
-            Ntt::doubled_low(x, tmp, m);
+            Ntt::template fused<true>(x, tmp, 2 * m, m, m);
         }
         g.resize(m + k);
         for (int i = 0; i < k; ++i) g[m + i] = M::raw(x[i]);
-        if (next > m / 2) {
-            if constexpr (Root) correct<true>(g, h, m, next);
-            else {
-                // 更新前に gh = 1 + x^m U。g を g(1 + x^m E) に延ばすとき
-                // h の追記分は -h(U + E)。巡回積 1 + U は残った変換だけで作れる。
-                Ntt::cached_cyclic(tmp, y, m);
-                for (int i = 0; i < next; ++i) tmp[i] = (M::raw(tmp[i]) + h[m + i]).val();
-                tmp[0] = (M::raw(tmp[0]) - M(1)).val();
-                std::fill(tmp + next, tmp + m, 0u);
-                Ntt::template fused<true, false, true>(tmp, y, 2 * m, m, m);
-                for (int i = 0; i < next; ++i) h[m + i] = -M::raw(tmp[i]);
-            }
-        } else if (next > 0) extend_inverse(g, h, next);
+        if (next > m / 2) correct<true>(g, h, m, next);
+        else if (next > 0) extend_inverse(g, h, next);
         return true;
     }
 
@@ -275,6 +222,7 @@ public:
         const int m = int(g.size());
         if (fast(m, k)) {
             reserve(2 * m);
+            load(y, g, m);
             correct<false>(f, g, m, k);
             return;
         }
@@ -394,17 +342,6 @@ class FormalPowerSeries : public std::vector<Mint> {
         auto t = work.part(r, h, n - m);
         q.insert(q.end(), t.begin(), t.end());
         return q;
-    }
-
-    // log f または scale * D(log f) を求める。
-    template<typename Products::Mode mode>
-    bool dense_log(F& q, int n, Products& work, M scale) const {
-        int m = 1;
-        while (m < n - m) m *= 2;
-        if (!work.can_split(m, n - m)) return false;
-        work.prepare(n, 3);
-        F h = inverse(m, work);
-        return work.template quotient<mode>(*this, *this, h, q, m, n - m, scale);
     }
 
     // D = x d/dx として、Dg = d*g, g[0] = c を解く。
@@ -617,12 +554,6 @@ public:
         assert(0 <= n && n <= M::mod());
         if (!n) return {};
         assert(coeff(0) == M(1));
-        Terms terms;
-        if (n >= 128 && !sparse(n, 32, terms)) {
-            Products work;
-            F q;
-            if (dense_log<Products::Mode::Log>(q, n, work, M(1))) return q;
-        }
         F d(std::min(n, len()) - 1);
         for (int i = 1; i <= d.len(); ++i) d[i - 1] = (*this)[i] * M::raw(i);
         return d.div(*this, n - 1).integral();
@@ -688,13 +619,10 @@ public:
             return std::move(y) << shift;
         }
         Products work;
-        F d;
+        F d(std::min(size, a.len()));
         const M exponent = k;
-        if (!a.template dense_log<Products::Mode::Power>(d, size, work, exponent)) {
-            d.resize(std::min(size, a.len()));
-            for (int i = 1; i < d.len(); ++i) d[i] = (exponent * M::raw(i)) * a[i];
-            d = d.divide(a, size, work);
-        }
+        for (int i = 1; i < d.len(); ++i) d[i] = (exponent * M::raw(i)) * a[i];
+        d = d.divide(a, size, work);
         return solve_dense(d, a[0].pow(k), size, work) << shift;
     }
     F pow(long long k) const { return pow(k, len()); }
@@ -811,7 +739,6 @@ public:
         static constexpr U p = convolution_detail::FixedMod<M>::value;
         std::array<V, 32> bins;
         std::array<int, 32> sizes{};
-        std::array<bool, 32> cached{};
         V a;
         M scalar = 1;
         bool empty_factor = false;
@@ -833,121 +760,8 @@ public:
             for (int i = 0; i <= 2 * D; ++i) x[i] = t[i] % p;
         }
 
-        // 一次因子は平衡木でまとめる（通常 32 個、AVX2 では 64 個ずつ 4 組）。余りは小さい積の次数をそろえるのに使う。
-        static constexpr bool batch = p && p <= 1000000007;
-        std::array<U, 512> linears{};
-        int count = 0;
-
-#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
-        // 4 本の独立な積を 64 bit の列に置き、各段ごとに Montgomery 還元する。
-        template<int D>
-        __attribute__((target("avx2"))) static void stage(__m256i* x) {
-            using X = __m256i;
-            constexpr U inv = [] {
-                U r = p;
-                for (int i = 0; i < 5; ++i) r *= 2u - r * p;
-                return r;
-            }();
-            const X m = _mm256_set1_epi32(p), m2 = _mm256_set1_epi32(2 * p);
-            const X pinv = _mm256_set1_epi32(inv);
-            for (int l = 0; l < 128; l += 4 * D) {
-                X* a = x + l;
-                X* b = a + 2 * D;
-                X t[2 * D + 1]{};
-                for (int i = 0; i <= D; ++i) {
-                    // 12p² + 2^32 p < 2^64。上位 32 bit だけから p の倍数を除く。
-                    if constexpr (D == 32) {
-                        if (i == 12 || i == 24) for (int k = i; k < i + D; ++k) {
-                            X u = _mm256_srli_epi64(t[k], 32);
-                            u = _mm256_min_epu32(u, _mm256_sub_epi32(u, m2));
-                            u = _mm256_min_epu32(u, _mm256_sub_epi32(u, m));
-                            t[k] = _mm256_blend_epi32(t[k], _mm256_slli_epi64(u, 32), 0xaa);
-                        }
-                    }
-                    for (int k = 0; k < D; ++k)
-                        t[i + k] = _mm256_add_epi64(t[i + k], _mm256_mul_epu32(a[i], b[k]));
-                    t[i + D] = _mm256_mul_epu32(a[i], b[D]);
-                }
-                for (int i = 0; i <= 2 * D; ++i) {
-                    X q = _mm256_mul_epu32(_mm256_mul_epu32(t[i], pinv), m);
-                    X h = _mm256_srli_epi64(t[i], 32);
-                    if constexpr (D >= 16) h = _mm256_min_epu32(h, _mm256_sub_epi32(h, m2));
-                    X u = _mm256_sub_epi32(_mm256_add_epi32(h, m), _mm256_srli_epi64(q, 32));
-                    if constexpr (D >= 4) u = _mm256_min_epu32(u, _mm256_sub_epi32(u, m2));
-                    a[i] = _mm256_min_epu32(u, _mm256_sub_epi32(u, m));
-                }
-            }
-            if constexpr (D < 32) stage<2 * D>(x);
-        }
-
-        __attribute__((target("avx2"))) static void four_products(U* buf) {
-            __m256i x[128];
-            for (int i = 0; i < 64; ++i) {
-                __builtin_memcpy(x + 2 * i, buf + 8 * i, 32);
-                x[2 * i + 1] = _mm256_srli_epi64(x[2 * i], 32);
-            }
-            stage<1>(x);
-            for (int i = 0; i < 65; ++i) {
-                W words[4];
-                __builtin_memcpy(words, x + i, 32);
-                for (int j = 0; j < 4; ++j) buf[65 * j + i] = U(words[j]);
-            }
-        }
-#endif
-
-        template<int D>
-        void merge_linear() {
-            for (int i = 0; i < 64; i += 4 * D)
-                equal_small<D>(linears.data() + i, linears.data() + i + 2 * D);
-            if constexpr (D < 16) merge_linear<D * 2>();
-        }
-        void linear(U c, U d) {
-            linears[2 * count] = c;
-            linears[2 * count + 1] = d;
-            if (++count < 32) return;
-#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
-            if constexpr (batch && (p & 1)) {
-                if (__builtin_cpu_supports("avx2")) {
-                    if (count < 256) return;
-                    count = 0;
-                    four_products(linears.data());
-                    // 64 個の積 4 組で計 252 回の Montgomery 還元を行った分を戻す。
-                    constexpr U restore = convolution_detail::power((W(1) << 32) % p, 252, p);
-                    scalar *= M::raw(restore);
-                    for (int j = 0; j < 4; ++j) {
-                        ensure(a, 65);
-                        std::copy_n(linears.data() + 65 * j, 65, a.data());
-                        carry(65);
-                    }
-                    return;
-                }
-            }
-#endif
-            merge_linear<1>();
-            ensure(a, 33);
-            std::copy_n(linears.data(), 33, a.data());
-            count = 0;
-            carry(33);
-        }
-        int complete(int n) {
-            const int need = n == 4 ? 1 : (6 <= n && n <= 8 ? 9 - n : 0);
-            if (!need || count < need) return n;
-            ensure(a, n + need);
-            for (int l = 0; l < need; ++l) {
-                --count;
-                const U c = linears[2 * count], d = linears[2 * count + 1];
-                a[n] = W(a[n - 1]) * d % p;
-                for (int i = n - 1; i; --i) a[i] = (W(a[i]) * c + W(a[i - 1]) * d) % p;
-                a[0] = W(a[0]) * c % p;
-                ++n;
-            }
-            return n;
-        }
-
         // 次数が (2^(j-1), 2^j] の積 2 個を掛けると必ず次の段に移る。
         void carry(int n) {
-            int saved = 0;
-            if constexpr (batch) n = complete(n);
             int j = n == 2 ? 0 : 32 - __builtin_clz(unsigned(n - 2));
             for (; sizes[j]; ++j) {
                 V& b = bins[j];
@@ -955,8 +769,6 @@ public:
                 constexpr U cap = convolution_detail::capacity<p>;
                 const int len = convolution_detail::length(n, m, std::max(1u << 24, cap));
                 sizes[j] = 0;
-                const bool reuse = saved && cached[j];
-                saved = 0;
                 if constexpr (p && p < (1u << 30)) {
                     if (j == 0) {
                         ensure(a, 3);
@@ -995,15 +807,6 @@ public:
                         using Ntt = convolution_detail::Ntt<p>;
                         const int z = 2 << j;
                         if (U(z) <= cap && Ntt::can_fuse(z)) {
-                            if (z <= (1 << 20)) {
-                                ensure(a, 2 * z + 1);
-                                ensure(b, z + 1);
-                                Ntt::tree_product(a.data(), b.data(), z, n, m, reuse);
-                                n = len;
-                                scalar *= M::raw((W(1) << 32) % p);
-                                saved = 2 * z + 1;
-                                continue;
-                            }
                             ensure(a, z + 1);
                             ensure(b, z);
                             // 次数和が z のとき、定数項に折り返す最高次係数を分離する。
@@ -1026,10 +829,8 @@ public:
                 else a = ::convolution_mod(a, b, M::mod());
                 n = len;
             }
-            cached[j] = saved != 0;
-            int words = saved ? saved : n;
-            ensure(bins[j], words);
-            std::copy_n(a.data(), words, bins[j].data());
+            ensure(bins[j], n);
+            std::copy_n(a.data(), n, bins[j].data());
             sizes[j] = n;
         }
 
@@ -1040,7 +841,6 @@ public:
             if (!n) empty_factor = true;
             if (empty_factor) return;
             if (n == 1) { scalar *= M::raw(src[0]); return; }
-            if constexpr (batch) if (n == 2) return linear(src[0], src[1]);
             ensure(a, n);
             std::copy_n(src, n, a.data());
             carry(n);
@@ -1049,7 +849,6 @@ public:
             if (f.empty()) empty_factor = true;
             if (empty_factor) return;
             if (f.size() == 1) { scalar *= f[0]; return; }
-            if constexpr (batch) if (f.size() == 2) return linear(f[0].val(), f[1].val());
             ensure(a, f.len());
             for (int i = 0; i < f.len(); ++i) a[i] = f[i].val();
             carry(f.len());
@@ -1057,11 +856,6 @@ public:
         F finish() const {
             if (empty_factor) return {};
             F result;
-            for (int i = 0; i < count; ++i) {
-                F t{M::raw(linears[2 * i]), M::raw(linears[2 * i + 1])};
-                if (result.empty()) result = std::move(t);
-                else result *= t;
-            }
             for (int j = 0; j < 32; ++j) if (sizes[j]) {
                 F b(sizes[j]);
                 for (int i = 0; i < sizes[j]; ++i) b[i] = M::raw(bins[j][i]);
