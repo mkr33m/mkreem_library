@@ -60,8 +60,7 @@ class Products {
     template<bool Ready>
     void correct(const V& f, V& g, int m, int k) {
         load(x, f, 2 * m);
-        Ntt::template fused<Ready>(x, y, 2 * m, 2 * m, m);
-        std::copy_n(x + m, k, x);
+        Ntt::template fused<Ready, true>(x, y, 2 * m, 2 * m, m);
         std::fill(x + k, x + m, 0u);
         Ntt::template fused<true>(x, y, 2 * m, m, m);
         g.resize(m + k);
@@ -163,9 +162,9 @@ public:
         q.resize(m + k);
         for (int i = 0; i < m; ++i) q[i] = M::raw(x[i]);
         load(tmp, b, 2 * m);
-        Ntt::fused(x, tmp, 2 * m, m, 2 * m);
+        Ntt::template fused<false, true>(x, tmp, 2 * m, m, 2 * m);
         for (int i = 0; i < k; ++i)
-            x[i] = ((m + i < int(a.size()) ? a[m + i] : M(0)) - M::raw(x[m + i])).val();
+            x[i] = ((m + i < int(a.size()) ? a[m + i] : M(0)) - M::raw(x[i])).val();
         std::fill(x + k, x + m, 0u);
         Ntt::template fused<true>(x, y, 2 * m, m, m);
         for (int i = 0; i < k; ++i) q[m + i] = M::raw(x[i]);
@@ -177,7 +176,7 @@ public:
     template<bool Root>
     bool step(const V& a, V& g, V& h, int k, int next, const M* iv = nullptr) {
         const int m = int(g.size());
-        if (m < 128 || !fast(m, k) || int(h.size()) < m) return false;
+        if (m < 128 || !fast(m, k) || int(h.size()) < k) return false;
         reserve(2 * m, Root ? 2 : 3);
         if constexpr (Root) {
             load(x, g, m);
@@ -191,8 +190,7 @@ public:
         } else {
             load(x, a, 2 * m);
             load(tmp, g, m);
-            Ntt::fused(x, tmp, 2 * m, 2 * m, m);
-            std::copy_n(x + m, k, x);
+            Ntt::template fused<false, true>(x, tmp, 2 * m, 2 * m, m);
         }
         std::fill(x + k, x + m, 0u);
         load(y, h, m);

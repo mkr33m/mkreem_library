@@ -22,7 +22,7 @@ jobs:
       - name: Run comparisons
         run: |
           set -eu
-          echo v4
+          echo v5
 
           cat > old/driver.cpp <<'CPP'
           #include "Math/FormalPowerSeries.hpp"
@@ -159,7 +159,7 @@ jobs:
               open('test.in','w').write(a)
               expect=None
               results={}
-              for j in range(4):
+              for j in range(5):
                   for exe in (sys.argv[1:] if j%2==0 else sys.argv[1:][::-1]):
                       with open('test.in') as f,open('test.out','wb') as out:
                           proc=subprocess.run(['./'+exe,mode],stdin=f,stdout=out,stderr=subprocess.PIPE)
@@ -173,8 +173,10 @@ jobs:
                   print("MEASURE",label,exe,*[round(statistics.median(a),2) for a in zip(*rows)],flush=True)
 
           PY
+          echo gcc-ok
           clang++ -std=c++17 -I. -O1 -fsanitize=address,undefined -fno-sanitize-recover=all tests/formal_power_series.cpp -o check
           ./check
+          echo sanitizer-ok
           g++ -std=c++17 -O2 -I. -DCONVOLUTION_PORTABLE -DMODINT_PORTABLE tests/formal_power_series.cpp -o portable
           ./portable
-          echo passed
+          echo portable-ok
