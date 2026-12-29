@@ -3,7 +3,8 @@
 #include "../offline_dynamic_tree/io.hpp"
 #include <vector>
 
-using Sum = monoid::Sum<long long>;
+long long add(long long x, long long y) { return x + y; }
+long long zero() { return 0; }
 long long neg(long long x) { return -x; }
 
 int main() {
@@ -16,7 +17,7 @@ int main() {
     for (auto& x : a) x = input.next();
     std::vector<std::pair<int, int>> edges(n - 1);
     for (auto& [u, v] : edges) { u = input.next(); v = input.next(); }
-    LinkCutTreeGroup<long long, Sum::op, Sum::e, neg> tree(a, edges);
+    LinkCutTreeGroup<long long, add, zero, neg> tree(a, edges);
     while (q--) {
         int t = input.next(), u = input.next(), v = input.next();
         if (t == 0) {

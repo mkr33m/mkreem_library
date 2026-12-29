@@ -6,10 +6,7 @@
 
 using Mint = ModInt998244353;
 struct Affine { Mint a, b; };
-Affine op(Affine f, Affine g) {
-    auto b = (1ULL * g.a.val() * f.b.val() + g.b.val()) % 998244353;
-    return {g.a * f.a, Mint::raw(b)};
-}
+Affine op(Affine f, Affine g) { return {g.a * f.a, g.a * f.b + g.b}; }
 Affine e() { return {1, 0}; }
 
 int main() {
