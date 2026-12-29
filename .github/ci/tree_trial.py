@@ -28,11 +28,11 @@ def query(task, skip=0, limit=1000):
 
 for sid in [427270,427266]:
     s=api('/submissions/'+str(sid))['source']
-    print(sid)
+    st=0
     for row in s.splitlines():
+        if 'class Rope' in row or 'class Offline' in row: st=1
+        if 'class Tree' in row: st=0
         if 'FastInput' in row or 'fast_io' in row or 'fastio' in row:break
-        if re.match(r'^ *(class |struct |//|[\w:<>, ]+ +\w+\([^;]+\)\s*(const)?\s*\{)',row) and not re.match(r' *(if |for |while |else |switch )',row):print(row.strip()[:110])
-for p in tasks:
-    r=api('/problems/'+p)
-    print(p,list(r.keys()))
-    print(r.get('version'),r.get('testcases_version'))
+        if not st: continue
+        row=row.strip()
+        if re.match(r'^(class |struct |//|[\w:<>, &*]+ +\w+\([^;]*\)\s*(const)?\s*\{|static constexpr)',row) and not re.match(r'(if |for |while |else |switch )',row):print(row[:120])
