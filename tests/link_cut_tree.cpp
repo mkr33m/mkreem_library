@@ -1,0 +1,198 @@
+#include "../DataStructure/LinkCutTree.hpp"
+#include <algorithm>
+#include <cstdlib>
+#include <iostream>
+#include <random>
+#include <string>
+#include <vector>
+
+#define CHECK(expr) do { if (!(expr)) { std::cerr << __LINE__ << ": " #expr "\n"; std::abort(); } } while (false)
+
+using I = long long;
+I add(I x, I y) { return x + y; }
+I zero() { return 0; }
+I negate_value(I x) { return -x; }
+struct Affine { I a, b; };
+Affine compose(Affine f, Affine g) { return {f.a * g.a, f.a * g.b + f.b}; }
+Affine id() { return {1, 0}; }
+I map_sum(Affine f, I x, int len) { return f.a * x + f.b * len; }
+using Sums = LinkCutTree<I, add, zero, Affine, map_sum, compose, id, true, negate_value>;
+
+char letter(I x) { return char('a' + (x % 26 + 26) % 26); }
+std::string concat(const std::string& x, const std::string& y) { return x + y; }
+std::string empty_word() { return {}; }
+std::string remap(Affine f, std::string s) {
+    for (char& c : s) c = letter(f.a * (c - 'a') + f.b);
+    return s;
+}
+using Words = LinkCutTree<std::string, concat, empty_word, Affine, remap, compose, id>;
+
+struct Forest {
+    int n;
+    std::vector<std::vector<int>> edge;
+    explicit Forest(int n) : n(n), edge(n, std::vector<int>(n)) {}
+
+    std::vector<int> parents(int r) const {
+        std::vector<int> p(n, -2), q{r};
+        p[r] = -1;
+        for (int i = 0; i < int(q.size()); ++i) {
+            int x = q[i];
+            for (int y = 0; y < n; ++y) if (edge[x][y] && p[y] == -2) {
+                p[y] = x;
+                q.push_back(y);
+            }
+        }
+        return p;
+    }
+    static std::vector<int> path(const std::vector<int>& p, int v) {
+        std::vector<int> a;
+        if (p[v] != -2) {
+            for (; v != -1; v = p[v]) a.push_back(v);
+            std::reverse(a.begin(), a.end());
+        }
+        return a;
+    }
+};
+
+void random_test(int n) {
+    std::mt19937 rng(94367 + n);
+    auto pick = [&](int limit) { return int(rng() % limit); };
+    Forest forest(n);
+    std::vector<I> a(n);
+    std::vector<std::string> labels(n);
+    for (int x = 0; x < n; ++x) {
+        a[x] = x - 9;
+        labels[x] = letter(a[x]);
+    }
+    Sums sums(a);
+    Words words(labels);
+    LinkCutTree<> tree(n);
+    CHECK(tree.size() == n && sums.size() == n && words.size() == n);
+    for (int step = 0; step < 6000; ++step) {
+        int u = pick(n), v = pick(n), type = pick(14);
+        auto p = forest.parents(u);
+        auto path = Forest::path(p, v);
+        bool joined = !path.empty();
+        if (type < 3) {
+            if (!joined && step % 2) {
+                tree.link_unchecked(u, v);
+                sums.link_unchecked(u, v);
+                words.link_unchecked(u, v);
+            } else {
+                CHECK(tree.link(u, v) == !joined);
+                CHECK(sums.link(u, v) == !joined);
+                CHECK(words.link(u, v) == !joined);
+            }
+            if (!joined) forest.edge[u][v] = forest.edge[v][u] = 1;
+        } else if (type < 5) {
+            if (type == 3 && joined && u != v) u = p[v];
+            bool exists = forest.edge[u][v];
+            CHECK(tree.cut(u, v) == exists);
+            CHECK(sums.cut(u, v) == exists);
+            CHECK(words.cut(u, v) == exists);
+            forest.edge[u][v] = forest.edge[v][u] = 0;
+        } else if (type == 5) {
+            a[u] = pick(101) - 50;
+            sums.set(u, a[u]);
+            words.set(u, std::string(1, letter(a[u])));
+        } else if (type < 8 && joined) {
+            Affine f{pick(3) - 1, pick(63) - 31};
+            sums.apply(u, v, f);
+            words.apply(u, v, f);
+            for (int x : path) a[x] = f.a * a[x] + f.b;
+        } else if (type < 10 && joined) {
+            I sum = 0;
+            std::string s;
+            for (int x : path) {
+                sum += a[x];
+                s += letter(a[x]);
+            }
+            CHECK(sums.prod(u, v) == sum);
+            CHECK(words.prod(u, v) == s);
+            std::reverse(s.begin(), s.end());
+            CHECK(words.prod(v, u) == s);
+        } else if (type == 10) {
+            I component = 0, subtree = 0;
+            for (int x = 0; x < n; ++x) if (p[x] != -2) {
+                component += a[x];
+                for (int y = x; y != -1; y = p[y]) if (y == v) subtree += a[x];
+            }
+            CHECK(sums.component_prod(u) == component);
+            if (joined) CHECK(sums.subtree_prod(u, v) == subtree);
+        } else if (type == 11 && joined) {
+            int w = pick(n), lca = -1;
+            auto other = Forest::path(p, w);
+            for (int i = 0; i < int(std::min(path.size(), other.size())); ++i) {
+                if (path[i] != other[i]) break;
+                lca = path[i];
+            }
+            tree.make_root(u);
+            CHECK(tree.root(v) == u);
+            CHECK(tree.depth(v) == int(path.size()) - 1);
+            CHECK(tree.parent(v) == p[v]);
+            CHECK(tree.lca(v, w) == lca);
+        } else {
+            CHECK(tree.connected(u, v) == joined);
+            CHECK(tree.dist(u, v) == int(path.size()) - 1);
+            int k = pick(int(path.size()) + 2) - 1;
+            CHECK(tree.jump(u, v, k) == (0 <= k && k < int(path.size()) ? path[k] : -1));
+            CHECK(sums.get(u) == a[u]);
+            CHECK(words.get(u) == std::string(1, letter(a[u])));
+        }
+    }
+}
+
+// 長い補助木の上部に遅延が残ったまま内部の頂点を splay する。
+void nested_updates() {
+    constexpr int n = 4096;
+    std::vector<I> a(n);
+    for (int i = 0; i < n; ++i) a[i] = i;
+    Sums tree(a);
+    for (int i = 1; i < n; ++i) tree.link_unchecked(i, i - 1);
+    std::mt19937 rng(713);
+    for (int i = 0; i < 3000; ++i) {
+        int u = int(rng() % n), v = int(rng() % n);
+        if (i % 3 == 0) { u = n - 1; v = 0; }
+        Affine f{int(rng() % 3) - 1, int(rng() % 2001) - 1000};
+        tree.apply(u, v, f);
+        for (int x = std::min(u, v); x <= std::max(u, v); ++x) a[x] = f.a * a[x] + f.b;
+        if (i % 3 == 2) {
+            int x = int(rng() % n);
+            CHECK(tree.get(x) == a[x]);
+            I sum = 0;
+            for (int j = x; j < n; ++j) sum += a[j];
+            CHECK(tree.subtree_prod(0, x) == sum);
+            CHECK(tree.prod(n - 1, x) == sum);
+        }
+    }
+    for (int i = 0; i < n; ++i) CHECK(tree.get(i) == a[i]);
+}
+
+int main() {
+    nested_updates();
+    CHECK(LinkCutTree<>(0).size() == 0);
+    CHECK(Sums(std::vector<I>{}).size() == 0);
+    for (int n : {1, 2, 9, 31}) random_test(n);
+    constexpr int n = 200000;
+    Sums chain(std::vector<I>(n, 1000000000));
+    for (int i = 1; i < n; ++i) CHECK(chain.link(i, i - 1));
+    CHECK(chain.dist(0, n - 1) == n - 1);
+    chain.apply(0, n - 1, {-1, 7});
+    chain.apply(n - 1, 0, {-1, 2});
+    constexpr I value = 1000000000 - 5;
+    CHECK(chain.jump(n - 1, 0, n / 2) == n / 2 - 1);
+    CHECK(chain.subtree_prod(0, n / 2) == value * (n / 2));
+    CHECK(chain.cut(n / 2, n / 2 - 1));
+    CHECK(!chain.connected(0, n - 1));
+    CHECK(chain.component_prod(0) == value * (n / 2));
+    CHECK(chain.prod(n - 1, n / 2) == value * (n / 2));
+
+    LinkCutTreeSum<I> path(n);
+    for (int i = 1; i < n; ++i) path.link_unchecked(i, i - 1);
+    path.set(0, 3);
+    path.set(n - 1, 7);
+    CHECK(path.prod(0, n - 1) == 10);
+    CHECK(!path.link(0, n - 1) && path.root(n - 1) == 0);
+    CHECK(!path.cut(0, n - 1) && path.dist(n - 1, 0) == n - 1);
+    CHECK(path.get(n - 1) == 7 && path.prod(n - 1, n - 1) == 7);
+}
