@@ -7,4 +7,5 @@ for header in Others/{Debug,Input,macros} DataStructure/UnionFind; do
   grep -Fq "$header.hpp" "$html"
 done
 grep -Fq 'Others/INT128.hpp.html' "$html"
+grep -Fq 'Others/FastInput.hpp.html' "$html"
 echo "$url"
