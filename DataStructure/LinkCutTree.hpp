@@ -195,10 +195,16 @@ class LinkCutTree {
                 break;
             }
             int h = t[g].p;
+#if defined(__GNUC__) || defined(__clang__)
+            if (h > 0) __builtin_prefetch(&t[h], 1);
+#endif
             push(g);
             push(p);
             push(x);
-            if constexpr (Finish || lazy) inherit(x, g);
+            if constexpr (lazy) inherit(x, g);
+            else if constexpr (Finish) {
+                if (h <= 0) inherit(x, g);
+            }
             int d = t[p].ch[1] == x, b = t[g].ch[1] == p;
             if (d == b) {
                 lift(p, g, b);
@@ -413,6 +419,23 @@ public:
     void set(int v, const Value& value) {
         static_assert(weighted);
         int x = index(v);
+        // 補助木が浅ければ、構造を変えずに積を上書きする。
+        // 仮想辺に積を持つ群や、遅延作用のある場合は従来通り伝播する。
+        if constexpr (!lazy && !group) {
+            t[x].value = value;
+            int y = x;
+            for (int k = 0; k < 48; ++k) {
+                if constexpr (ordered) {
+                    push(y);
+                    pull(y);
+                } else {
+                    auto& a = t[y];
+                    a.forward = op(op(t[a.ch[0]].forward, a.value), t[a.ch[1]].forward);
+                }
+                y = t[y].p;
+                if (y <= 0) return;
+            }
+        }
         if constexpr (group) expose(x);
         else splay<false>(x);
         t[x].value = value;
@@ -426,8 +449,50 @@ public:
     Value path_prod(int u, int v) {
         static_assert(weighted);
         int x = index(u), y = index(v);
+        if constexpr (!lazy) {
+            // 両端から補助木の親と仮想辺をたどり、共通の末尾を取り除く。
+            // 長い場合は通常の expose に移り、直接探索を定数回に抑える。
+            constexpr int cap = 64;
+            int a[cap], b[cap];
+            int i = 0, j = 0, l = x, r = y;
+            auto up = [&](int z) { return t[z].p > 0 ? t[z].p : -t[z].p; };
+            while (l && r && i < cap) {
+                a[i++] = l;
+                b[j++] = r;
+                l = up(l);
+                r = up(r);
+            }
+            while (l && i < cap) { a[i++] = l; l = up(l); }
+            while (r && j < cap) { b[j++] = r; r = up(r); }
+            if (!l && !r) {
+                assert(a[i-1] == b[j-1]);
+                do { --i; --j; } while (i && j && a[i-1] == b[j-1]);
+                int w = a[i];
+                // d は経路を w 側に延ばす子の向き。仮想辺の下では左端から入り、
+                // 補助木内では各節点の反転フラグに従う。
+                auto walk = [&](int* s, int k, bool back) -> Value {
+                    Value acc = e();
+                    bool d = k && ((t[w].ch[0] == s[k-1]) ^ bool(t[w].len & reversed));
+                    while (k) {
+                        int z = s[--k];
+                        if (t[z].p < 0) d = false;
+                        int r = t[z].ch[d];
+                        d ^= bool(t[z].len & reversed);
+                        if (k && s[k-1] == r) continue;
+                        if (r) {
+                            const Value* q = &t[r].forward;
+                            if constexpr (ordered) if (d == back) q = &t[r].backward;
+                            acc = back ? op(acc, *q) : op(*q, acc);
+                        }
+                        acc = back ? op(acc, t[z].value) : op(t[z].value, acc);
+                    }
+                    return acc;
+                };
+                return op(op(walk(a, i, false), t[w].value), walk(b, j, true));
+            }
+        }
         expose(x);
-        splay<group>(y);
+        splay(y);
         auto prefix = [&](int z) -> Value {
             int r = t[z].ch[1];
             if (!r) return t[z].value;
@@ -436,30 +501,26 @@ public:
         };
         if (!t[y].p) {
             assert(x == y || t[x].p);
-            if constexpr (!group) pull(y);
             return prefix(y);
         }
         [[maybe_unused]] auto branch = total(y);
         detach_right(y);
         int p = 0;
         for (int z = -t[y].p; ; ) {
-            splay<group>(z);
+            splay(z);
             int next = -t[z].p;
+            if (!next) {
+                assert(x == z || t[x].p);
+                if (p) lift(y, p, 1);
+                // LCA では x 側の優先辺を残す。y 側の成分全体の積は変わらない。
+                t[y].p = -z;
+                pull(y);
+                return op(prefix(z), t[y].forward);
+            }
             if constexpr (group) {
                 auto whole = total(z);
                 t[z].side = op(t[z].side, inverse(branch));
                 branch = std::move(whole);
-            }
-            if (!next) {
-                assert(x == z || t[x].p);
-                Value a = prefix(z);
-                detach_right(z);
-                if (p) lift(y, p, 1);
-                t[y].p = z;
-                t[z].ch[1] = y;
-                pull(y);
-                pull(z);
-                return op(a, t[y].forward);
             }
             detach_right(z);
             if (p) {

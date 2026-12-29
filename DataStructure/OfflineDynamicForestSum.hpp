@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <type_traits>
 #include <cassert>
 #include <cstddef>
 #include <limits>
@@ -14,12 +15,12 @@
 template<class T>
 class OfflineDynamicForestSum {
     // stamp は追加なら時刻、削除なら時刻のビット反転。時刻は直前までの照会数。
-    struct Change { int u, v, stamp, prev; };
+    struct Change { int u, v, stamp; };
     struct Add { int t, v; T value; };
     struct Edge { int u, v, other; };
     struct Offset { int start, end, add; };
     std::vector<T> init;
-    std::vector<int> head, asks;
+    std::vector<int> asks;
     std::vector<Change> changes;
     std::vector<Add> adds;
 
@@ -28,8 +29,7 @@ class OfflineDynamicForestSum {
         check(u); check(v);
         assert(u != v);
         if (u > v) std::swap(u, v);
-        changes.push_back({u, v, stamp, head[u]});
-        head[u] = int(changes.size()) - 1;
+        changes.push_back({u, v, stamp});
     }
     static int root(int* p, int x) {
         // 親が根なら、経路短縮の書き込みは不要。
@@ -58,9 +58,184 @@ class OfflineDynamicForestSum {
             }
         }
     }
+    // どの時刻まで接続が続くかで、辺の付け替えが可能な範囲を判断する。
+    template<class U>
+    std::vector<T> scheduled() const {
+        struct Node {
+            U sum;
+            int p, expire, count;
+        };
+        int n = int(init.size()), m = int(changes.size());
+        std::vector<Node> a;
+        a.reserve(n);
+        for (T val : init) a.push_back({U(val), -1, -1, 1});
+        // index は link なら対応する cut、cut なら現在その期限を持つ子。
+        // 最後まで残る辺は期限 m とする。
+        std::vector<int> index(changes.size() + 1, m);
+        long long budget = 48LL * (init.size() + changes.size() + adds.size() + asks.size());
+        {
+            std::vector<int> first(n, m);
+            for (int i = 0; i < m; ++i) {
+                const auto& e = changes[i];
+                if (e.stamp >= 0) {
+                    index[i] = first[e.u];
+                    first[e.u] = i;
+                } else {
+                    int* p = &first[e.u];
+                    for (;;) {
+                        assert(*p != m);
+                        if (changes[*p].v == e.v) break;
+                        p = &index[*p];
+                        if (--budget < 0) return {};
+                    }
+                    int j = *p;
+                    *p = index[j];
+                    index[j] = i;
+                }
+            }
+            for (int i : first) {
+                while (i != m) {
+                    int j = index[i];
+                    index[i] = m;
+                    i = j;
+                }
+            }
+        }
+
+        // どの期限で足切りしても同じ連結成分になる森を保つ。
+        // 期限 t 以上の辺でつながる頂点は、新しい辺の端点として交換可能。
+        auto insert = [&](int x, int y, int t) {
+            while (a[x].expire >= t) { x = a[x].p; --budget; }
+            while (a[y].expire >= t) { y = a[y].p; --budget; }
+            struct Delta {
+                U sum = 0;
+                int count = 0;
+            };
+            Delta dx, dy;
+            auto ascend = [&](int& v, Delta d) {
+                --budget;
+                a[v].sum += d.sum;
+                a[v].count += d.count;
+                v = a[v].p;
+            };
+            for (;;) {
+                if (a[x].count + dx.count > a[y].count + dy.count) {
+                    std::swap(x, y);
+                    std::swap(dx, dy);
+                }
+                --budget;
+                int parent = a[x].p, when = a[x].expire;
+                a[x].p = y;
+                a[x].expire = t;
+                index[t] = x;
+                // x の元の親辺は y と parent を結ぶ辺に移せる。
+                // dx, dy はそれぞれ元の祖先へまだ反映していない差分。
+                Delta lost{U(U(0) - a[x].sum), -a[x].count};
+                a[x].sum += dx.sum;
+                a[x].count += dx.count;
+                dy.sum += a[x].sum;
+                dy.count += a[x].count;
+                if (parent < 0) {
+                    while (y >= 0) ascend(y, dy);
+                    return;
+                }
+                dx = lost;
+                x = parent;
+                t = when;
+                while (a[x].expire >= t) ascend(x, dx);
+                while (a[y].expire >= t) ascend(y, dy);
+            }
+        };
+        // 最も期限の近い辺を外すと、実際に cut された後の成分と一致する。
+        auto split = [&](int i) {
+            int v = index[i], x = a[v].p;
+            a[v].p = a[v].expire = -1;
+            while (x >= 0) {
+                --budget;
+                a[x].sum -= a[v].sum;
+                a[x].count -= a[v].count;
+                x = a[x].p;
+            }
+        };
+        int i = 0, j = 0;
+        // 初めからある辺を終了時刻の降順に連結する。
+        {
+            std::vector<int> dsu(n, -1);
+            auto connect = [&](int x, int y, int end) {
+                while (dsu[x] >= 0) x = dsu[x];
+                while (dsu[y] >= 0) y = dsu[y];
+                if (dsu[x] < dsu[y]) std::swap(x, y);
+                dsu[y] += dsu[x];
+                dsu[x] = y;
+                a[x].p = y;
+                a[x].expire = end;
+                index[end] = x;
+                a[y].sum += a[x].sum;
+                a[y].count += a[x].count;
+            };
+            while (i < m && changes[i].stamp == 0) {
+                auto c = changes[i];
+                if (index[i] == m) connect(c.u, c.v, m);
+                else index[index[i]] = i;
+                ++i;
+            }
+            for (int z = m; z-- > i; ) if (changes[z].stamp < 0 && index[z] < i) {
+                auto c = changes[z];
+                connect(c.u, c.v, z);
+            }
+        }
+        std::vector<T> out;
+        out.reserve(asks.size());
+        for (int time = 0; time < int(asks.size()); ++time) {
+            if (budget < 0) return {};
+#if defined(__GNUC__) || defined(__clang__)
+            if (time + 12 < int(asks.size())) __builtin_prefetch(&a[asks[time+12]]);
+            if (j+5 < int(adds.size())) __builtin_prefetch(&a[adds[j+5].v]);
+#endif
+            while (i < m) {
+                if (budget < 0) return {};
+#if defined(__GNUC__) || defined(__clang__)
+                if (i+16 < m) {
+                    auto f = changes[i+16];
+                    __builtin_prefetch(&a[f.u]);
+                    __builtin_prefetch(&a[f.v]);
+                }
+#endif
+                auto e = changes[i];
+                if (e.stamp >= 0) {
+                    if (e.stamp != time) break;
+                    insert(e.u, e.v, index[i]);
+                } else {
+                    if (~e.stamp != time) break;
+                    split(i);
+                }
+                ++i;
+            }
+            while (j < int(adds.size()) && adds[j].t == time) {
+                if (budget < 0) return {};
+                auto c = adds[j++];
+                for (int v = c.v; v >= 0; v = a[v].p) {
+                    --budget;
+                    a[v].sum += U(c.value);
+                }
+            }
+            int v = asks[time];
+            while (a[v].p >= 0) { --budget; v = a[v].p; }
+            // 符号付きでも内部の減算は符号なしで行い、最後に値を戻す。
+            U sum = a[v].sum;
+            if constexpr (std::is_signed_v<T>) {
+                if (sum > U(std::numeric_limits<T>::max())) {
+                    out.push_back(T(-1 - T(U(~sum))));
+                    continue;
+                }
+            }
+            out.push_back(T(sum));
+        }
+        return out;
+    }
 public:
     explicit OfflineDynamicForestSum(std::vector<T> values)
-        : init(std::move(values)), head(init.size(), -1) {}
+        : init(std::move(values)) {}
     void reserve(int q) {
         assert(q >= 0);
         changes.reserve(init.size() + 2 * std::size_t(q));
@@ -88,10 +263,21 @@ public:
     std::vector<T> solve() const {
         int n = int(init.size()), k = int(asks.size());
         if (!k) return {};
+        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            // 操作の偏りで探索が長くなる場合は、元の時間分割で解き直す。
+            auto result = scheduled<std::make_unsigned_t<T>>();
+            if (!result.empty()) return result;
+        }
         // 小さい端点ごとに逆順に走査し、同一辺の追加と削除を対応付ける。
         std::vector<int> waiting(n, -1), mate(changes.size(), k);
+        std::vector<int> head(n, -1), prev(changes.size());
+        for (int i = 0; i < int(changes.size()); ++i) {
+            int& top = head[changes[i].u];
+            prev[i] = top;
+            top = i;
+        }
         for (int first : head) {
-            for (int i = first; i != -1; i = changes[i].prev) {
+            for (int i = first; i != -1; i = prev[i]) {
                 const auto& e = changes[i];
                 int& j = waiting[e.v];
                 if (e.stamp < 0) {
