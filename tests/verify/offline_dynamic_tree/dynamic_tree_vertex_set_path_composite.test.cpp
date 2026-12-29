@@ -27,7 +27,7 @@ int main() {
     for (auto& [u, v] : edges) { u = input.next(); v = input.next(); }
     OfflineDynamicTreePath<Affine, op, e> tree(std::move(a), std::move(edges));
     tree.reserve(q);
-    std::vector<Mint> args;
+    std::vector<unsigned> args;
     args.reserve(q);
     while (q--) {
         int t = input.next(), u = input.next(), v = input.next(), x = input.next();
@@ -39,9 +39,13 @@ int main() {
             tree.set(u, {Mint::raw(v), Mint::raw(x)});
         } else {
             tree.query_prod(u, v);
-            args.push_back(Mint::raw(x));
+            args.push_back(x);
         }
     }
-    int k = 0;
-    for (auto f : tree.solve()) io.write((f.a * args[k++] + f.b).val());
+    auto products = tree.solve();
+    for (std::size_t i = 0; i < products.size(); ++i) {
+        auto f = products[i];
+        args[i] = (1ULL * f.a.val() * args[i] + f.b.val()) % 998244353;
+    }
+    if (!args.empty()) io.write_range(args, '\n');
 }

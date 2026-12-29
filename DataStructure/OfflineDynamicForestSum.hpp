@@ -72,7 +72,8 @@ class OfflineDynamicForestSum {
         std::vector<int> index(changes.size() + 1, m);
         long long budget = 48LL * (init.size() + changes.size() + adds.size() + asks.size());
         {
-            std::vector<int> first(n, m);
+            // 未対応の link は次の位置をビット反転して持つ。未削除の辺は最後にまとめて m に戻す。
+            std::vector<int> first(n, ~m);
             for (int i = 0; i < m; ++i) {
                 const auto& e = changes[i];
 #if defined(__GNUC__) || defined(__clang__)
@@ -80,29 +81,23 @@ class OfflineDynamicForestSum {
 #endif
                 if (e.stamp >= 0) {
                     index[i] = first[e.u];
-                    first[e.u] = i;
+                    first[e.u] = ~i;
                 } else {
                     int* p = &first[e.u];
                     for (;;) {
-                        assert(*p != m);
-                        if (changes[*p].v == e.v) break;
-                        p = &index[*p];
+                        assert(*p != ~m);
+                        if (changes[~*p].v == e.v) break;
+                        p = &index[~*p];
                         if (--budget < 0) return {};
                     }
-                    int j = *p;
+                    int j = ~*p;
                     *p = index[j];
                     index[j] = i;
                 }
             }
-            for (int i : first) {
-                while (i != m) {
-                    int j = index[i];
-                    index[i] = m;
-                    i = j;
-                }
-            }
         }
 
+        for (int& x : index) if (x < 0) x = m;
         // どの期限で足切りしても同じ連結成分になる森を保つ。
         // 期限 t 以上の辺でつながる頂点は、新しい辺の端点として交換可能。
         auto insert = [&](int x, int y, int t) {
