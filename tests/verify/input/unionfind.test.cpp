@@ -1,7 +1,5 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/unionfind
-#include "../../../Others/FastIO.hpp"
-#define INPUT_FASTIO
-#include "../../../Others/Input.hpp"
+#include "../../../Others/FastInput.hpp"
 #include "../../../DataStructure/UnionFind.hpp"
 
 int main() {

@@ -26,14 +26,41 @@ INPUT
     printf 91
 } > "$RUNNER_TEMP/input-data"
 
-for mode in cin fast; do
+for mode in cin fast fast-header; do
     flags=()
     if [[ $mode == fast ]]; then
         flags+=(-include Others/FastIO.hpp -DINPUT_FASTIO)
+    elif [[ $mode == fast-header ]]; then
+        flags+=(-include Others/FastInput.hpp -include Others/FastInput.hpp)
     fi
     g++ -std=c++17 -O2 -Wall -Wextra -Werror "${flags[@]}" tests/input_modes.cpp -o "$RUNNER_TEMP/input-$mode"
     "$RUNNER_TEMP/input-$mode" < "$RUNNER_TEMP/input-data"
 done
+
+# Input.hpp が通常入力を選んだ後に切り替えようとすると、明示的なエラーになる。
+if g++ -std=c++17 -fsyntax-only -include default_includes.hpp -include Others/FastInput.hpp \
+        -x c++ /dev/null 2> "$RUNNER_TEMP/input-order.log"; then
+    exit 1
+fi
+grep -Fq 'Include Others/FastInput.hpp before' "$RUNNER_TEMP/input-order.log"
+
+# コンテスト用の 1 行だけで動作し、他の常用ヘッダーは展開されない。
+cat > "$RUNNER_TEMP/fast-input.cpp" <<'CPP'
+#include "Others/FastInput.hpp"
+
+int main() {
+    INT(n);
+    VI(a, n);
+    int x;
+    input::read(x);
+    for (int v : a) x += v;
+    input::io.write(x);
+}
+CPP
+oj-bundle -I . "$RUNNER_TEMP/fast-input.cpp" > "$RUNNER_TEMP/fast-input-bundle.cpp"
+if grep -Eq 'Others/(Debug|macros)\.hpp' "$RUNNER_TEMP/fast-input-bundle.cpp"; then exit 1; fi
+env -u CPLUS_INCLUDE_PATH g++ -std=c++17 -O2 "$RUNNER_TEMP/fast-input-bundle.cpp" -o "$RUNNER_TEMP/fast-input"
+test "$(printf '3\n4 5 6\n7' | "$RUNNER_TEMP/fast-input")" = 22
 
 python3 tools/submission.py tests/verify/input/unionfind.test.cpp > "$RUNNER_TEMP/input-bundle.cpp"
 env -u CPLUS_INCLUDE_PATH g++ -std=c++17 -O2 "$RUNNER_TEMP/input-bundle.cpp" -o "$RUNNER_TEMP/input-bundle"

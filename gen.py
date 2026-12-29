@@ -59,6 +59,9 @@ def render_header(filename, headers):
     lines = []
     previous = None
     for header in sorted(headers):
+        # FastInput opts into a different input backend. Never select it implicitly.
+        if filename == "all_includes.hpp" and header == "Others/FastInput.hpp":
+            continue
         # Keep insertions at the end of one directory and start of the next apart.
         directory = header.split("/", 1)[0] if "/" in header else "."
         if filename == "all_includes.hpp" and directory != previous:

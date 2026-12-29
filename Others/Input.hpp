@@ -18,7 +18,8 @@
 namespace input {
 
 #ifdef INPUT_FASTIO
-// FastIO.hpp を先に include する。全ての型とマクロで同じ先読みバッファを使う。
+// FastInput.hpp から、最初の include で選ばれた入力方式を確認する。
+#define CP_INPUT_FASTIO_ACTIVE
 inline FastIO io;
 #endif
 

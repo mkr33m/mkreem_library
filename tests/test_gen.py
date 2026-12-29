@@ -121,6 +121,18 @@ class IncludeGeneratorTest(unittest.TestCase):
         self.assertEqual(self.includes("default_includes.hpp"), [])
         self.cli("check")
 
+    def test_fast_input_is_opt_in(self):
+        path = "Others/FastInput.hpp"
+        self.write(path, "")
+        self.cli()
+        self.assertEqual(self.cli("search", "FastInput").stdout.strip(), path)
+        self.assertNotIn(path, self.includes("all_includes.hpp"))
+        self.assertNotIn(path, self.includes("default_includes.hpp"))
+        self.cli("add", "FastInput")
+        self.assertIn(path, self.includes("default_includes.hpp"))
+        self.assertNotIn(path, self.includes("all_includes.hpp"))
+        self.cli("check")
+
     def test_ambiguous_unknown_and_excluded(self):
         self.write("Others/RollingHash.hpp", "")
         self.cli()
