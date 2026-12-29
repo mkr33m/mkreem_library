@@ -68,8 +68,8 @@ def time_all(exes,files,repeat=3):
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
 
 
-ids=[0,1,2]
-opts=["p11","p14","p15","f11","f12","f13","on5","on6"]
+ids=[1,2]
+opts=["p11","p14","p15","f11","f12","f13","f14","on5","on6"]
 fs={i:pool.submit(gen,i) for i in ids}
 basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
 for i in ids:
@@ -84,10 +84,10 @@ for i in ids:
         src=Path('tests/verify/'+('link_cut_tree' if p=='o' else 'offline_dynamic_tree'))/(tasks[i]+'.test.cpp')
         s=bundle(src)
         if i==1 and code!='p11':
-            s=s.replace('g.a * f.b + g.b','Mint::raw((1ULL * g.a.val() * f.b.val() + g.b.val()) % 998244353)')
+            s=s.replace('Affine op(Affine f, Affine g) { return {g.a * f.a, g.a * f.b + g.b}; }','Affine op(Affine f, Affine g) { return {g.a * f.a, Mint::raw((1ULL * g.a.val() * f.b.val() + g.b.val()) % 998244353)}; }')
         h.write_text(basefiles[header])
         exes[code]=w/(str(i)+code)
         pending[code]=pool.submit(compile_code,s,exes[code],['-O3'])
     files=fs[i].result()
     for job in pending.values():job.result()
-    time_all(exes,files,4)
+    time_all(exes,files,3)
