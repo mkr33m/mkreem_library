@@ -435,6 +435,7 @@ public:
             else return op(t[r].forward, t[z].value);
         };
         if (!t[y].p) {
+            assert(x == y || t[x].p);
             if constexpr (!group) pull(y);
             return prefix(y);
         }

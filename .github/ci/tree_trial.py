@@ -66,17 +66,18 @@ def time_all(exes,files,repeat=3):
                 assert hashlib.sha256(z.stdout).hexdigest()==expected,(k,f)
                 ms[k].append(elapsed)
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
-
-futs=[pool.submit(gen,i) for i in range(3)]
-for i in [0,1,2]:
-    if not (["path4","path5","path6"] if i!=2 else ["forest2","forest4","forest5"]): continue
-    files=futs[i].result()
-    exes={}
-    src=Path('tests/verify/offline_dynamic_tree')/(tasks[i]+'.test.cpp')
-    for code in (["path4","path5","path6"] if i!=2 else ["forest2","forest4","forest5"]):
-        t=Path('DataStructure')/('OfflineDynamicTreePath.hpp' if i!=2 else 'OfflineDynamicForestSum.hpp')
-        t.write_text(Path(code+'.hpp').read_text())
-        s=bundle(src)
-        compile_code(s,w/code)
-        exes[code]=w/code
-    time_all(exes,files,3)
+fs=[pool.submit(gen,i) for i in range(3)]
+for i in range(3):
+    files=fs[i].result()
+    s=bundle(Path('tests/verify/offline_dynamic_tree')/(tasks[i]+'.test.cpp'))
+    s='#include <cstdio>\n#include <ctime>\n'+s.replace('int main() {','int main(){ auto start=clock();auto lap=[&](){auto end=clock();std::fprintf(stderr,"%.2f ", (end-start)*1000./CLOCKS_PER_SEC);start=end;};').replace('    while (q--)','    lap();while (q--)').replace(' : tree.solve())',' : answers)').replace('    for (auto x : answers)','    lap();auto answers=tree.solve();lap();for (auto x : answers)').replace('    for (auto f : answers)','    lap();auto answers=tree.solve();lap();for (auto f : answers)').replace('Layout layout(*this);','auto tik=clock();Layout layout(*this); std::fprintf(stderr,"layout %.2f ",(clock()-tik)*1000./CLOCKS_PER_SEC);').replace('Path path(layout.line, values, layout.changes);','auto cur=clock(); Path path(layout.line, values, layout.changes);std::fprintf(stderr,"path %.2f ",(clock()-cur)*1000./CLOCKS_PER_SEC);')
+    s=s.rstrip()[:-1]+'lap();}'
+    compile_code(s,w/'full',['-O3'])
+    time_all({'full':w/'full'},files,2)
+import subprocess
+for name in ['link_cut_tree','offline_dynamic_tree']:
+    for opts in ['clang++ -std=c++20 -O3 -DNDEBUG','g++ -std=c++17 -O1 -fsanitize=address,undefined -fno-sanitize-recover=all']:
+        print(name,opts)
+        subprocess.run(opts.split()+['-Wall','-Wextra','-Werror','tests/'+name+'.cpp','-o','/tmp/x'],check=True)
+        subprocess.run(['/tmp/x'],check=True)
+        print('ok')

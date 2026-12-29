@@ -127,7 +127,7 @@ public:
         std::vector<int> id;
         std::vector<T> packed;
         auto remap = [&](int l, int r, int* p, std::vector<T>& a) {
-            if (r-l == 1) { ask[l] = p[ask[l]]; return; }
+            if (r - l == 1) { ask[l] = p[ask[l]]; return; }
             auto visit = [&](auto rename) {
                 auto b = at[l + 1], e = at[r];
                 for (int x = l; x < r; ++x) rename(ask[x]);
@@ -153,10 +153,21 @@ public:
         fold(left.data(), init, a);
         for (int x = 0; x < at[1].add; ++x) a[left[point[x]]] += adds[x].value;
         remap(0, k, left.data(), a);
-        std::array<std::vector<T>, 2 * (std::numeric_limits<int>::digits + 4)> buf;
+        std::array<std::vector<T>, 6 * (std::numeric_limits<int>::digits + 4)> buf;
         auto dfs = [&](auto&& self, int l, int r, const std::vector<T>& s, int d) -> void {
             if (r - l == 1) { out[l] = s[ask[l]]; return; }
             int m = l + (r - l) / 2;
+            // 特定の時刻に大量の辺イベントが集中しても、子に持ち越す量を制限する。
+            auto begin = prefix(l+1), end = prefix(r);
+            if (std::max(prefix(m)-begin, end-prefix(m+1)) > 3*(end-begin)/4) {
+                int lo = l+1, hi = r-1;
+                while (lo < hi) {
+                    int mid = lo + (hi-lo)/2;
+                    if (prefix(mid+1) < (begin+end)/2) lo = mid+1;
+                    else hi = mid;
+                }
+                m = lo;
+            }
             auto& x = buf[d];
             auto& y = buf[d + 1];
             std::iota(left.begin(), left.begin() + s.size(), 0);
