@@ -10,11 +10,26 @@ base = 'https://v3.api.judge.yosupo.jp'
 tasks = ['dynamic_tree_vertex_' + suffix for suffix in (
     'add_path_sum', 'set_path_composite', 'add_subtree_sum')]
 
+def api(path, payload=None):
+    data = None if payload is None else json.dumps(payload).encode()
+    req = Request(base + path, data=data, headers={'Content-Type':'application/json', 'Accept':'application/json'})
+    for delay in ([0] if data else [0,2,5]):
+        time.sleep(delay)
+        try:
+            with urlopen(req, timeout=30) as resp:
+                return json.load(resp)
+        except Exception:
+            if data or delay == 5:
+                raise
+
+def query(task, skip=0, limit=1000):
+    return api('/submissions?' + urlencode(dict(problem=task,status='AC',order='+time',limit=limit,skip=skip)))
+
 def build():
     sources = {}
     with tempfile.TemporaryDirectory() as d:
         for i, task in enumerate(tasks):
-            if i not in [0,2]:continue
+            if i not in [0,1,2]:continue
             s = bundle(Path('tests/verify/link_cut_tree') / (task+'.test.cpp'))
             assert not re.search('copyright|license|spdx|©|著作権', s, re.I)
             s = re.sub(r'//[^\n]*', '', s)
@@ -32,19 +47,68 @@ def build():
             sources[task] = s
     return sources
 
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-import hashlib
+# Do not print judge links or submission IDs into the public repository's log.
+def report(data):
+    recipient = X25519PublicKey.from_public_bytes(bytes.fromhex('c9dd4990a468a0b16898c737d626ece4bd17fccb978df4e420f190eca72e4d5e'))
+    ephemeral = X25519PrivateKey.generate()
+    public = ephemeral.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    nonce = bytes(8) + os.urandom(8)
+    writer = Cipher(algorithms.ChaCha20(ephemeral.exchange(recipient),nonce), mode=None).encryptor()
+    raw = json.dumps(data,separators=(',',':')).encode('ascii')
+    print('REPORT:',(public + nonce + writer.update(raw) + writer.finalize()).hex(),flush=True)
+
+def describe(ex):
+    return [type(ex).__name__,getattr(ex,'code',None),ex.__traceback__.tb_lineno]
+
+def ms(sub):
+    return round(1000 * sub['time'])
+
+def fetch_ranking(task, sid, mine):
+    by_id = {}
+    skip = 0
+    while True:
+        result = query(task,skip)
+        batch = result['submissions'] or []
+        for row in batch:
+            assert row['problem_name']==task and row['status']=='AC'
+            by_id[row['id']] = row
+        skip += len(batch)
+        if not batch or skip>=result['count']:
+            break
+        time.sleep(0.45)
+    assert sid in by_id and ms(by_id[sid])==ms(mine)
+    ranked = sorted(by_id.values(),key=lambda x:(ms(x),-x['id']))
+    def summary(rows):
+        best = rows[0]
+        return dict(count=len(rows),rank=1+sum(ms(x)<ms(mine) for x in rows),
+                    ties=sum(ms(x)==ms(mine) for x in rows),best=ms(best),
+                    best_id=best['id'],lang=best['lang'],
+                    thresholds=[ms(rows[j-1]) for j in [3,5,10,20,50,100] if j<=len(rows)])
+    current = [x for x in ranked if x.get('is_latest')]
+    cpp = lambda data: [x for x in data if x['lang'].startswith('cpp')]
+    return dict(all=summary(ranked),cpp=summary(cpp(ranked)),latest=summary(current),
+                latest_cpp=summary(cpp(current)),expected=result['count'])
+
+
 h=Path('DataStructure/LinkCutTree.hpp')
-head=h.read_text()
-after=build()
+curr=h.read_text()
+src=build()
 h.write_text(Path('obase.hpp').read_text())
-before=build()
-h.write_text(head)
-for task in before:
-    blobs=[]
-    for s in [before[task],after[task]]:
-        exe=Path(os.environ['RUNNER_TEMP'])/'compiled'
-        subprocess.run(['g++','-x','c++','-std=c++23','-O2','-march=native','-DONLINE_JUDGE','-DEVAL','-o',str(exe),'-'],input=s.encode(),check=True)
-        subprocess.run(['objcopy','-O','binary','--only-section=.text',str(exe),str(exe)+'.bin'],check=True)
-        blobs.append(Path(str(exe)+'.bin').read_bytes())
-    print(task,'same executable code',blobs[0]==blobs[1],list(map(len,blobs)))
+old=build()
+h.write_text(curr)
+for task in tasks:
+    found=False
+    for row in query(task,limit=25)['submissions']:
+        if row.get('user_name') or row['lang']!='cpp':continue
+        sid=row['id']
+        data=api('/submissions/'+str(sid))
+        if data['source'] not in (src[task],old[task]):continue
+        assert not data['overview'].get('user_name')
+        report(dict(task=task,id=sid,ms=ms(row),ranking=fetch_ranking(task,sid,row)))
+        found=True
+        break
+    assert found
