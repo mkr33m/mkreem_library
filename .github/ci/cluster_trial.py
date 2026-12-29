@@ -1,3 +1,11 @@
+import subprocess
+for name in ['link_cut_tree','offline_dynamic_tree']:
+    for opts in ['clang++ -std=c++20 -O3 -DNDEBUG','g++ -std=c++17 -O1 -fsanitize=address,undefined -fno-sanitize-recover=all']:
+        print(name,opts)
+        subprocess.run(opts.split()+['-Wall','-Wextra','-Werror','tests/'+name+'.cpp','-o','/tmp/x'],check=True)
+        subprocess.run(['/tmp/x'],check=True)
+        print('ok')
+
 import sys, re, json, tempfile, subprocess, time, os
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -68,53 +76,24 @@ def time_all(exes,files,repeat=3):
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
 
 
-def profile(f,i):
-    with f.open() as data:
-        n,q=map(int,next(data).split())
-        left=n*(2 if i==1 else 1)
-        while left>0: left-=len(next(data).split())
-        a=[[] for _ in range(n)]
-        for _ in range(n-1):
-            x,y=map(int,next(data).split())
-            a[x].append(y);a[y].append(x)
-        def far(x):
-            p=[-1]*n
-            stack=[x]
-            for u in stack:
-                for v in a[u]:
-                    if v!=p[u]:
-                        p[v]=u
-                        stack.append(v)
-            return stack[-1],p
-        y,p=far(far(0)[0])
-        line=[]
-        while y>=0:
-            line.append(y)
-            y=p[y]
-        b=[set() for _ in range(n)]
-        for u,v in zip(line,line[1:]): b[u].add(v); b[v].add(u)
-        bad=0
-        for r in data:
-            if r.startswith("0 "):
-                _,x,y,u,v=map(int,r.split())
-                if y not in b[x]:bad+=1;continue
-                b[x].remove(y);b[y].remove(x)
-                if len(b[u])>1 or len(b[v])>1:bad+=1
-                b[u].add(v);b[v].add(u)
-        print(i,f.name,len(line),bad)
-
-fs={i:pool.submit(gen,i) for i in range(3)}
-for i in range(3):
-    src=Path('tests/verify/link_cut_tree')/(tasks[i]+'.test.cpp')
-    s=bundle(src)
-    exe=w/(str(i)+'base')
-    compile_code(s,exe,['-O3','-fpeel-loops','-fipa-cp-clone'])
+ids=[0,1,2]
+opts=["ob","oe","oeg"]
+fs={i:pool.submit(gen,i) for i in ids}
+basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
+for i in ids:
+    pending={}
+    exes={}
+    for code in opts:
+        p=code[0]
+        if (p=='p' and i==2) or (p=='f' and i!=2):continue
+        header={'o':'LinkCutTree','p':'OfflineDynamicTreePath','f':'OfflineDynamicForestSum'}[p]
+        h=Path('DataStructure/'+header+'.hpp')
+        h.write_text(Path(code+'.hpp').read_text())
+        src=Path('tests/verify/'+('link_cut_tree' if p=='o' else 'offline_dynamic_tree'))/(tasks[i]+'.test.cpp')
+        s=bundle(src)
+        h.write_text(basefiles[header])
+        exes[code]=w/(str(i)+code)
+        pending[code]=pool.submit(compile_code,s,exes[code],['-O3','-fpeel-loops','-fipa-cp-clone'] if not code.endswith('U') else ['-O3','-funroll-loops'])
     files=fs[i].result()
-    time_all({'base':exe},files,3)
-    for f in files: profile(f,i)
-    f=files[0]
-    genpath=f.parent
-    subprocess.run(['g++','-std=c++17','-O2','-I.','almost_line.cpp','-o','gen'],check=True,cwd=genpath)
-    with (genpath/'almost_line_01.in').open('wb') as out:
-        subprocess.run(['./gen','1'],stdout=out,cwd=genpath,check=True)
-    profile(genpath/'almost_line_01.in',i)
+    for job in pending.values():job.result()
+    time_all(exes,files,3)

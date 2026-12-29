@@ -231,14 +231,15 @@ class LinkCutTree {
     }
 
     // 根から x を 1 本にまとめる。直前に expose(u) した同じ木なら LCA を返す。
+    template<bool KeepRight = false>
     int expose(int x) {
-        if (!t[x].p && !t[x].ch[1]) {
+        if (!t[x].p && (KeepRight || !t[x].ch[1])) {
             push(x);
             return x;
         }
         splay<group>(x);
         [[maybe_unused]] auto branch = total(x);
-        detach_right(x);
+        if constexpr (!KeepRight) detach_right(x);
         int last = x, p = 0;
         // 接続する補助木の根はすべて push 済みで、右の辺だけでつながる。
         // 最後の splay(x) の zig-zig を 2 頂点ずつその場で行い、再走査を省く。
@@ -264,10 +265,38 @@ class LinkCutTree {
         pull(x);
         return last;
     }
+    // 補助木の端点なら x の splay を省略できる。符号が端の向きを表す。
+    int end_block(int x, int stop) const {
+        bool first = !t[x].ch[0], last = !t[x].ch[1];
+        for (int k = 0; k < 8 && (first || last); ++k) {
+            int p = t[x].p;
+            if (p == -stop && first) return x;
+            if (p == stop) {
+                if (!stop || t[stop].ch[0] == x) return last ? -x : 0;
+                return first ? x : 0;
+            }
+            if (p <= 0) break;
+            if (t[p].len & reversed) std::swap(first, last);
+            first &= t[p].ch[0] == x;
+            last &= t[p].ch[1] == x;
+            x = p;
+        }
+        return 0;
+    }
     void reroot(int x) {
         if (!t[x].p && !t[x].ch[0]) return;
         expose(x);
         flip(x);
+    }
+    // 仮想辺をまたぐ位置だけ負にして、短い親列を記録する。
+    static constexpr int limit = 48;
+    int trace(int x, int* a) const {
+        int k = 0;
+        do {
+            a[k++] = x;
+            x = t[x < 0 ? -x : x].p;
+        } while (x && k < limit);
+        return x ? 0 : k;
     }
     void attach(int x, int y) {
         t[x].p = -y;
@@ -386,15 +415,54 @@ public:
     // u, v が異なる木に属することが既知の場合のみ。
     void link_unchecked(int u, int v) {
         int x = index(u), y = index(v);
-        reroot(x);
-        if constexpr (group) expose(y);
+        int c = end_block(x, 0);
+        if (!c) reroot(x);
+        else if (c > 0) x = c;
+        else { x = -c; flip(x); }
+        if constexpr (group) {
+            int a[limit];
+            if (int k = trace(-y, a)) {
+                Value extra = total(x);
+                t[x].p = -y;
+                for (int i = 0; i < k; ++i) {
+                    int z = a[i];
+                    if (z < 0) {
+                        z = -z;
+                        t[z].side = op(t[z].side, extra);
+                    }
+                    t[z].off_path = op(t[z].off_path, extra);
+                }
+                return;
+            }
+            expose(y);
+        }
         attach(x, y);
     }
     // 辺がなければ false。成功時は u, v が各成分の根になる。
     bool cut(int u, int v) {
         int x = index(u), y = index(v);
         if (x == y) return false;
-        reroot(x);
+        expose<true>(x);
+        int c = end_block(y, x);
+        if (c < 0) {
+            t[-c].p = t[x].ch[0] = 0;
+            flip(-c);
+            pull(x);
+            return true;
+        }
+        if (c > 0) {
+            if (t[c].p == x) t[x].ch[1] = 0;
+            else {
+                if constexpr (group) t[x].side = op(t[x].side, inverse(total(c)));
+                detach_right(x);
+            }
+            t[c].p = 0;
+            pull(x);
+            flip(x);
+            return true;
+        }
+        if (t[x].ch[1]) { detach_right(x); pull(x); }
+        flip(x);
         expose(y);
         if (t[y].ch[0] != x || t[x].ch[1]) return false;
         t[x].p = t[y].ch[0] = 0;
@@ -435,6 +503,22 @@ public:
                 }
                 y = t[y].p;
                 if (y <= 0) return;
+            }
+        }
+        if constexpr (group && !lazy) {
+            int a[limit];
+            if (int k = trace(x, a)) {
+                Value minus = inverse(t[x].value);
+                auto change = [&](Value& v) { v = op(op(v, minus), value); };
+                t[x].value = value;
+                int i = 0;
+                while (i < k && a[i] > 0) change(t[a[i++]].forward);
+                for (; i < k; ++i) {
+                    int z = a[i];
+                    if (z < 0) { z = -z; change(t[z].side); }
+                    change(t[z].off_path);
+                }
+                return;
             }
         }
         if constexpr (group) expose(x);
@@ -578,10 +662,8 @@ public:
                         --budget;
                         int r = t[z].p;
                         left ^= bool(t[r].len & reversed);
-                        if (t[r].ch[left] == z) {
-                            auto center = op(t[r].side, t[r].value);
-                            part = op(part, op(center, total(t[r].ch[!left])));
-                        }
+                        if (t[r].ch[left] == z)
+                            part = op(op(part, inverse(total(z))), total(r));
                         z = r;
                     }
                     // 補助木が根まで届けば、仮想辺を上る必要はない。
