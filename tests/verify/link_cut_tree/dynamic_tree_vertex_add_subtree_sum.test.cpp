@@ -14,9 +14,12 @@ int main() {
     io.read(n, q);
     std::vector<long long> a(n);
     io.read_n(a.data(), a.size());
-    std::vector<std::pair<int, int>> edges(n - 1);
-    for (auto& [u, v] : edges) io.read(u, v);
-    LinkCutTreeGroup<long long, add, zero, neg> tree(a, edges);
+    LinkCutTreeGroup<long long, add, zero, neg> tree(a);
+    for (int i = 1; i < n; ++i) {
+        int u, v;
+        io.read(u, v);
+        tree.link_unchecked(u, v);
+    }
     while (q--) {
         int t, u, v;
         io.read(t, u, v);
@@ -29,7 +32,7 @@ int main() {
             a[u] += v;
             tree.set(u, a[u]);
         } else {
-            io.write(tree.edge_side_prod(v, u));
+            io.write(tree.subtree_prod(v, u));
         }
     }
 }

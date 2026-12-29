@@ -107,9 +107,6 @@ void random_test(int n) {
                 sum += a[x];
                 s += letter(a[x]);
             }
-            int a_root = sums.root(u), b_root = words.root(u);
-            CHECK(sums.path_prod(u, v) == sum && words.path_prod(u, v) == s);
-            CHECK(sums.root(v) == a_root && words.root(v) == b_root);
             CHECK(sums.prod(u, v) == sum);
             CHECK(words.prod(u, v) == s);
             std::reverse(s.begin(), s.end());
@@ -121,12 +118,6 @@ void random_test(int n) {
                 for (int y = x; y != -1; y = p[y]) if (y == v) subtree += a[x];
             }
             CHECK(sums.component_prod(u) == component);
-            if (joined && u != v) {
-                int r = sums.root(v);
-                CHECK(sums.edge_side_prod(p[v], v) == subtree);
-                CHECK(sums.edge_side_prod(v, p[v]) == component - subtree);
-                CHECK(sums.root(u) == r);
-            }
             if (joined) CHECK(sums.subtree_prod(u, v) == subtree);
         } else if (type == 11 && joined) {
             int w = pick(n), lca = -1;
@@ -177,26 +168,7 @@ void nested_updates() {
     for (int i = 0; i < n; ++i) CHECK(tree.get(i) == a[i]);
 }
 
-void initial_forest() {
-    std::vector<std::pair<int, int>> edges{{1, 0}, {2, 1}, {3, 1}, {4, 5}};
-    LinkCutTree<> topology(7, edges);
-    CHECK(topology.dist(0, 3) == 2 && !topology.connected(0, 6));
-    Sums t({1, 2, 3, 4, 5, 6, 7}, edges);
-    CHECK(t.component_prod(1) == 10 && t.component_prod(5) == 11);
-    CHECK(t.component_prod(6) == 7);
-    t.make_root(2);
-    t.apply(2, 3, {1, 4});
-    CHECK(t.path_prod(0, 3) == 15);
-    CHECK(t.edge_side_prod(1, 2) == 7 && t.root(0) == 2);
-    try {
-        edges.emplace_back(2, 3);
-        LinkCutTree<> invalid(7, edges);
-        CHECK(false);
-    } catch (const std::invalid_argument&) {}
-}
-
 int main() {
-    initial_forest();
     nested_updates();
     CHECK(LinkCutTree<>(0).size() == 0);
     CHECK(Sums(std::vector<I>{}).size() == 0);
