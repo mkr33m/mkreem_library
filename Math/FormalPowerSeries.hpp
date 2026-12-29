@@ -61,9 +61,9 @@ class Products {
     static constexpr bool direct = modular::detail::native<M> && mod &&
         sizeof(M) == sizeof(U) && std::is_trivially_copyable_v<M>;
     using Source = std::conditional_t<direct, M, U>;
-    static const Source* input(U* dst, const V& src, int n) {
+    static const Source* input(U* dst, const V& src, int n, bool partial = false) {
         if constexpr (direct) {
-            if (int(src.size()) >= n) return src.data();
+            if (int(src.size()) >= (partial ? n - n / 4 : n)) return src.data();
         }
         load(dst, src, n);
         return nullptr;
@@ -72,9 +72,9 @@ class Products {
     // y に残る g の正変換を補正の 2 回の積で共用する。
     template<bool Ready>
     void correct(const V& f, V& g, int m, int k) {
-        const Source* left = input(x, f, 2 * m);
+        const Source* left = input(x, f, 2 * m, true);
         const Source* right = Ready ? nullptr : input(y, g, m);
-        Ntt::template fused<Ready, true, false, Source, true>(x, y, 2 * m, 2 * m, m, left, right);
+        Ntt::template fused<Ready, true, false, Source, true>(x, y, 2 * m, std::min(2 * m, int(f.size())), m, left, right);
         std::fill(x + k, x + m, 0u);
         Ntt::template fused<true, false, true, U, true>(x, y, 2 * m, m, m);
         g.resize(m + k);
@@ -175,13 +175,14 @@ public:
         if (!fast(m, k)) return false;
         reserve(2 * m, 3);
         auto numerator = [&](int i) {
-            if (i >= int(a.size())) return M(0);
             if constexpr (mode != Mode::Divide) return a[i] * M::raw(i);
             else return a[i];
         };
         const Source* left = nullptr;
         if constexpr (mode != Mode::Divide) {
-            for (int i = 0; i < m; ++i) x[i] = numerator(i).val();
+            const int len = std::min(m, int(a.size()));
+            for (int i = 0; i < len; ++i) x[i] = numerator(i).val();
+            std::fill(x + len, x + m, 0u);
         } else left = input(x, a, m);
         Ntt::template fused<false, false, true, Source>(x, y, 2 * m, m, m, left, input(y, h, m));
         // log は逆数表に、pow は定数倍した結果を直接書き出す。
@@ -196,9 +197,11 @@ public:
         if constexpr (mode == Mode::Log) q = inverse_table<M>(m + k - 1);
         else q.resize(m + k);
         write(0, m);
-        Ntt::template fused<false, true, false, Source>(x, tmp, 2 * m, m, 2 * m, nullptr, input(tmp, b, 2 * m));
-        for (int i = 0; i < k; ++i)
-            x[i] = (numerator(m + i) - M::raw(x[i])).val();
+        Ntt::template fused<false, true, false, Source>(x, tmp, 2 * m, m, std::min(2 * m, int(b.size())),
+                                                      nullptr, input(tmp, b, 2 * m, true));
+        const int len = std::clamp(int(a.size()) - m, 0, k);
+        for (int i = 0; i < len; ++i) x[i] = (numerator(m + i) - M::raw(x[i])).val();
+        for (int i = len; i < k; ++i) x[i] = (-M::raw(x[i])).val();
         std::fill(x + k, x + m, 0u);
         Ntt::template fused<true, false, true>(x, y, 2 * m, m, m);
         write(m, k);

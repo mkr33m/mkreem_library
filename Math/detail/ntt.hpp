@@ -582,14 +582,20 @@ class Ntt {
     // 初段の 3 つの係数は 1。上半分が零なら最初の加減算を省き、
     // 入力を 2 本だけ読む。生の uint32_t もここで縮約できる。
     template<bool Half = false, bool Raw = false, class S = U>
-    CONVOLUTION_AVX2 static void first(U* dst, const S* a, int h, Factor f) {
+    CONVOLUTION_AVX2 static void first(U* dst, const S* a, int h, Factor f, int tail = -1) {
         V w = _mm256_set1_epi32(f.w), q = _mm256_set1_epi32(f.q);
         for (int j = 0; j < h; j += 8) {
             V x = input<Raw>(a + j), y = input<Raw>(a + j + h);
             V z = x, d = y;
             if constexpr (!Half) {
                 z = input<Raw>(a + j + 2 * h);
-                d = input<Raw>(a + j + 3 * h);
+                // 最後の区間が短いときも、範囲外を読まずに 0 を補える。
+                if constexpr (Raw) d = input<true>(a + j + 3 * h);
+                else if (tail < 0 || j + 8 <= tail) d = get(a + j + 3 * h);
+                else {
+                    d = _mm256_setzero_si256();
+                    if (j < tail) std::memcpy(&d, a + j + 3 * h, (tail - j) * sizeof(S));
+                }
                 step<true, 0>(x, z, w, q);
                 split(y, d);
             }
@@ -902,7 +908,7 @@ public:
             }
             const int h = n / 4;
             auto begin = [&](U* dst, const S* src, int size) {
-                if (src && size > 2 * h) first<false, raw>(dst, src, h, r[1]);
+                if (src && size > 2 * h) first<false, raw>(dst, src, h, r[1], size - 3 * h);
                 else if (src) first<true, raw>(dst, src, h, r[1]);
                 else if (size <= 2 * h) first<true>(dst, dst, h, r[1]);
                 else first(dst, dst, h, r[1]);
