@@ -1,0 +1,25 @@
+name: Check online paths
+on:
+  push:
+    branches: ['measure/online-path-joins-20261229']
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.repository == 'mkr33m/mkreem_library' && github.event.before == 'b4a1cb669182a8f823a0a6ea52c0cf523a4312c8' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/ci
+            tools
+            DataStructure
+            Others
+            Math
+            tests
+            benchmarks
+      - name: Run checks
+        run: python3 -u .github/ci/online_probe.py
