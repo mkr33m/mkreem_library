@@ -25,117 +25,59 @@ def api(path, payload=None):
 def query(task, skip=0, limit=1000):
     return api('/submissions?' + urlencode(dict(problem=task,status='AC',order='+time',limit=limit,skip=skip)))
 
-def build():
-    sources = {}
-    with tempfile.TemporaryDirectory() as d:
-        for i, task in enumerate(tasks):
-            if i not in [0,1,2]:continue
-            s = bundle(Path('tests/verify/offline_dynamic_tree') / (task+'.test.cpp'))
-            assert not re.search('copyright|license|spdx|©|著作権', s, re.I)
-            s = re.sub(r'//[^\n]*', '', s)
-            s = '#define NDEBUG\n' + '\n'.join(x.rstrip() for x in s.splitlines() if x.strip()) + '\n'
-            assert s.isascii() and len(s) < 1000000
-            assert not re.search(r'github|/home/|/Users/|__FILE__|#\s*line\b|#\s*include\s*"|https?:|@|\\\\|[mM][kK][rR]', s, re.I)
-            exe = d + '/a'
-            subprocess.run(['g++','-x','c++','-std=c++23','-O2','-march=native','-DONLINE_JUDGE','-DEVAL','-o',exe,'-'],input=s.encode(),check=True)
-            data, ans = [
-                ('3 5\n1 2 4\n0 1\n1 2\n2 0 2\n1 1 5\n2 1 2\n0 0 1 0 2\n2 0 2\n', [7,11,5]),
-                ('3 5\n2 1\n3 2\n1 1\n0 1\n1 2\n2 0 2 1\n2 2 0 1\n1 1 1 0\n0 0 1 0 2\n2 0 1 3\n', [12,17,8]),
-                ('3 5\n1 2 4\n0 1\n1 2\n2 1 0\n1 1 5\n2 1 2\n0 0 1 0 2\n2 2 0\n', [6,8,11])][i]
-            result = subprocess.check_output([exe], input=data.encode(), timeout=5)
-            assert list(map(int,result.split())) == ans
-            sources[task] = s
-    return sources
 
-from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+import statistics, shutil, hashlib, concurrent.futures
+pool=concurrent.futures.ThreadPoolExecutor(3)
+w=Path(os.environ["RUNNER_TEMP"])/"cases"
+w.mkdir()
+def gen(i):
+    p=tasks[i]
+    folder=w/p
+    folder.mkdir(exist_ok=True)
+    paths=['common/random.h','tree/'+p+'/gen/toptree.hpp','tree/'+p+'/gen/almost_line.cpp','tree/'+p+'/gen/max_random.cpp','tree/'+p+'/hash.json']
+    for path in paths:
+        name=folder/Path(path).name
+        subprocess.run(['curl','-fsSL','--retry','3','https://raw.githubusercontent.com/yosupo06/library-checker-problems/3fa0e478c1440b8cf2c0c119a49c3bca70b1cfb8/'+path,'-o',str(name)],check=True)
+    (w/('params'+str(i)+'.h')).write_text('#define N_AND_Q_MAX 200000\n#define A_AND_X_MIN 0LL\n#define A_AND_X_MAX 1000000000LL\n#define MOD 998244353LL\n')
+    os.replace(w/('params'+str(i)+'.h'),w/'params.h')
+    files=[]
+    for stem in ['almost_line','max_random']:
+        subprocess.run(['g++','-std=c++17','-O2','-I.',stem+'.cpp','-o','gen'],check=True,cwd=folder)
+        name=stem+'_00.in'
+        with (folder/name).open('wb') as out:
+            subprocess.run(['./gen','0'],stdout=out,cwd=folder,check=True)
+        expected=json.loads((folder/'hash.json').read_text())
+        assert hashlib.sha256((folder/name).read_bytes()).hexdigest()==expected[name]
+        files.append(folder/name)
+    return files
+def compile_code(s,exe,flags=[]):
+    subprocess.run(['g++','-x','c++','-std=c++23','-O2','-march=native','-DNDEBUG','-DEVAL','-DONLINE_JUDGE',*flags,'-o',str(exe),'-'],input=s.encode(),check=True)
+def time_all(exes,files,repeat=3):
+    for f in files:
+        expected=json.loads((f.parent/'hash.json').read_text())[f.stem+'.out']
+        ms={k:[] for k in exes}
+        for j in range(repeat):
+            for k in list(exes)[::(1 if j%2==0 else -1)]:
+                with f.open('rb') as src:
+                    start=time.perf_counter()
+                    z=subprocess.run([str(exes[k])],stdin=src,capture_output=True,timeout=6,check=True)
+                    elapsed=round((time.perf_counter()-start)*1000,2)
+                if z.stderr:print(k,z.stderr.decode()[:220])
+                assert hashlib.sha256(z.stdout).hexdigest()==expected,(k,f)
+                ms[k].append(elapsed)
+        print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
 
-# Do not print judge links or submission IDs into the public repository's log.
-def report(data):
-    recipient = X25519PublicKey.from_public_bytes(bytes.fromhex('eeba8e1e55f307fb800bcc7ea211d149fc15633345bf2dd36d8732b882125f3d'))
-    ephemeral = X25519PrivateKey.generate()
-    public = ephemeral.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    nonce = bytes(8) + os.urandom(8)
-    writer = Cipher(algorithms.ChaCha20(ephemeral.exchange(recipient),nonce), mode=None).encryptor()
-    raw = json.dumps(data,separators=(',',':')).encode('ascii')
-    print('REPORT:',(public + nonce + writer.update(raw) + writer.finalize()).hex(),flush=True)
-
-def describe(ex):
-    return [type(ex).__name__,getattr(ex,'code',None),ex.__traceback__.tb_lineno]
-
-def ms(sub):
-    return round(1000 * sub['time'])
-
-def fetch_ranking(task, sid, mine):
-    by_id = {}
-    skip = 0
-    while True:
-        result = query(task,skip)
-        batch = result['submissions'] or []
-        for row in batch:
-            assert row['problem_name']==task and row['status']=='AC'
-            by_id[row['id']] = row
-        skip += len(batch)
-        if not batch or skip>=result['count']:
-            break
-        time.sleep(0.45)
-    assert sid in by_id and ms(by_id[sid])==ms(mine)
-    ranked = sorted(by_id.values(),key=lambda x:(ms(x),-x['id']))
-    def summary(rows):
-        best = rows[0]
-        return dict(count=len(rows),rank=1+sum(ms(x)<ms(mine) for x in rows),
-                    ties=sum(ms(x)==ms(mine) for x in rows),best=ms(best),
-                    best_id=best['id'],lang=best['lang'],
-                    thresholds=[ms(rows[j-1]) for j in [3,5,10,20,50,100] if j<=len(rows)])
-    current = [x for x in ranked if x.get('is_latest')]
-    cpp = lambda data: [x for x in data if x['lang'].startswith('cpp')]
-    return dict(all=summary(ranked),cpp=summary(cpp(ranked)),latest=summary(current),
-                latest_cpp=summary(cpp(current)),expected=result['count'])
-
-def examine(task, sid, src):
-    for _ in range(65):
-        time.sleep(3)
-        info = api('/submissions/'+str(sid))
-        overview = info['overview']
-        assert overview['problem_name']==task and overview['id']==sid
-        assert not overview.get('user_name') and overview['lang']=='cpp' and info['source']==src
-        if overview['status'] in ['AC','WA','RE','TLE','MLE','OLE','PE','Fail','IE','CE','ICE','RTE']:
-            break
-    cases = info.get('case_results') or []
-    report(dict(task=task,id=sid,result=overview,cases=len(cases),slowest=sorted(
-        [(ms(c),c['case']) for c in cases],reverse=True)[:4]))
-    if overview['status']=='AC':
-        for attempt in range(2):
-            try:
-                report(dict(task=task,id=sid,ranking=fetch_ranking(task,sid,overview)))
-                return
-            except Exception:
-                if attempt: raise
-                time.sleep(4)
-
-# This push only. No credentials, no retries, no calls from pull requests or reruns.
-if __name__ == '__main__':
-    assert os.environ.get("GITHUB_EVENT_NAME")=="push" and os.environ.get("GITHUB_RUN_ATTEMPT")=="1"
-    assert os.environ.get("GITHUB_REF")=="refs/heads/measure/dynamic-paths-20261229"
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    assert event["before"]=="ce98ccbdb85796b8ae1f8fbe7f896be9a26ab146" and event["after"]==os.environ["GITHUB_SHA"]
-    report(dict(ready=True))
-    sources = build()
-    for task in sources:
-        assert query(task,limit=1)['count'] > 0
-    failed = False
-    for task in sources:
-        sid = None
-        try:
-            src = sources[task]
-            ans = api('/submit',dict(problem=task,lang='cpp',source=src))
-            sid = int(ans['id'])
-            report(dict(task=task,id=sid))
-            examine(task,sid,src)
-        except Exception as exc:
-            report(dict(task=task,id=sid,error=describe(exc)))
-            failed = True
-        time.sleep(1)
-    if failed:
-        raise SystemExit(1)
+futs=[pool.submit(gen,i) for i in range(3)]
+for i in [0,1,2]:
+    files=futs[i].result()
+    exes={}
+    src=Path('tests/verify/offline_dynamic_tree')/(tasks[i]+'.test.cpp')
+    for code in (['pathbase','path8','path9'] if i!=2 else ['forestbase','forest6','forest7']):
+        t=Path('DataStructure')/('OfflineDynamicTreePath.hpp' if i!=2 else 'OfflineDynamicForestSum.hpp')
+        t.write_text(Path(code+'.hpp').read_text())
+        s=bundle(src)
+        compile_code(s,w/code)
+        exes[code]=w/code
+    compile_code(s,w/'opt',['-O3','-funroll-loops'])
+    exes['opt']=w/'opt'
+    time_all(exes,files,4)
