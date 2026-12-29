@@ -77,9 +77,6 @@ class OfflineDynamicForestSum {
             std::vector<int> first(n, m);
             for (int i = 0; i < m; ++i) {
                 const auto& e = changes[i];
-#if defined(__GNUC__) || defined(__clang__)
-                if (i < m - 24) __builtin_prefetch(&first[changes[i+24].u]);
-#endif
                 if (e.stamp >= 0) {
                     index[i] = first[e.u];
                     first[e.u] = i;
@@ -192,15 +189,13 @@ class OfflineDynamicForestSum {
         for (int time = 0; time < int(asks.size()); ++time) {
             if (budget < 0) return {};
 #if defined(__GNUC__) || defined(__clang__)
-            if (time < int(asks.size()) - 12) __builtin_prefetch(&a[asks[time+12]]);
-            if (j < int(adds.size()) - 5) __builtin_prefetch(&a[adds[j+5].v]);
+            if (time + 12 < int(asks.size())) __builtin_prefetch(&a[asks[time+12]]);
+            if (j+5 < int(adds.size())) __builtin_prefetch(&a[adds[j+5].v]);
 #endif
             while (i < m) {
                 if (budget < 0) return {};
 #if defined(__GNUC__) || defined(__clang__)
-                if (i < m - 6 && index[i+6] < n)
-                    __builtin_prefetch(&a[index[i+6]]);
-                if (i < m - 16) {
+                if (i+16 < m) {
                     auto f = changes[i+16];
                     __builtin_prefetch(&a[f.u]);
                     __builtin_prefetch(&a[f.v]);
