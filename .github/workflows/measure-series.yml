@@ -22,7 +22,7 @@ jobs:
       - name: Run comparisons
         run: |
           set -eu
-          echo v2
+          echo v3
 
           cat > old/driver.cpp <<'CPP'
           #include "Math/FormalPowerSeries.hpp"
@@ -174,7 +174,7 @@ jobs:
               open('test.in','w').write(a)
               expect=None
               results={}
-              for j in range(5):
+              for j in range(7):
                   xs=sys.argv[1:];r.shuffle(xs)
                   for exe in xs:
                       with open('test.in') as f,open('test.out','wb') as out:

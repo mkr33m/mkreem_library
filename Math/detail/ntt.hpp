@@ -268,7 +268,9 @@ class Ntt {
         if constexpr (I < 7) accumulate<I + 1>(lo, mid, hi, y, w, even, odd);
     }
 
-    CONVOLUTION_AVX2 __attribute__((always_inline)) static inline void leaf(U* a, const U* b, V w, V q) {
+    template<bool Tree>
+    CONVOLUTION_AVX2 __attribute__((always_inline)) static inline void leaf(
+            U* a, const U* b, V w, V q, U* save) {
         V lo = get(a);
         V hi = mul<true>(lo, w, q);
         // hi の後半と lo の前半をつなぎ、各積に必要な 8 項をレジスタ内でずらす。
@@ -277,7 +279,12 @@ class Ntt {
         V even = _mm256_mul_epu32(t, lo);
         V odd = _mm256_mul_epu32(t, _mm256_srli_epi64(lo, 32));
         accumulate<1>(lo, mid, hi, b, lo, even, odd);
-        put(a, reduce(even, odd));
+        V v = reduce(even, odd);
+        put(a, v);
+        if constexpr (Tree) {
+            const V p = _mm256_set1_epi32(P);
+            put(save, _mm256_min_epu32(v, _mm256_sub_epi32(v, p)));
+        }
     }
 
     // 逆変換は [0, 2P) を保つ。正変換は左項だけを縮約し、出力は [0, 4P)。
@@ -412,13 +419,14 @@ class Ntt {
         put(a, _mm256_min_epu32(u, _mm256_sub_epi32(u, p)));
         put(a + h, _mm256_min_epu32(v, _mm256_sub_epi32(v, p)));
     }
+    template<bool Low = false>
     CONVOLUTION_AVX2 static void store_pair(U* a, int h, V x, V y) {
         const V p = _mm256_set1_epi32(P);
         x = _mm256_min_epu32(x, _mm256_sub_epi32(x, p));
         y = _mm256_min_epu32(y, _mm256_sub_epi32(y, p));
         V sum = _mm256_add_epi32(x, y), diff = _mm256_sub_epi32(x, y);
         put(a, _mm256_min_epu32(sum, _mm256_sub_epi32(sum, p)));
-        put(a + h, _mm256_min_epu32(diff, _mm256_add_epi32(diff, p)));
+        if constexpr (!Low) put(a + h, _mm256_min_epu32(diff, _mm256_add_epi32(diff, p)));
     }
     // x, y は [0, 2P)。和と差に別々の係数を掛け、正規化を同時に済ませる。
     template<bool Rev>
@@ -430,6 +438,7 @@ class Ntt {
         y = mul<true>(_mm256_add_epi32(diff, p2), w, q);
     }
     // 終段の 8 本にそれぞれ 1 回だけ s を掛けるよう、回転因子に s を組み込む。
+    template<bool Low>
     CONVOLUTION_AVX2 static void last_eight(U* a, int h, const Factor* r) {
         const Factor s(((W(1) << 32) / h) % P), ws(W(s.w) * r[1].w % P);
         const V sw = _mm256_set1_epi32(s.w), sq = _mm256_set1_epi32(s.q);
@@ -453,14 +462,14 @@ class Ntt {
             step<true, 0>(t, e, w3, q3);
             scaled_pair<false>(x, z, sw, sq, sw, sq);
             scaled_pair<true>(u, t, sw, sq, w, q);
-            store_pair(a + j, 4 * h, x, u);
-            store_pair(a + j + 2 * h, 4 * h, z, t);
+            store_pair<Low>(a + j, 4 * h, x, u);
+            store_pair<Low>(a + j + 2 * h, 4 * h, z, t);
             y = mul<true>(y, sw, sq);
             step<true, 0>(y, d, w, q);
             scaled_pair<false>(v, e, w2, q2, w3, q3);
             step<true, 0>(v, e, w2, q2);
-            store_pair(a + j + h, 4 * h, y, v);
-            store_pair(a + j + 3 * h, 4 * h, d, e);
+            store_pair<Low>(a + j + h, 4 * h, y, v);
+            store_pair<Low>(a + j + 3 * h, 4 * h, d, e);
         }
     }
     // 初段の 3 つの係数は 1。上半分が零なら最初の加減算を省き、
@@ -486,7 +495,7 @@ class Ntt {
         }
     }
 
-    template<bool Final, bool High = false>
+    template<bool Final, bool High = false, bool Low = false>
     CONVOLUTION_AVX2 static void merge_zero(U* a, int h, Factor f) {
         // Montgomery 還元と逆変換の倍率を同時に補正する。n/8 = h/2 は 2^32 の約数。
         const Factor scale(((W(1) << 32) / (h / 2)) % P);
@@ -499,7 +508,12 @@ class Ntt {
             if constexpr (Final) split(x, y);
             else step<true, 0>(x, y, w, q);
             backward(z, d, w, q);
-            if constexpr (High) {
+            if constexpr (Low) {
+                V u = mul<true>(_mm256_add_epi32(x, z), s, t);
+                V p = _mm256_set1_epi32(P);
+                put(a + j, _mm256_min_epu32(u, _mm256_sub_epi32(u, p)));
+                put(a + j + h, canonical(_mm256_add_epi32(mul<true>(y, s, t), d)));
+            } else if constexpr (High) {
                 // 中間積は上半分の差だけを取り、次の積の入力位置に直接置く。
                 V p2 = _mm256_set1_epi32(2 * P);
                 x = _mm256_add_epi32(_mm256_sub_epi32(x, z), p2);
@@ -564,18 +578,10 @@ class Ntt {
         int t = k * (n / 16);
         for (int i = 0; i < n; i += 16, ++t) {
             V w = _mm256_set1_epi32(r[t].w), q = _mm256_set1_epi32(r[t].q);
-            leaf(a + i, b + i, w, q);
+            leaf<Tree>(a + i, b + i, w, q, Tree ? save + i : nullptr);
             // 対になる根 P-w とその商はブロードキャスト後に作る。
-            leaf(a + i + 8, b + i + 8, _mm256_sub_epi32(_mm256_set1_epi32(P), w),
-                 _mm256_xor_si256(_mm256_set1_epi32(-1), q));
-        }
-        if constexpr (Tree) {
-            // 葉の積は 2^(-32) 倍のまま両経路に使い、倍率は全体で補正する。
-            const V p = _mm256_set1_epi32(P);
-            for (int i = 0; i < n; i += 8) {
-                V x = get(a + i);
-                put(save + i, _mm256_min_epu32(x, _mm256_sub_epi32(x, p)));
-            }
+            leaf<Tree>(a + i + 8, b + i + 8, _mm256_sub_epi32(_mm256_set1_epi32(P), w),
+                 _mm256_xor_si256(_mm256_set1_epi32(-1), q), Tree ? save + i + 8 : nullptr);
         }
         int p = k * (n / 32);
         for (int i = 0; i < n; i += 32, ++p) four<true>(a + i, 8, mirror(p), r);
@@ -717,9 +723,36 @@ public:
         (void)cached;
 #endif
     }
+#ifdef CONVOLUTION_AVX2
+    CONVOLUTION_AVX2 static void combine_low(U* a, int m) {
+        const Factor s(((W(1) << 32) / (m / 4)) % P);
+        V sw = _mm256_set1_epi32(s.w), sq = _mm256_set1_epi32(s.q);
+        V p = _mm256_set1_epi32(P);
+        for (int i = 0; i < m; i += 8) {
+            V x = _mm256_add_epi32(get(a + i), get(a + m + i));
+            x = mul<true>(x, sw, sq);
+            put(a + i, _mm256_min_epu32(x, _mm256_sub_epi32(x, p)));
+        }
+    }
+#endif
+    // b の前半に長さ m の正変換、後半に元の係数があるとき、積の下位 m 項を返す。
+    static void doubled_low(U* a, U* b, int m) {
+#ifdef CONVOLUTION_AVX2
+        std::vector<Factor> temp;
+        auto r = factors(2 * m, temp);
+        std::copy_n(a, m, a + m);
+        chunks<true>(a, b, m, 0, r);
+        chunks<false>(a + m, b + m, m, 1, r);
+        combine_low(a, m);
+#else
+        (void)a;
+        (void)b;
+        (void)m;
+#endif
+    }
     // b は積の後に正変換が残る。Reuse なら同じ長さの変換済みの b を渡す。
     // High なら上半分のみを a[0..n/2) に返す。
-    template<bool Reuse = false, bool High = false>
+    template<bool Reuse = false, bool High = false, bool Low = false>
     static void fused(U* a, U* b, int n, int na, int nb,
                       const U* src_a = nullptr, const U* src_b = nullptr) {
 #ifdef CONVOLUTION_AVX2
@@ -736,7 +769,7 @@ public:
                 }
                 for (int i = 0; i < 8; ++i)
                     chunks<Reuse>(a + i * h, b + i * h, h, i, r);
-                last_eight(a, h, r);
+                last_eight<Low>(a, h, r);
                 return;
             }
             const int h = n / 4;
@@ -750,7 +783,7 @@ public:
             if (!Reuse && a != b) begin(b, src_b, nb);
             for (int i = 0; i < 4; ++i)
                 chunks<Reuse>(a + i * h, b + i * h, h, i, r);
-            merge_zero<true, High>(a, h, r[1].negative());
+            merge_zero<true, High, Low>(a, h, r[1].negative());
         }
 #endif
         (void)a;

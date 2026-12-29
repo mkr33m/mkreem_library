@@ -62,7 +62,7 @@ class Products {
         load(x, f, 2 * m);
         Ntt::template fused<Ready, true>(x, y, 2 * m, 2 * m, m);
         std::fill(x + k, x + m, 0u);
-        Ntt::template fused<true>(x, y, 2 * m, m, m);
+        Ntt::template fused<true, false, true>(x, y, 2 * m, m, m);
         g.resize(m + k);
         for (int i = 0; i < k; ++i) g[m + i] = -M::raw(x[i]);
     }
@@ -158,7 +158,7 @@ public:
         reserve(2 * m, 3);
         load(x, a, m);
         load(y, h, m);
-        Ntt::fused(x, y, 2 * m, m, m);
+        Ntt::template fused<false, false, true>(x, y, 2 * m, m, m);
         q.resize(m + k);
         for (int i = 0; i < m; ++i) q[i] = M::raw(x[i]);
         load(tmp, b, 2 * m);
@@ -166,7 +166,7 @@ public:
         for (int i = 0; i < k; ++i)
             x[i] = ((m + i < int(a.size()) ? a[m + i] : M(0)) - M::raw(x[i])).val();
         std::fill(x + k, x + m, 0u);
-        Ntt::template fused<true>(x, y, 2 * m, m, m);
+        Ntt::template fused<true, false, true>(x, y, 2 * m, m, m);
         for (int i = 0; i < k; ++i) q[m + i] = M::raw(x[i]);
         return true;
     }
@@ -188,17 +188,25 @@ public:
                 x[i] = ((s - M::raw(x[i])) * half).val();
             }
         } else {
-            load(x, a, 2 * m);
+            // d = d0 + x^m d1 と分ける。d0*g の下半分は Dg なので、
+            // 巡回積からそれを引けば上半分だけが残る。d1*g*h は d1 に戻る。
+            load(x, a, m);
             load(tmp, g, m);
-            Ntt::template fused<false, true>(x, tmp, 2 * m, 2 * m, m);
+            std::copy_n(tmp, m, tmp + m);
+            Ntt::fused(x, tmp, m, m, m);
+            for (int i = 0; i < k; ++i) x[i] = (M::raw(x[i]) - M::raw(i) * g[i]).val();
         }
         std::fill(x + k, x + m, 0u);
         load(y, h, m);
-        Ntt::fused(x, y, 2 * m, m, m);
+        Ntt::template fused<false, false, true>(x, y, 2 * m, m, m);
         if constexpr (!Root) {
-            for (int i = 0; i < k; ++i) x[i] = (M::raw(x[i]) * iv[m + i]).val();
+            for (int i = 0; i < k; ++i) {
+                M e = M::raw(x[i]);
+                if (m + i < int(a.size())) e += a[m + i];
+                x[i] = (e * iv[m + i]).val();
+            }
             std::fill(x + k, x + m, 0u);
-            Ntt::template fused<true>(x, tmp, 2 * m, m, m);
+            Ntt::doubled_low(x, tmp, m);
         }
         g.resize(m + k);
         for (int i = 0; i < k; ++i) g[m + i] = M::raw(x[i]);
