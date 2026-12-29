@@ -433,7 +433,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 
 - 頂点数を渡すコンストラクタの引数は `int` です。`n < 0` のとき、またはベクトル版で `values.size() > INT_MAX` のとき、`std::length_error` を投げます。`int` に収まらない値は、`int` 引数への変換の時点で検出できないため、呼ぶ前に範囲を確認してください。
 - 値は頂点にしか持てません。辺に値を持たせたいときは、辺ごとに頂点を 1 つ足して、辺を $u$–（辺の頂点）–$v$ とつなぎ、その頂点に値を持たせます。
-- 操作は再帰せず、補助のスタックも持たないので、長さ $2 \times 10^5$ の鎖のような深い木でも使えます。
+- 操作は再帰せず、木の深さに比例するスタックも要らないので（`path_prod` が使うのは定数長の配列 2 本だけです）、長さ $2 \times 10^5$ の鎖のような深い木でも使えます。
 - 参照だけの関数も内部の構造を書き換えるので、同じ木を複数スレッドから同時に使わないでください。
 
 ## アルゴリズム
@@ -442,9 +442,15 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 
 非可換な積は、反転しても向きを保つために、順方向と逆方向の積を両方持ち、反転で入れ替えます。部分木の積は、各頂点が、優先パスに属さない子の部分木の積を持ちます。`expose` で優先パスが替わるたびに、逆元を使って付け替えます。作用は優先パス上の頂点にだけ掛かり、優先パスに属さない部分木の積には影響しないので、そのまま両立します。どの操作も `expose` と splay に帰着するので、償却 $O(\log n)$ です。
 
+次の 3 つは、短い場合に構造を変えずに済ませる高速化です。前提条件、計算量、結果は変わりません。
+
+- **`path_prod`（作用なしの型）**: `u`, `v` の両端から、補助木の親と仮想辺を順にたどります。たどる列が短ければ、2 本の列に共通する末尾部分の先頭の節点（補助木の親と仮想辺をたどった列の合流点）を求めます。共通する末尾を取り除いた後の列が空になる場合もあります。これは元の木の LCA とは限りません。各節点の反転フラグに従って向きを追いながら、回転なしで両側の積を集めて接続します。列が長い場合は、従来どおり `expose` を使います。作用つきの型は常に `expose` を使います。`expose` を使う手順では、元の木の LCA で、最初の端点 `u` 側の優先辺を残します。
+- **`edge_side_prod`（作用なしの型）**: 隣り合う 2 点の補助木の関係から、短い親列の上で反転を追跡し、片側の積を直接求めます。必要なら、全体の積と逆元を使って反対側の積にします。親列が長いときは、従来どおり `expose` を使います。作用つきの型は常に `expose` を使います。
+- **`set`**: 作用も逆元もない型で補助木が浅ければ、`v` の値を書き換えて、親の側へ積を計算し直すだけです。構造は変わりません。浅くないとき、逆元つきの型（仮想辺に積を持つ）、作用つきの型は、従来どおり splay や `expose` で反映します。
+
 ## Verify
 
 - Library Checker「Dynamic Tree Vertex Add Path Sum」: `LinkCutTreeSum<long long>` で、辺リストつきのコンストラクタ `LinkCutTreeSum<long long> tree(a, edges)` による構築、`cut` と `link_unchecked` による辺の張り替え、`set` による加算、`path_prod` による経路和を行います（`tests/verify/link_cut_tree/dynamic_tree_vertex_add_path_sum.test.cpp`）。
 - Library Checker「Dynamic Tree Vertex Add Subtree Sum」: `LinkCutTreeGroup<long long, add, zero, neg>` を辺リストつきで構築し、頂点の加算と辺の張り替えを行い、頂点 `v` の親を `p` とした部分木の和を `edge_side_prod(p, v)` で求めます（`tests/verify/link_cut_tree/dynamic_tree_vertex_add_subtree_sum.test.cpp`）。
 - Library Checker「Dynamic Tree Vertex Set Path Composite」: 非可換な `LinkCutTree<Affine, op, e>` を辺リストつきで構築し、頂点の 1 次関数（ModInt の係数）を `set` で書き換え、`path_prod(u, v)` で経路に沿った合成を求めます（`tests/verify/link_cut_tree/dynamic_tree_vertex_set_path_composite.test.cpp`）。
-- 回帰テスト: `tests/link_cut_tree.cpp`（頂点数 1, 2, 9, 31 の森に対するランダムな操作列を、隣接行列で持つ愚直な森と照合。`link` と `cut` の成否（`link_unchecked` は `void` で成否を返さないので、異なる成分の連結になることを確認）、`set`, `apply`, `prod`（非可換な文字列では両方向）、`path_prod`（実行の前後で根が変わらないことも確認）、`subtree_prod`, `edge_side_prod`（両方向、根が変わらないこと）、`component_prod`、`make_root` の後の `root`, `depth`, `parent`, `lca`、`connected`, `dist`, `jump`, `get` を確認。値なしの `LinkCutTree<>`、作用・逆元つきの可換な和、文字ごとのアフィン変換を作用に持つ非可換な文字列連結の 3 種類を使う。長さ $2 \times 10^5$ の鎖で、両向きの `apply`、`jump`、`subtree_prod`、`cut`、`component_prod`、および `LinkCutTreeSum` の `link` と `cut` の失敗時の挙動を確認。辺リストからの構築は、値なし・値ありで頂点 7 の小さな森を作り、`dist`, `connected`, `component_prod`, `make_root` 後の `apply`, `path_prod`, `edge_side_prod` を確認し、閉路を含む辺リストで `std::invalid_argument` が投げられることも確認）。
+- 回帰テスト: `tests/link_cut_tree.cpp`（頂点数 31, 63, 64, 65, 129, 500 の鎖で、非可換な文字列連結と `LinkCutTreeSum` の `path_prod` を愚直な計算と照合。`make_root` と `set` を混ぜ、`path_prod` の直接集計と `expose` への切り替えの境界を跨ぐ。`prod` も一部で照合。頂点数 1, 2, 9, 31 の森に対するランダムな操作列を、隣接行列で持つ愚直な森と照合。`link` と `cut` の成否（`link_unchecked` は `void` で成否を返さないので、異なる成分の連結になることを確認）、`set`, `apply`, `prod`（非可換な文字列では両方向）、`path_prod`（実行の前後で根が変わらないことも確認）、`subtree_prod`, `edge_side_prod`（両方向、根が変わらないこと）、`component_prod`、`make_root` の後の `root`, `depth`, `parent`, `lca`、`connected`, `dist`, `jump`, `get` を確認。値なしの `LinkCutTree<>`、作用・逆元つきの可換な和、文字ごとのアフィン変換を作用に持つ非可換な文字列連結の 3 種類を使う。長さ $2 \times 10^5$ の鎖で、両向きの `apply`、`jump`、`subtree_prod`、`cut`、`component_prod`、および `LinkCutTreeSum` の `link` と `cut` の失敗時の挙動を確認。辺リストからの構築は、値なし・値ありで頂点 7 の小さな森を作り、`dist`, `connected`, `component_prod`, `make_root` 後の `apply`, `path_prod`, `edge_side_prod` を確認し、閉路を含む辺リストで `std::invalid_argument` が投げられることも確認）。
