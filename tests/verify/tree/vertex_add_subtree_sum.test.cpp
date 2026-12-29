@@ -16,12 +16,7 @@ int main() {
         std::cin >> value;
     }
     Tree<> tree(n);
-    for (int v = 1; v < n; ++v) {
-        int parent;
-        std::cin >> parent;
-        tree.add_directed_edge(parent, v);
-    }
-    tree.build();
+    tree.read_parent(0);
     std::vector<long long> ordered(n);
     const auto& order = tree.get_order();
     for (int i = 0; i < n; ++i) {

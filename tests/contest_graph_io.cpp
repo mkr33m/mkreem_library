@@ -81,6 +81,17 @@ void test_io() {
         assert(!g.read_undirected(io, 1));
         assert(g.edge_count() == 2);
     });
+    stream("3 1 3 0", "", [](FastIO& io) {
+        Tree<> one(1), partial(3);
+        Tree<__int128> tree(4, 2);
+        assert(one.read_parent(io) && one.get_size(0) == 1);
+        assert(tree.read_parent(io, 1, true) && tree.get_parent(1) == 0);
+        assert(tree[1].empty() && tree.get_weighted_depth(1) == 2);
+        assert(!partial.read_parent(io, 0) && partial.edge_count() == 1);
+        partial.add_edge(1, 2);
+        partial.build();
+        assert(partial.get_depth(2) == 2);
+    });
     stream("17 -3", "17 -3 5\n\n", [](FastIO& io) {
         Vec xs(3, 5);
         assert(!io.read(xs));

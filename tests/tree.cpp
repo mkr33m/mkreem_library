@@ -65,6 +65,21 @@ void check_tree(int n, int root, const std::vector<InputEdge>& edges) {
         directed.add_directed_edge(u, v, weight);
     }
 
+    // 任意の根からの距離で求めた親を、根を含む形と省く形の両方で読み直す。
+    std::vector<int> compact;
+    for (int p : parent) if (p != -1) compact.push_back(p + 1);
+    Tree<> full(n, root), short_form(n, root);
+    full.read_parent(parent, 0, true);
+    short_form.read_parent(compact);
+    assert(full.get_order() == short_form.get_order());
+    for (int v = 0; v < n; ++v) {
+        assert(full.get_parent(v) == parent[v] && short_form.get_parent(v) == parent[v]);
+        assert(full.get_degree(v) == static_cast<int>(children[v].size()));
+        assert(short_form.get_degree(v) == degree[v]);
+        assert(short_form.get_weighted_depth(v) == hops[root][v]);
+        if (v != root) assert(short_form.get_parent_edge(v)->id == v - (v > root));
+    }
+
     auto ecc = eccentricities(dist);
     long long length = *std::max_element(ecc.begin(), ecc.end());
     assert(tree.get_diameter_length() == length);
@@ -170,6 +185,19 @@ int main() {
     assert(read_tree.get_parent(3) == 1 && read_tree.get_weighted_depth(3) == 6);
     assert(read_tree.get_parent_edge(0)->cost == -5);
     assert((read_tree.get_subtree_range(1) == std::pair<int, int>{2, 4}));
+
+    // 根 2 を飛ばし、頂点 0, 1, 3 の親を読む。後続のクエリは消費しない。
+    std::istringstream parents("3 1 3 42");
+    original = std::cin.rdbuf(parents.rdbuf());
+    Tree<> single(1), parsed(4, 2);
+    single.read_parent();
+    parsed.read_parent();
+    int next = -1;
+    std::cin >> next;
+    std::cin.rdbuf(original);
+    assert(single.get_size(0) == 1 && next == 42);
+    assert((parsed.get_order() == std::vector<int>{2, 0, 1, 3}));
+    assert(parsed.get_size(0) == 2 && parsed.get_diameter_length() == 3);
 
     std::mt19937 rng(20261203);
     for (int trial = 0; trial < 500; ++trial) {

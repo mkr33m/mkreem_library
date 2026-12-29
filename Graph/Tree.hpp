@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <iostream>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -23,6 +24,21 @@ private:
 
     template<class Reader>
     using ReadResult = typename Graph<T>::template ReadResult<Reader>;
+
+    template<class Read>
+    bool read_parent_edges(Read next, int padding, bool directed) {
+        assert(0 <= root && root < N && !done_build && this->edge_count() == 0);
+        for (int v = 0; v < N; ++v) {
+            if (v == root) continue;
+            int p;
+            if (!next(v, p)) return false;
+            const long long u = static_cast<long long>(p) - padding;
+            assert(0 <= u && u < N && u != v);
+            if (directed) this->add_directed_edge(static_cast<int>(u), v);
+            else this->add_edge(static_cast<int>(u), v);
+        }
+        return true;
+    }
 
     template <bool Weighted, typename Distance>
     int find_farthest(int start, std::vector<Distance>& dist, std::vector<int>& prev) const {
@@ -91,6 +107,29 @@ public:
     ReadResult<Reader> read_weighted_undirected(Reader& io, int padding = 1) { return read(io, true, false, padding); }
     template<class Reader>
     ReadResult<Reader> read_weighted_directed(Reader& io, int padding = 1) { return read(io, true, true, padding); }
+
+    // 根を除く頂点番号順に親を読む。辺 ID は入力順で、既定では無向辺。
+    void read_parent(int padding = 1, bool directed = false) {
+        read_parent_edges([](int, int& p) { return bool(std::cin >> p); }, padding, directed);
+        build();
+    }
+    template<class Reader>
+    ReadResult<Reader> read_parent(Reader& io, int padding = 1, bool directed = false) {
+        if (!read_parent_edges([&](int, int& p) { return bool(io.read(p)); }, padding, directed)) return false;
+        build();
+        return true;
+    }
+    // 長さ N の場合は根の要素を読み飛ばす。長さ N-1 なら入力と同じ並び。
+    void read_parent(const std::vector<int>& parents, int padding = 1, bool directed = false) {
+        const bool compact = parents.size() == static_cast<std::size_t>(N - 1);
+        assert(compact || parents.size() == static_cast<std::size_t>(N));
+        read_parent_edges([&](int v, int& p) {
+            p = parents[v - (compact && v > root)];
+            return true;
+        }, padding, directed);
+        build();
+    }
+
     int get_root() const { return root; }
     int get_parent(int v) const { return parent[v]; }
     int get_depth(int v) const { return depth[v]; }
