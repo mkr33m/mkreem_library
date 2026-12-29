@@ -195,7 +195,42 @@ void initial_forest() {
     } catch (const std::invalid_argument&) {}
 }
 
+void path_queries() {
+    std::mt19937 rng(2267);
+    for (int n : {31, 63, 64, 65, 129, 500}) {
+        std::vector<std::string> text(n);
+        std::vector<std::pair<int, int>> edges;
+        for (int v = 0; v < n; ++v) {
+            text[v] = letter(v);
+            if (v) edges.emplace_back(v-1, v);
+        }
+        LinkCutTree<std::string, concat, empty_word> tree(text, edges);
+        LinkCutTreeSum<I> sum(n, edges);
+        for (int k = 0; k < 2000; ++k) {
+            int u = int(rng() % n), v = int(rng() % n);
+            if (k % 7 == 0) tree.make_root(u);
+            if (k % 3 == 0) {
+                text[u] = letter(k);
+                tree.set(u, text[u]);
+                sum.set(u, text[u][0]);
+            }
+            std::string answer;
+            I total = 0;
+            for (int z = u; ; z += u < v ? 1 : -1) {
+                answer += text[z];
+                total += sum.get(z);
+                if (z == v) break;
+            }
+            CHECK(tree.path_prod(u, v) == answer);
+            CHECK(sum.path_prod(v, u) == total);
+            if (k % 5 == 0) CHECK(tree.prod(u, v) == answer);
+            if (k % 11 == 0) CHECK(sum.prod(v, u) == total);
+        }
+    }
+}
+
 int main() {
+    path_queries();
     initial_forest();
     nested_updates();
     CHECK(LinkCutTree<>(0).size() == 0);
