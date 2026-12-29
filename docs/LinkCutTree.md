@@ -230,7 +230,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 ### 各型の使い分け
 
 - **`LinkCutTree<>`**: 値を持たず、連結判定、根、親、LCA、距離、`jump` だけを使います。`get`, `set`, `prod`, `apply`, `subtree_prod`, `component_prod` は使えません（コンパイルエラー）。
-- **`LinkCutTreeSum<T>`**: `monoid::Sum<T>`（和、単位元は `T{}`）による経路和と一点更新です。`apply`, `subtree_prod`, `component_prod` は使えません。部分木の和が要るなら `LinkCutTreeGroup`、経路への加算が要るなら下の「経路への作用」の例のように作用つきの型を使います。
+- **`LinkCutTreeSum<T>`**: `monoid::Sum<T>`（和、単位元は `T{}`）による経路和と一点更新です。`apply`, `subtree_prod`, `component_prod` は使えません。部分木の和が要るなら `LinkCutTreeGroup`、経路への加算が要るなら上の「経路への作用」の例のように作用つきの型を使います。
 - **`LinkCutTree<S, op, e>`（一般型）**: 任意のモノイドの経路積を求めます。`op` は非可換でもかまいません。関数の合成、行列の積、文字列の連結などです。`Commutative` の既定は `false` で、順方向と逆方向の積を持ちます。
 - **`op` が可換なとき**: `Commutative = true` にできます。逆向きの積を持たないので軽くなります。`op` が可換でないのに `true` にすると、答えが誤ります（検出はされません）。
 - **`LinkCutTreeGroup<S, op, e, inverse>`**: 部分木と連結成分の積が使えます。`op` は結合的かつ可換で、`inverse` は `op` についての逆元です（アーベル群）。経路の積も使えます。最小値、最大値、gcd のように逆元のない演算では、部分木・連結成分の積は求められません。
@@ -250,7 +250,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 | `composition(f, g)` | $f \circ g$。`g` の後に `f` を適用する作用。`apply` を続けて呼ぶと、後の作用が `f` になる |
 | `id()` | 単位作用 |
 
-- `mapping` は 2 引数版と 3 引数版のどちらか 1 つだけを、通常の関数として渡します（オーバーロードや関数テンプレートは不可）。`len` を使わない作用（加算と最小値など）は 2 引数で書けます。和に対する加算のように `len` が要る作用は 3 引数で書きます。
+- `mapping` は 2 引数版と 3 引数版のどちらか 1 つだけを、関数名で渡します。オーバーロードや関数テンプレートの名前だけでは、どの関数か確定しないため渡せません。型を明示して関数を 1 つに確定すれば（キャストや、テンプレート引数の明示など）、利用できます。`len` を使わない作用（加算と最小値など）は 2 引数で書けます。和に対する加算のように `len` が要る作用は 3 引数で書きます。
 - 作用は、経路上の各頂点に**同じ $f$ を適用する一様な作用**に限ります。内部では順方向の積と逆方向の積の両方に同じ `mapping` を使うので、`mapping(f, x, len)` は「各頂点に $f$ を作用させてから積を取り直した値」でなければなりません。頂点の位置や並びに依存する作用は使えません。
 - 次の式を満たす必要があります。`a`, `b` は積に含まれる頂点数です。`composition` は非可換でもかまいません。
   - `mapping(f, op(x, y), a + b) == op(mapping(f, x, a), mapping(f, y, b))`
@@ -360,7 +360,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 
 ### その他
 
-- `LinkCutTree(n)` は、`n` が負のとき、または頂点数が `int` に収まらないとき、`std::length_error` を投げます。`values` を渡す構築も、要素数が `int` に収まらなければ同じです。
+- 頂点数を渡すコンストラクタの引数は `int` です。`n < 0` のとき、またはベクトル版で `values.size() > INT_MAX` のとき、`std::length_error` を投げます。`int` に収まらない値は、`int` 引数への変換の時点で検出できないため、呼ぶ前に範囲を確認してください。
 - 値は頂点にしか持てません。辺に値を持たせたいときは、辺ごとに頂点を 1 つ足して、辺を $u$–（辺の頂点）–$v$ とつなぎ、その頂点に値を持たせます。
 - 操作は再帰せず、補助のスタックも持たないので、長さ $2 \times 10^5$ の鎖のような深い木でも使えます。
 - 参照だけの関数も内部の構造を書き換えるので、同じ木を複数スレッドから同時に使わないでください。
@@ -376,4 +376,4 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 - Library Checker「Dynamic Tree Vertex Add Path Sum」: `LinkCutTreeSum<long long>` で、`link_unchecked` による構築、`cut` と `link_unchecked` による辺の張り替え、`set` による加算、`prod` による経路和を行います（`tests/verify/link_cut_tree/dynamic_tree_vertex_add_path_sum.test.cpp`）。
 - Library Checker「Dynamic Tree Vertex Add Subtree Sum」: `LinkCutTreeGroup<long long, add, zero, neg>` で、頂点の加算と辺の張り替えを行い、頂点 `v` の親を `p` とした部分木の和を `subtree_prod(p, v)` で求めます（`tests/verify/link_cut_tree/dynamic_tree_vertex_add_subtree_sum.test.cpp`）。
 - Library Checker「Dynamic Tree Vertex Set Path Composite」: 非可換な `LinkCutTree<Affine, op, e>` で、頂点の 1 次関数（ModInt の係数）を `set` で書き換え、`prod(u, v)` で経路に沿った合成を求めます（`tests/verify/link_cut_tree/dynamic_tree_vertex_set_path_composite.test.cpp`）。
-- 回帰テスト: `tests/link_cut_tree.cpp`（頂点数 1, 2, 9, 31 の森に対するランダムな操作列を、隣接行列で持つ愚直な森と照合。`link`, `link_unchecked`, `cut` の成否、`set`, `apply`, `prod`（非可換な文字列では両方向）、`subtree_prod`, `component_prod`、`make_root` の後の `root`, `depth`, `parent`, `lca`、`connected`, `dist`, `jump`, `get` を確認。値なしの `LinkCutTree<>`、作用・逆元つきの可換な和、文字ごとのアフィン変換を作用に持つ非可換な文字列連結の 3 種類を使う。長さ $2 \times 10^5$ の鎖で、両向きの `apply`、`jump`、`subtree_prod`、`cut`、`component_prod`、および `LinkCutTreeSum` の `link` と `cut` の失敗時の挙動を確認）。
+- 回帰テスト: `tests/link_cut_tree.cpp`（頂点数 1, 2, 9, 31 の森に対するランダムな操作列を、隣接行列で持つ愚直な森と照合。`link` と `cut` の成否（`link_unchecked` は `void` で成否を返さないので、異なる成分の連結になることを確認）、`set`, `apply`, `prod`（非可換な文字列では両方向）、`subtree_prod`, `component_prod`、`make_root` の後の `root`, `depth`, `parent`, `lca`、`connected`, `dist`, `jump`, `get` を確認。値なしの `LinkCutTree<>`、作用・逆元つきの可換な和、文字ごとのアフィン変換を作用に持つ非可換な文字列連結の 3 種類を使う。長さ $2 \times 10^5$ の鎖で、両向きの `apply`、`jump`、`subtree_prod`、`cut`、`component_prod`、および `LinkCutTreeSum` の `link` と `cut` の失敗時の挙動を確認）。
