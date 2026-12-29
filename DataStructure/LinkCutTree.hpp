@@ -428,7 +428,7 @@ public:
         int x = index(u), y = index(v);
         expose(x);
         splay<group>(y);
-        auto prefix = [&](int z) {
+        auto prefix = [&](int z) -> Value {
             int r = t[z].ch[1];
             if (!r) return t[z].value;
             if constexpr (ordered) return op(t[r].backward, t[z].value);

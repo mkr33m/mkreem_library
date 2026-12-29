@@ -362,7 +362,8 @@ class OfflineDynamicTreePath {
                     v = parent[v];
                     --a;
                 }
-                S mid = u == v && a ? values[u] : path.query(u, v);
+                // 枝の中で合流した場合だけ values を参照する。核の値は path が持つ。
+                S mid = a ? values[u] : path.query(u, v);
                 out.push_back(op(op(left, mid), right));
             }
         }
@@ -384,7 +385,7 @@ class OfflineDynamicTreePath {
             if (--deg[y] == 1) a.push_back(y);
         }
         // 直接たどる総量に上限を設け、深い木では LinkCutTree へ切り替える。
-        std::int64_t budget = 12LL * (initial.size()+events.size());
+        std::int64_t budget = 40LL * (initial.size()+events.size());
         for (const auto& q : events) {
             int u = q.u, v = q.v;
             if (q.w >= 0) {
@@ -413,6 +414,7 @@ class OfflineDynamicTreePath {
                 b.clear();
                 for (; u != -1; u = p[u]) a.push_back(u);
                 for (; v != -1; v = p[v]) b.push_back(v);
+                // 1 回で非常に深い探索が発生した場合も、残りの予算を待たず切り替える。
                 if (a.size() + b.size() > 4096) return false;
                 budget -= std::int64_t(a.size() + b.size());
                 if (budget < 0) return false;

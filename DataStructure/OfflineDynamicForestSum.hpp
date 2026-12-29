@@ -32,6 +32,7 @@ class OfflineDynamicForestSum {
         head[u] = int(changes.size()) - 1;
     }
     static int root(int* p, int x) {
+        // 親が根なら、経路短縮の書き込みは不要。
         x = p[x];
         while (x != p[x]) {
             p[x] = p[p[x]];
