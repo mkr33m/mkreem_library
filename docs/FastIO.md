@@ -7,7 +7,7 @@ documentation_of: //Others/FastIO.hpp
 
 空白区切りの十進整数と文字列を大量に読み書きするための、バッファ付きの入出力クラスです。読み込みは `read` を使い、整数、`std::string`、それらの `std::vector`・`std::array`・配列をまとめて渡せます。1 文字ずつ読むなら `read_char` です。空白や NUL を含む生のバイト列は `read_bytes` で読み、`write_bytes` で区切りなしに書けます。出力は `write`（区切り文字を変えるなら第 2 引数、文字だけなら `put`）のほか、1 行に複数の値を出す `writeln`、配列を区切って出す `write_range` があります。ポインタと個数で配列の途中や他のライブラリの領域へ読むなら `read_n`、桁を空白でそろえた 1 行を出すなら `write_padded` を使います。入力が Linux の通常ファイルなら、読み始める前に `try_map_input` を呼ぶと、ファイルをメモリにマップして読めます。C++17 以降が必要です。
 
-`FastIO` 本体は [Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) とは独立しており、単体でも使えます。`Input.hpp` の標準入出力（`INT` などのマクロ、`out`、`yesno`）は、既定では `std::cin` / `std::cout` を使います。`#include "Others/FastIO.hpp"` と `#define INPUT_FASTIO` を `Input.hpp`（または `default_includes.hpp`）より前に置くと、解答本体を変えずに、共有の `input::io` へ切り替わります（「Input.hpp との併用」を参照）。`FastIO` 自身は浮動小数点数を扱えません。[Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) と [Tree](https://mkr33m.github.io/mkreem_library/Graph/Tree.hpp.html) の辺の読み込み（`read_*`）には、`FastIO` を明示的に渡せます。渡さない場合は `Input.hpp` の設定に従います。
+`FastIO` 本体は [Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) とは独立しており、単体でも使えます。`Input.hpp` の標準入出力（`INT` などのマクロ、`out`、`yesno`）は、既定では `std::cin` / `std::cout` を使います。`#include "Others/Input.hpp"` を [FastInput](https://mkr33m.github.io/mkreem_library/Others/FastInput.hpp.html)（`#include "Others/FastInput.hpp"`）に替えるだけで、解答本体を変えずに、共有の `input::io` へ切り替わります。`default_includes.hpp` を使うなら、その前に `FastInput.hpp` を置きます。従来の 3 行（`FastIO.hpp`、`#define INPUT_FASTIO`、`Input.hpp`）でも同じ切り替えができます（「Input.hpp との併用」を参照）。`FastIO` 自身は浮動小数点数を扱えません。[Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) と [Tree](https://mkr33m.github.io/mkreem_library/Graph/Tree.hpp.html) の辺の読み込み（`read_*`）には、`FastIO` を明示的に渡せます。渡さない場合は `Input.hpp` の設定に従います。
 
 ## 使用例
 
@@ -396,11 +396,17 @@ bool ok3 = t.read_weighted_undirected(io);       // n - 1 本の辺 "u v w"
 - `io` を明示的に渡す形では、名前付きの `read_undirected`、`read_directed` は重みを読まないので、`Graph<double>` や `Tree<__int128>` でも辺を読めます。一方、汎用の `read(io, ...)` は、実行時の `weighted` が `false` でも重みを読む側と読まない側の両方をコンパイルします。そのため、重み付きの版と同じく、`FastIO` で読むなら `T` は `bool` 以外の 64 bit 以下の整数型である必要があります。
 - 重み付きの版も重みを `io.read` で読むので、同じく `T` は `bool` 以外の 64 bit 以下の整数型です。
 - `Graph` に `FastIO` 以外の独自の `Reader` を渡す場合は、`io.read(int&)` などの呼び出しの結果が式として `bool` に変換できる必要があります。
-- `io` を渡さない形（`g.read_undirected(m)` など）は、[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) の設定に従います。既定は `std::cin`、`INPUT_FASTIO` を定義していれば `input::io` で、`INT(n, m);` の直後でも続けて読めます。この高速モードでは重みも `Input` 経由で読むので、`double` などの `T` でも読めます。明示的に `io` を渡す形の仕様と、重みの型の制約は従来どおりです。
+- `io` を渡さない形（`g.read_undirected(m)` など）は、[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) の設定に従います。既定は `std::cin`、`FastInput.hpp`（または `INPUT_FASTIO`）で切り替えていれば `input::io` で、`INT(n, m);` の直後でも続けて読めます。この高速モードでは重みも `Input` 経由で読むので、`double` などの `T` でも読めます。明示的に `io` を渡す形の仕様と、重みの型の制約は従来どおりです。
 
 ## Input.hpp との併用
 
-`Input.hpp` のマクロ（`INT`、`VI` など）、`out`、`yesno` は既定で `std::cin` / `std::cout` を使います。高速版に切り替えるには、次の順に書きます。
+`Input.hpp` のマクロ（`INT`、`VI` など）、`out`、`yesno` は既定で `std::cin` / `std::cout` を使います。高速版に切り替えるには、`#include "Others/Input.hpp"` を次の 1 行に替えます。
+
+```cpp
+#include "Others/FastInput.hpp"   // default_includes.hpp を使うなら、その前に置く
+```
+
+従来どおり 3 行で書いてもかまいません。`FastInput.hpp` はこの 3 行と同じ設定をします。
 
 ```cpp
 #include "Others/FastIO.hpp"
@@ -408,14 +414,16 @@ bool ok3 = t.read_weighted_undirected(io);       // n - 1 本の辺 "u v w"
 #include "Others/Input.hpp"   // default_includes.hpp を使うなら、その前に上の 2 行を置く
 ```
 
-- 切り替えると、マクロ、`input::read`、`out`、`yesno` は共有インスタンス `input::io`（`FastIO` 1 個）で標準入出力を扱います。`Graph`、`Grid` なども先に include できますが、使う前に上の設定を済ませ、全翻訳単位で統一してください。対話式の問題では切り替えません。
+- 切り替えると、マクロ、`input::read`、`out`、`yesno`、`Graph` と `Tree` の既定の辺入力（`read_undirected(m)`、`read_parents` など）は、共有インスタンス `input::io`（`FastIO` 1 個）で標準入出力を扱います。`input::io.write` も使えます。
+- **include 順**: 通常版の `Input.hpp` や `default_includes.hpp` を先に include して確定させると、`FastInput.hpp` はコンパイルエラーになります。`Graph.hpp` と `Tree.hpp` は先に include してもかまいません。`Grid` なども同様に先に include できますが、使う前に上の設定を済ませ、全翻訳単位で統一してください。対話式の問題では切り替えません。
+- 明示的に `FastIO` や `Reader` を渡す形と `write_int` の仕様は、切り替えても変わりません。
 - `out` は整数を十進で書き、`bool` は `1`/`0`、文字は文字のまま出します。実数は `std::cout` の `flags` と `precision` を反映して書きます。符号付き 128 bit 整数 `__int128_t` は、これらに関係なく常に十進表記です。`FastIO` を自分でも作る場合は、同じ `stdin` を読まないでください。`input::io` を直接使うなら混在できます。
 - 整数と `std::string` は `FastIO` の高速な経路で読みます。`CHAR` は `read_char` で 1 文字読みます。浮動小数点数や `__int128_t` などは、同じバッファから空白区切りの 1 語を取り出し、ストリーム抽出で変換します。
 - 範囲内の正しい空白区切りの入力を前提とします。
 
 ## 注意点
 
-- **他の入出力との混在**: 同じ `FILE*` に対して `cin`、`scanf`、`getchar`、`printf`、`cout` などを併用しないでください。入力は先読みでバッファに取り込み、出力は溜めてから書くため、順序や内容が崩れます。同じ `FILE*` に複数の `FastIO` を作るのも避けます。`Input.hpp` は既定では `std::cin` / `std::cout` を使うので、`stdin` / `stdout` を使う `FastIO` と併用できません。`INPUT_FASTIO` を定義した場合、`Input.hpp`、`out`、`yesno`、`Graph` などの標準入出力は共有の `input::io` を使うので、別の `FastIO` や直接の `cin` / `cout` とは併用できません。
+- **他の入出力との混在**: 同じ `FILE*` に対して `cin`、`scanf`、`getchar`、`printf`、`cout` などを併用しないでください。入力は先読みでバッファに取り込み、出力は溜めてから書くため、順序や内容が崩れます。同じ `FILE*` に複数の `FastIO` を作るのも避けます。`Input.hpp` は既定では `std::cin` / `std::cout` を使うので、`stdin` / `stdout` を使う `FastIO` と併用できません。`FastInput.hpp`（または `INPUT_FASTIO`）で切り替えた場合、`Input.hpp`、`out`、`yesno`、`Graph`、`Tree` などの標準入出力は共有の `input::io` を使うので、別の `FastIO` や直接の `cin` / `cout` とは併用できません。特に `out` と `cout` を混ぜないでください。
 - **マップした入力との混在**: `try_map_input` が `true` を返した後は、入力ファイルを書き換えず、同じファイルを他の入力処理で読まないでください。マップ中は `FILE*` の位置が進みません。詳しくは「入力ファイルのマップ」にあります。
 - **対話式の問題には不向き**: 入力は 1 回の `fread` で最大 64 KiB を先読みします。応答を待つ対話形式の問題では、読み込みが終わらずに止まります。
 - **`FILE*` の寿命**: 渡した `in`、`out` は `FastIO` より長く有効で、`FastIO` は `fclose` しません。`out` を自分で開いた場合は、先に `FastIO` を破棄（スコープを抜ける）してから `fclose` してください。`fclose` した後にデストラクタが未出力分を書くと、閉じた `FILE*` へ書き込むことになります。
