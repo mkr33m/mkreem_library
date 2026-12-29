@@ -6,6 +6,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "../Others/detail/default_io.hpp"
 
 #include "detail/Segtree2DBase.hpp"
 
@@ -150,7 +151,7 @@ public:
     static Segtree2D read(int h, int w, std::istream& in = std::cin) {
         return Segtree2D(h, w, [&](int, int) {
             S x{};
-            in >> x;
+            contest_io_detail::read_from(in, x);
             assert(in);
             return x;
         });

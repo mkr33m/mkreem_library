@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 #include "../DataStructure/UnionFind.hpp"
+#include "../Others/detail/default_io.hpp"
 
 template <typename T = int>
 struct Graph {
@@ -43,12 +44,9 @@ private:
     bool has_directed_ = false;
     std::vector<std::vector<Edge>> G;
 
-    struct CinReader {
-        template<class... Args>
-        bool read(Args&... xs) { return bool((std::cin >> ... >> xs)); }
-    };
-
 protected:
+    using DefaultReader = contest_io_detail::DefaultReader;
+
     // 旧 read の引数に渡される int や bool を読み取り器と誤認しない。
     template<class Reader>
     using ReadResult = decltype(bool(std::declval<Reader&>().read(std::declval<int&>())));
@@ -95,11 +93,11 @@ public:
                         : read_edges<false>(io, m, directed, padding);
     }
     void read(const int& M, bool weighted = false, bool directed = false, int padding = 1) {
-        CinReader io;
+        DefaultReader io;
         read(io, M, weighted, directed, padding);
     }
-    void read_undirected(int m, int padding = 1) { CinReader io; read_undirected(io, m, padding); }
-    void read_directed(int m, int padding = 1) { CinReader io; read_directed(io, m, padding); }
+    void read_undirected(int m, int padding = 1) { DefaultReader io; read_undirected(io, m, padding); }
+    void read_directed(int m, int padding = 1) { DefaultReader io; read_directed(io, m, padding); }
     void read_weighted_undirected(int m, int padding = 1) { read(m, true, false, padding); }
     void read_weighted_directed(int m, int padding = 1) { read(m, true, true, padding); }
 

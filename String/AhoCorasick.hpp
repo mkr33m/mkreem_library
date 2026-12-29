@@ -14,6 +14,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "../Others/detail/default_io.hpp"
 
 // 固定長の遷移表に値を詰めるための座標圧縮。未知の値は -1。
 template<class T>
@@ -341,7 +342,7 @@ public:
         assert(!built);
         std::string s;
         for (int i = 0; i < id_count(); ++i) {
-            std::cin >> s;
+            contest_io_detail::DefaultReader{}.read(s);
             add(s, i);
         }
         build();

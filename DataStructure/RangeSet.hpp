@@ -16,6 +16,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "../Others/detail/default_io.hpp"
 
 #include "../Others/macros.hpp"
 
@@ -765,7 +766,13 @@ public:
         return result;
     }
     void output() const {
-        for (auto [l, r] : *this) std::cout << "[" << +l << ", " << +r << ")\n";
+        for (auto [l, r] : *this) {
+            contest_io_detail::put('[');
+            contest_io_detail::put(+l);
+            contest_io_detail::put(", ");
+            contest_io_detail::put(+r);
+            contest_io_detail::put(")\n");
+        }
     }
 };
 

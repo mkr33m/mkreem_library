@@ -5,6 +5,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "../Others/detail/default_io.hpp"
 
 #include "../Others/GridRect.hpp"
 
@@ -115,7 +116,7 @@ public:
     static PrefixSum2D read(int h, int w, std::istream& in = std::cin) {
         return PrefixSum2D(h, w, [&](int, int) {
             T x{};
-            in >> x;
+            contest_io_detail::read_from(in, x);
             assert(in);
             return x;
         });

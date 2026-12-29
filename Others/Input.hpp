@@ -2,6 +2,8 @@
 #define Input_HPP
 
 #include "INT128.hpp"
+#include "detail/default_io.hpp"
+#include <array>
 #include <climits>
 #include <cstddef>
 #include <iostream>
@@ -13,6 +15,7 @@
 
 #ifdef INPUT_FASTIO
 #include <sstream>
+#include <string_view>
 #endif
 
 namespace input {
@@ -162,9 +165,99 @@ void read_new(Args&... xs) {
     (initialize(xs), ...);
     ::input::read(xs...);
 }
-} // namespace detail
 
+} // namespace detail
 } // namespace input
+
+namespace contest_io_detail {
+#ifdef INPUT_FASTIO
+template<>
+struct DefaultIO<void> {
+    template<class... Args>
+    static bool read(Args&... xs) {
+        ::input::read(xs...);
+        return static_cast<bool>(std::cin);
+    }
+
+    template<class T>
+    static void put(const T& x) {
+        auto& io = ::input::io;
+        if constexpr (std::is_same_v<T, char> || std::is_same_v<T, signed char> ||
+                      std::is_same_v<T, unsigned char>) {
+            io.put(static_cast<char>(x));
+        } else if constexpr (std::is_same_v<T, bool>) {
+            io.put(x ? '1' : '0');
+        } else if constexpr (std::is_integral_v<T> && sizeof(T) <= 8) {
+            io.write_int(x);
+        } else if constexpr (std::is_convertible_v<const T&, std::string_view>) {
+            io.write_bytes(x);
+        } else {
+            // 実数・128 bit 整数・独自型も同じ出力バッファへ送る。
+            std::ostringstream s;
+            s.flags(std::cout.flags());
+            s.precision(std::cout.precision());
+            s << x;
+            io.write_bytes(s.str());
+        }
+    }
+};
+#endif
+
+// 空の配列や tuple の前後に余分な空白を入れない。
+struct Line {
+    bool first = true;
+
+    template<class T>
+    void append(const T& x) {
+        if (!first) put(' ');
+        first = false;
+#ifdef INPUT_FASTIO
+        contest_io_detail::put(x);
+#else
+        std::cout << x;
+#endif
+    }
+    template<class T, class Alloc>
+    void append(const std::vector<T, Alloc>& v) {
+        for (const auto& x : v) append(x);
+    }
+    template<class T, std::size_t N>
+    void append(const std::array<T, N>& a) {
+        for (const auto& x : a) append(x);
+    }
+    template<class A, class B>
+    void append(const std::pair<A, B>& p) {
+        append(p.first);
+        append(p.second);
+    }
+    template<class... Args>
+    void append(const std::tuple<Args...>& t) {
+        std::apply([this](const auto&... xs) { (append(xs), ...); }, t);
+    }
+};
+
+} // namespace contest_io_detail
+
+template<class... Args>
+void out(const Args&... xs) {
+    if constexpr (sizeof...(xs) != 0) {
+        contest_io_detail::Line line;
+        (line.append(xs), ...);
+    }
+    contest_io_detail::put('\n');
+}
+
+#ifdef INPUT_FASTIO
+// 整数・文字列の配列だけの行は FastIO の一括変換を使う。
+template<class T, class Alloc, std::enable_if_t<input::detail::direct<T>, int> = 0>
+void out(const std::vector<T, Alloc>& v) {
+    input::io.write_range(v);
+}
+#endif
+
+inline void yesno(bool ok) {
+    ::out(ok ? "Yes" : "No");
+}
 
 #define READ(type, ...) \
     type __VA_ARGS__; \
