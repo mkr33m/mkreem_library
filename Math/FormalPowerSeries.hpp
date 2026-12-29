@@ -56,11 +56,22 @@ class Products {
         return false;
     }
 
-    // y は g の下位 m 項の変換結果。補正項を求める 2 回の積で共用する。
+    // 自前の固定法 ModInt なら連続した係数を NTT の初段で直接読める。
+    using Source = std::conditional_t<modular::detail::native<M> && mod, M, U>;
+    static const Source* input(U* dst, const V& src, int n) {
+        if constexpr (modular::detail::native<M> && mod) {
+            if (int(src.size()) >= n) return src.data();
+        }
+        load(dst, src, n);
+        return nullptr;
+    }
+
+    // y に残る g の正変換を補正の 2 回の積で共用する。
     template<bool Ready>
     void correct(const V& f, V& g, int m, int k) {
-        load(x, f, 2 * m);
-        Ntt::template fused<Ready, true>(x, y, 2 * m, 2 * m, m);
+        const Source* left = input(x, f, 2 * m);
+        const Source* right = Ready ? nullptr : input(y, g, m);
+        Ntt::template fused<Ready, true, false, Source>(x, y, 2 * m, 2 * m, m, left, right);
         std::fill(x + k, x + m, 0u);
         Ntt::template fused<true, false, true>(x, y, 2 * m, m, m);
         g.resize(m + k);
@@ -156,13 +167,10 @@ public:
     bool quotient(const V& a, const V& b, const V& h, V& q, int m, int k) {
         if (!fast(m, k)) return false;
         reserve(2 * m, 3);
-        load(x, a, m);
-        load(y, h, m);
-        Ntt::template fused<false, false, true>(x, y, 2 * m, m, m);
+        Ntt::template fused<false, false, true, Source>(x, y, 2 * m, m, m, input(x, a, m), input(y, h, m));
         q.resize(m + k);
         for (int i = 0; i < m; ++i) q[i] = M::raw(x[i]);
-        load(tmp, b, 2 * m);
-        Ntt::template fused<false, true>(x, tmp, 2 * m, m, 2 * m);
+        Ntt::template fused<false, true, false, Source>(x, tmp, 2 * m, m, 2 * m, nullptr, input(tmp, b, 2 * m));
         for (int i = 0; i < k; ++i)
             x[i] = ((m + i < int(a.size()) ? a[m + i] : M(0)) - M::raw(x[i])).val();
         std::fill(x + k, x + m, 0u);
@@ -179,8 +187,7 @@ public:
         if (m < 128 || !fast(m, k) || int(h.size()) < k) return false;
         reserve(2 * m, Root ? 2 : 3);
         if constexpr (Root) {
-            load(x, g, m);
-            Ntt::fused(x, x, m, m, m);
+            Ntt::template fused<false, false, false, Source>(x, x, m, m, m, input(x, g, m));
             const M half = M::raw((mod + 1) / 2);
             for (int i = 0; i < k; ++i) {
                 M s = i < int(a.size()) ? a[i] : M(0);
@@ -190,15 +197,12 @@ public:
         } else {
             // d = d0 + x^m d1 と分ける。d0*g の下半分は Dg なので、
             // 巡回積からそれを引けば上半分だけが残る。d1*g*h は d1 に戻る。
-            load(x, a, m);
-            load(tmp, g, m);
-            std::copy_n(tmp, m, tmp + m);
-            Ntt::fused(x, tmp, m, m, m);
+            load(tmp + m, g, m);
+            Ntt::template fused<false, false, false, Source>(x, tmp, m, m, m, input(x, a, m), input(tmp, g, m));
             for (int i = 0; i < k; ++i) x[i] = (M::raw(x[i]) - M::raw(i) * g[i]).val();
         }
         std::fill(x + k, x + m, 0u);
-        load(y, h, m);
-        Ntt::template fused<false, false, true>(x, y, 2 * m, m, m);
+        Ntt::template fused<false, false, true, Source>(x, y, 2 * m, m, m, nullptr, input(y, h, m));
         if constexpr (!Root) {
             for (int i = 0; i < k; ++i) {
                 M e = M::raw(x[i]);
@@ -230,7 +234,6 @@ public:
         const int m = int(g.size());
         if (fast(m, k)) {
             reserve(2 * m);
-            load(y, g, m);
             correct<false>(f, g, m, k);
             return;
         }

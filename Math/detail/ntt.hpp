@@ -12,6 +12,11 @@
 #define CONVOLUTION_AVX2 __attribute__((target("avx2")))
 #endif
 
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLUTION_PORTABLE) && defined(__x86_64__)
+#pragma GCC push_options
+#pragma GCC optimize("O3","unroll-loops")
+#endif
+
 namespace convolution_detail {
 using U = std::uint32_t;
 using W = std::uint64_t;
@@ -368,8 +373,8 @@ class Ntt {
         b = _mm256_add_epi32(_mm256_sub_epi32(a, b), p2);
         a = _mm256_min_epu32(sum, _mm256_sub_epi32(sum, p2));
     }
-    template<bool Raw>
-    CONVOLUTION_AVX2 static V input(const U* a) {
+    template<bool Raw, class S>
+    CONVOLUTION_AVX2 static V input(const S* a) {
         V x = get(a);
         if constexpr (Raw) {
             if constexpr (~U(0) / P >= 16) return scale(x, 1);
@@ -383,8 +388,8 @@ class Ntt {
     }
     // 8 分割の先頭で上半分が全て 0 なら、最初の 2 分割の両側は同じ。
     // 4 本を 1 回読み、回転因子だけが異なる 2 組の 4 分割を同時に作る。
-    template<bool Raw>
-    CONVOLUTION_AVX2 static void first_eight(U* dst, const U* a, int h, const Factor* r) {
+    template<bool Raw, class S>
+    CONVOLUTION_AVX2 static void first_eight(U* dst, const S* a, int h, const Factor* r) {
         const V zero = _mm256_setzero_si256();
         const V w = _mm256_set1_epi32(r[1].w), q = _mm256_set1_epi32(r[1].q);
         const V w2 = _mm256_set1_epi32(r[2].w), q2 = _mm256_set1_epi32(r[2].q);
@@ -474,8 +479,8 @@ class Ntt {
     }
     // 初段の 3 つの係数は 1。上半分が零なら最初の加減算を省き、
     // 入力を 2 本だけ読む。生の uint32_t もここで縮約できる。
-    template<bool Half = false, bool Raw = false>
-    CONVOLUTION_AVX2 static void first(U* dst, const U* a, int h, Factor f) {
+    template<bool Half = false, bool Raw = false, class S = U>
+    CONVOLUTION_AVX2 static void first(U* dst, const S* a, int h, Factor f) {
         V w = _mm256_set1_epi32(f.w), q = _mm256_set1_epi32(f.q);
         for (int j = 0; j < h; j += 8) {
             V x = input<Raw>(a + j), y = input<Raw>(a + j + h);
@@ -752,19 +757,21 @@ public:
     }
     // b は積の後に正変換が残る。Reuse なら同じ長さの変換済みの b を渡す。
     // High なら上半分のみを a[0..n/2) に返す。
-    template<bool Reuse = false, bool High = false, bool Low = false>
+    template<bool Reuse = false, bool High = false, bool Low = false, class S = U>
     static void fused(U* a, U* b, int n, int na, int nb,
-                      const U* src_a = nullptr, const U* src_b = nullptr) {
+                      const S* src_a = nullptr, const S* src_b = nullptr) {
 #ifdef CONVOLUTION_AVX2
         if constexpr (Simd && P < (1u << 30)) {
+            static_assert(sizeof(S) == sizeof(U) && std::is_trivially_copyable_v<S>);
+            constexpr bool raw = std::is_same_v<U, S>;
             std::vector<Factor> temp;
             Factor* r = factors(n, temp);
             if (!High && eight(n, Reuse ? na : std::max(na, nb))) {
                 const int h = n / 8;
-                if (src_a) first_eight<true>(a, src_a, h, r);
+                if (src_a) first_eight<raw>(a, src_a, h, r);
                 else first_eight<false>(a, a, h, r);
                 if (!Reuse && a != b) {
-                    if (src_b) first_eight<true>(b, src_b, h, r);
+                    if (src_b) first_eight<raw>(b, src_b, h, r);
                     else first_eight<false>(b, b, h, r);
                 }
                 for (int i = 0; i < 8; ++i)
@@ -773,9 +780,9 @@ public:
                 return;
             }
             const int h = n / 4;
-            auto begin = [&](U* dst, const U* src, int size) {
-                if (src && size > 2 * h) first<false, true>(dst, src, h, r[1]);
-                else if (src) first<true, true>(dst, src, h, r[1]);
+            auto begin = [&](U* dst, const S* src, int size) {
+                if (src && size > 2 * h) first<false, raw>(dst, src, h, r[1]);
+                else if (src) first<true, raw>(dst, src, h, r[1]);
                 else if (size <= 2 * h) first<true>(dst, dst, h, r[1]);
                 else first(dst, dst, h, r[1]);
             };
@@ -814,5 +821,9 @@ public:
 };
 
 } // namespace convolution_detail
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLUTION_PORTABLE) && defined(__x86_64__)
+#pragma GCC pop_options
+#endif
+
 #undef CONVOLUTION_AVX2
 #endif // CONVOLUTION_DETAIL_NTT_HPP

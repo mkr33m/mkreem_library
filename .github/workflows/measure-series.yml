@@ -22,7 +22,7 @@ jobs:
       - name: Run comparisons
         run: |
           set -eu
-          echo v3
+          echo v4
 
           cat > old/driver.cpp <<'CPP'
           #include "Math/FormalPowerSeries.hpp"
@@ -150,12 +150,13 @@ jobs:
           ./test
           g++ -std=c++23 -O2 -march=native -DONLINE_JUDGE -Iold old/driver.cpp -o oldversion
           g++ -std=c++23 -O2 -march=native -DONLINE_JUDGE -I. driver.cpp -o fast
-          g++ -std=c++23 -O3 -funroll-loops -march=native -DONLINE_JUDGE -I. driver.cpp -o opt
-          python3 - oldversion fast opt <<'PY'
+          sed -i '/^#pragma GCC /d' Math/detail/ntt.hpp
+          g++ -std=c++23 -O2 -march=native -DONLINE_JUDGE -I. driver.cpp -o regular
+          python3 - oldversion fast regular <<'PY'
           import random,os,sys,time,statistics,subprocess,hashlib
           r=random.Random(1212)
           def data(n):return ' '.join(str(r.randrange(998244353)) for i in range(n))
-          for mode,n in [('inv',500000),('log',500000),('exp',500000),('sqrt',500000),('pow',500000),('shift',524288),('div',500000),('div',500000),('prod',500000),('prod',500000)]:
+          for mode,n in [('inv',500000),('log',500000),('exp',500000),('sqrt',500000),('pow',500000),('shift',524288),('div',500000),('div',500000),('exp',339000),('log',339000),('prod',500000),('prod',500000)]:
               if mode=='prod':
                   if not globals().get('prod'):
                       size=[1]*n;prod=True
@@ -174,7 +175,7 @@ jobs:
               open('test.in','w').write(a)
               expect=None
               results={}
-              for j in range(7):
+              for j in range(6):
                   xs=sys.argv[1:];r.shuffle(xs)
                   for exe in xs:
                       with open('test.in') as f,open('test.out','wb') as out:
