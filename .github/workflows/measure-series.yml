@@ -1,4 +1,4 @@
-name: Study reference timings
+name: Analyze operation counts
 on:
   push:
     branches: [measure/fps-road]
@@ -9,7 +9,7 @@ jobs:
   compare:
     if: github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
         with:
@@ -57,14 +57,10 @@ jobs:
                       depth+=(s[i]=='{')-(s[i]=='}')
                       i+=1
                   functions[f]=s[m.end():i]
-              queue=[("main",0)];seen=set()
-              for name,d in queue:
-                  if name in seen or d>=5 or name not in functions:continue
-                  seen.add(name)
-                  body=functions[name]
-                  calls=collections.Counter(m.group(1) for m in re.finditer(r'\b([\w_]+)(?:<[^<>{};]{0,120}>)?\s*\(',body) if m.group(1) in functions)
-                  if not len(body)>140 or d>=2 and not re.search(r"trans|inv|fft|ntt|exp|mul|log|pow|shift|sqrt|div|product|convol|butter|radix|writ|read|solve|block",name,re.I):continue
-                  print("ALG",idx,d,name,len(body),','.join(k+('*'+str(v) if v>1 else '') for k,v in calls.most_common(14)),sorted(set(re.findall(r'\b\d{2,7}\b',body)))[:10])
-                  queue.extend((k,d+1) for k in calls)
-              print("EXTRA",idx,[k for k in functions if re.search(r"fps|shift|block|exp|sqrt|inv|product|ntt|fft|convol|radix|transpose|divmod",k,re.I)][-40:])
+              special=[['inverse_step','inverse_direct','inverse_log','inverse_bottom','leaf_product','forward_radix4'],['log_block','log_blocks'],['sqrt_step','sqrt_steps','sqrt_last_step'],['exp','exp_last_step','log_blocks'],['exp','exp_last_step','exp_newton'],['TaylorShift','shift','shift_small'],['divide_blocks'],['lead_product','product','pointwise_products','leaf_products']][idx]
+              for name in special:
+                  b=functions.get(name,"")
+                  calls=collections.Counter(t for t in re.findall(r'\b([A-Za-z_]\w*)(?:<[^<>{};]{0,120}>)?\s*\(',b) if not t.startswith('_mm'))
+                  print('METHOD',idx,name,len(b),calls.most_common(24),sorted(set(re.findall(r'\b\d{2,8}\b',b)))[:15])
+              if idx in [0,4,7]:print("FUNC",idx,list(functions.keys())[-75:])
           PY
