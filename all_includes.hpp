@@ -23,6 +23,7 @@
 #include "Algorithm/RunLengthEncoding.hpp"
 #include "Algorithm/SlidingWindow.hpp"
 #include "Algorithm/SparseDoubling.hpp"
+#include "Algorithm/SubsetSum.hpp"
 #include "Algorithm/TreeMo.hpp"
 #include "Algorithm/TwoPointers.hpp"
 #include "Algorithm/bisect.hpp"
