@@ -163,13 +163,10 @@ class OfflineDynamicForestSum {
         int i = 0, j = 0;
         // 初めからある辺を終了時刻の降順に連結する。
         {
-            std::vector<int> dsu(n, -1);
             auto connect = [&](int x, int y, int end) {
-                while (dsu[x] >= 0) x = dsu[x];
-                while (dsu[y] >= 0) y = dsu[y];
-                if (dsu[x] < dsu[y]) std::swap(x, y);
-                dsu[y] += dsu[x];
-                dsu[x] = y;
+                while (a[x].p >= 0) x = a[x].p;
+                while (a[y].p >= 0) y = a[y].p;
+                if (a[x].count > a[y].count) std::swap(x, y);
                 a[x].p = y;
                 a[x].expire = end;
                 index[end] = x;
@@ -177,6 +174,13 @@ class OfflineDynamicForestSum {
                 a[y].count += a[x].count;
             };
             while (i < m && changes[i].stamp == 0) {
+#if defined(__GNUC__) || defined(__clang__)
+                if (i < m - 20) {
+                    const auto& f = changes[i+20];
+                    __builtin_prefetch(&a[f.u]);
+                    __builtin_prefetch(&a[f.v]);
+                }
+#endif
                 auto c = changes[i];
                 if (index[i] == m) connect(c.u, c.v, m);
                 else index[index[i]] = i;
@@ -196,6 +200,8 @@ class OfflineDynamicForestSum {
             if (j < int(adds.size()) - 5) __builtin_prefetch(&a[adds[j+5].v]);
 #endif
             while (i < m) {
+                auto e = changes[i];
+                if ((e.stamp >= 0 ? e.stamp : ~e.stamp) != time) break;
                 if (budget < 0) return {};
 #if defined(__GNUC__) || defined(__clang__)
                 if (i < m - 6 && index[i+6] < n)
@@ -206,12 +212,9 @@ class OfflineDynamicForestSum {
                     __builtin_prefetch(&a[f.v]);
                 }
 #endif
-                auto e = changes[i];
                 if (e.stamp >= 0) {
-                    if (e.stamp != time) break;
                     insert(e.u, e.v, index[i]);
                 } else {
-                    if (~e.stamp != time) break;
                     split(i);
                 }
                 ++i;
