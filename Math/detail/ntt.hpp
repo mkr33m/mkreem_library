@@ -490,7 +490,6 @@ class Ntt {
         x = mul<true>(sum, sw, sq);
         y = mul<true>(_mm256_add_epi32(diff, p2), w, q);
     }
-    // 終段の 8 本にそれぞれ 1 回だけ s を掛けるよう、回転因子に s を組み込む。
     // 逆数の連続する 2 積では縮約をまとめ、最後に負号まで吸収する。
     template<bool Correction>
     static Factor normalization(int n) {
@@ -498,6 +497,7 @@ class Ntt {
         if constexpr (Correction) s = P - W(s) * s % P;
         return Factor(s);
     }
+    // 終段の 8 本にそれぞれ 1 回だけ s を掛けるよう、回転因子に s を組み込む。
     template<bool Low, bool Correction>
     CONVOLUTION_AVX2 static void last_eight(U* a, int h, const Factor* r) {
         const Factor s = normalization<Correction>(h), ws(W(s.w) * r[1].w % P);
@@ -831,10 +831,12 @@ public:
 #endif
     }
     // b は積の後に正変換が残る。Reuse なら同じ長さの変換済みの b を渡す。
-    // High なら上半分のみを a[0..n/2) に返す。
+    // High なら上半分、Low なら下半分を a[0..n/2) に返す。
+    // Correction は同じ長さの High, Low の順で連続して呼び、最後にまとめて負号を掛ける。
     template<bool Reuse = false, bool High = false, bool Low = false, class S = U, bool Correction = false>
     static void fused(U* a, U* b, int n, int na, int nb,
                       const S* src_a = nullptr, const S* src_b = nullptr) {
+        static_assert(!(High && Low) && (!Correction || High || Low));
 #ifdef CONVOLUTION_AVX2
         if constexpr (Simd && P < (1u << 30)) {
             static_assert(sizeof(S) == sizeof(U) && std::is_trivially_copyable_v<S>);
