@@ -438,7 +438,7 @@ $g_m^2\equiv h\pmod{x^m}$ から、$g_{2m}=g_m+(h-g_m^2)/(2g_m)$ で精度を倍
 
 $$g_{2m}\equiv g_m+x^m\,\frac{\varepsilon u\bmod x^m}{2}\pmod{x^{\min(2m,L)} }$$
 
-変換が使える法では、$\varepsilon$ を長さ $2m$ の平方で作らず、長さ $m$ の巡回平方で作ります。$g_m^2\equiv h\pmod{x^m}$ なので、$v=g_m^2$ とおくと、$v$ の下位 $m$ 項は $h$ と一致します。$c$ を $v$ の長さ $m$ の巡回平方（$x^m=1$ と見なした積）とすると、第 $i$ 項（$i\lt m$）は $c_i=v_i+v_{m+i}$ です。$v_i=h_i$ より $v_{m+i}=c_i-h_i$ と上位 $m$ 項が復元できて、次を得ます。
+変換が使える法では、$\varepsilon$ を長さ $2m$ の平方で作らず、長さ $m$ の巡回平方で作ります。$g_m^2\equiv h\pmod{x^m}$ なので、$v=g_m^2$ とおくと、$v$ の下位 $m$ 項は $h$ と一致します。$c$ を $g_m$ の長さ $m$ の巡回平方（$x^m=1$ と見なした積）とすると、第 $i$ 項（$i\lt m$）は $c_i=v_i+v_{m+i}$ です。$v_i=h_i$ より $v_{m+i}=c_i-h_i$ と上位 $m$ 項が復元できて、次を得ます。
 
 $$\varepsilon_i=h_{m+i}-v_{m+i}=h_i+h_{m+i}-c_i$$
 
