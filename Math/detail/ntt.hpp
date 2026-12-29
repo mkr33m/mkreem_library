@@ -636,7 +636,7 @@ public:
 #endif
     // b は積の後に正変換が残る。Reuse なら同じ長さの変換済みの b を渡す。
     // High なら上半分のみを a[0..n/2) に返す。
-    template<bool Reuse = false, bool High = false>
+    template<bool Reuse = false, bool High = false, bool Leading = false>
     static void fused(U* a, U* b, int n, int na, int nb,
                       const U* src_a = nullptr, const U* src_b = nullptr) {
 #ifdef CONVOLUTION_AVX2
@@ -664,6 +664,17 @@ public:
             }
             r[-1] = Factor(P - 1);
             r[-2] = r[1];
+            const U la = Leading ? a[n / 2] : 0, lb = Leading ? b[n / 2] : 0;
+            if constexpr (Leading) na = nb = n / 2;
+            // x^(n/2) は前半の点で 1、後半の点で -1。先頭の分割後に最高次だけ足す。
+            auto adjust = [&](U* x, U v, int step) {
+                for (int i = 0; i < n; i += step) {
+                    U w = x[i];
+                    if (w >= 2 * P) w -= 2 * P;
+                    w += i < n / 2 ? v : P - v;
+                    x[i] = w >= 2 * P ? w - 2 * P : w;
+                }
+            };
             if (!High && eight(n, Reuse ? na : std::max(na, nb))) {
                 const int h = n / 8;
                 if (src_a) first_eight<true>(a, src_a, h, r);
@@ -671,6 +682,10 @@ public:
                 if (!Reuse && a != b) {
                     if (src_b) first_eight<true>(b, src_b, h, r);
                     else first_eight<false>(b, b, h, r);
+                }
+                if constexpr (Leading) {
+                    adjust(a, la, h);
+                    adjust(b, lb, h);
                 }
                 for (int i = 0; i < 8; ++i)
                     chunks<Reuse>(a + i * h, b + i * h, h, i, r);
@@ -686,6 +701,10 @@ public:
             };
             begin(a, src_a, na);
             if (!Reuse && a != b) begin(b, src_b, nb);
+            if constexpr (Leading) {
+                adjust(a, la, h);
+                adjust(b, lb, h);
+            }
             for (int i = 0; i < 4; ++i)
                 chunks<Reuse>(a + i * h, b + i * h, h, i, r);
             merge_zero<true, High>(a, h, r[1].negative());

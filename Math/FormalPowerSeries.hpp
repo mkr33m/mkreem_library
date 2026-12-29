@@ -760,8 +760,45 @@ public:
             for (int i = 0; i <= 2 * D; ++i) x[i] = t[i] % p;
         }
 
+        // 一次因子は 32 個ずつ平衡木でまとめる。余りは小さい積の次数をそろえるのに使う。
+        static constexpr bool batch = p && p <= 1000000007;
+        std::array<U, 64> linears{};
+        int count = 0;
+
+        template<int D>
+        void merge_linear() {
+            for (int i = 0; i < 64; i += 4 * D)
+                equal_small<D>(linears.data() + i, linears.data() + i + 2 * D);
+            if constexpr (D < 16) merge_linear<D * 2>();
+        }
+        void linear(U c, U d) {
+            linears[2 * count] = c;
+            linears[2 * count + 1] = d;
+            if (++count != 32) return;
+            merge_linear<1>();
+            ensure(a, 33);
+            std::copy_n(linears.data(), 33, a.data());
+            count = 0;
+            carry(33);
+        }
+        int complete(int n) {
+            const int need = n == 4 ? 1 : (6 <= n && n <= 8 ? 9 - n : 0);
+            if (!need || count < need) return n;
+            ensure(a, n + need);
+            for (int l = 0; l < need; ++l) {
+                --count;
+                const U c = linears[2 * count], d = linears[2 * count + 1];
+                a[n] = W(a[n - 1]) * d % p;
+                for (int i = n - 1; i; --i) a[i] = (W(a[i]) * c + W(a[i - 1]) * d) % p;
+                a[0] = W(a[0]) * c % p;
+                ++n;
+            }
+            return n;
+        }
+
         // 次数が (2^(j-1), 2^j] の積 2 個を掛けると必ず次の段に移る。
         void carry(int n) {
+            if constexpr (batch) n = complete(n);
             int j = n == 2 ? 0 : 32 - __builtin_clz(unsigned(n - 2));
             for (; sizes[j]; ++j) {
                 V& b = bins[j];
@@ -811,9 +848,13 @@ public:
                             ensure(b, z);
                             // 次数和が z のとき、定数項に折り返す最高次係数を分離する。
                             const U high = len > z ? W(a[n - 1]) * b[m - 1] % p : 0;
-                            std::fill(a.data() + n, a.data() + (n <= z / 2 ? z / 2 : z), 0);
-                            std::fill(b.data() + m, b.data() + (m <= z / 2 ? z / 2 : z), 0);
-                            Ntt::fused(a.data(), b.data(), z, n, m);
+                            if (len > z) {
+                                Ntt::template fused<false, false, true>(a.data(), b.data(), z, n, m);
+                            } else {
+                                std::fill(a.data() + n, a.data() + (n <= z / 2 ? z / 2 : z), 0);
+                                std::fill(b.data() + m, b.data() + (m <= z / 2 ? z / 2 : z), 0);
+                                Ntt::fused(a.data(), b.data(), z, n, m);
+                            }
                             if (len > z) {
                                 a[z] = high;
                                 a[0] = (a[0] < high ? a[0] + p : a[0]) - high;
@@ -841,6 +882,7 @@ public:
             if (!n) empty_factor = true;
             if (empty_factor) return;
             if (n == 1) { scalar *= M::raw(src[0]); return; }
+            if constexpr (batch) if (n == 2) return linear(src[0], src[1]);
             ensure(a, n);
             std::copy_n(src, n, a.data());
             carry(n);
@@ -849,6 +891,7 @@ public:
             if (f.empty()) empty_factor = true;
             if (empty_factor) return;
             if (f.size() == 1) { scalar *= f[0]; return; }
+            if constexpr (batch) if (f.size() == 2) return linear(f[0].val(), f[1].val());
             ensure(a, f.len());
             for (int i = 0; i < f.len(); ++i) a[i] = f[i].val();
             carry(f.len());
@@ -856,6 +899,11 @@ public:
         F finish() const {
             if (empty_factor) return {};
             F result;
+            for (int i = 0; i < count; ++i) {
+                F t{M::raw(linears[2 * i]), M::raw(linears[2 * i + 1])};
+                if (result.empty()) result = std::move(t);
+                else result *= t;
+            }
             for (int j = 0; j < 32; ++j) if (sizes[j]) {
                 F b(sizes[j]);
                 for (int i = 0; i < sizes[j]; ++i) b[i] = M::raw(bins[j][i]);
