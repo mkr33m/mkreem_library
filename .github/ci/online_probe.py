@@ -76,7 +76,7 @@ def time_all(exes,files,repeat=3):
 
 
 ids=[2]
-opts=["o0","o5","oj","oj2","o6"]
+opts=["o0","od","od3"]
 fs={i:pool.submit(gen,i) for i in ids}
 basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
 for i in ids:
@@ -97,4 +97,3 @@ for i in ids:
     for job in pending.values():job.result()
     time_all(exes,files,6)
 
-print((files[0].parent/'almost_line.cpp').read_text()[-1500:])
