@@ -14,24 +14,22 @@ template<class T = long long, class Sum = T>
 class SlopeTrick {
     template<bool Left>
     struct Side {
-        // 新しい端点になると分かっている挿入は単調スタックに積む。
-        // それ以外は 4 分ヒープに入れ、根の交換を 1 回の下降で済ませる。
+        // 最小区間の端点を 1 個だけ別に持つ。残りは 4 分ヒープと単調スタック。
+        // 左では最大、右では最小の折れ点が端点になる。
         std::vector<T> heap, edge;
-        T offset{};
+        T offset{}, endpoint{};
         // 優先順のまま追記できる間は先頭を進めるだけでよい。
         std::size_t first = 0;
-        bool ordered = true;
+        bool ordered = true, has_endpoint = false;
 
         static bool better(T a, T b) { return Left ? a > b : a < b; }
-        bool empty() const { return heap.empty() && edge.empty(); }
-        std::size_t size() const { return heap.size() - first + edge.size(); }
-        bool use_edge() const {
-            return heap.empty() || (!edge.empty() && !better(heap[first], edge.back()));
-        }
-        T top() const { return (use_edge() ? edge.back() : heap[first]) + offset; }
+        bool empty() const { return !has_endpoint; }
+        std::size_t size() const { return heap.size() - first + edge.size() + has_endpoint; }
+        T top() const { return endpoint + offset; }
         void clear() {
             heap.clear();
             edge.clear();
+            has_endpoint = false;
             offset = T{};
             first = 0;
             ordered = true;
@@ -87,19 +85,17 @@ class SlopeTrick {
             }
             heap[i] = x;
         }
-        void push_top(T x) { edge.push_back(x - offset); }
+        void push_top(T x) {
+            if (has_endpoint) edge.push_back(endpoint);
+            endpoint = x - offset;
+            has_endpoint = true;
+        }
         void push(T x) {
             const T key = x - offset;
-            if (edge.empty() || !better(edge.back(), key)) edge.push_back(key);
+            if (!has_endpoint || !better(endpoint, key)) push_top(x);
             else push_heap(key);
         }
-        void replace_top(T x) {
-            if (use_edge()) {
-                edge.pop_back();
-                push(x);
-                return;
-            }
-            const T key = x - offset;
+        void replace_heap(T key) {
             if (ordered && !better(key, heap.back())) {
                 ++first;
                 if (first * 2 >= heap.size()) compact();
@@ -109,16 +105,45 @@ class SlopeTrick {
                 down(0, key);
             }
         }
+        // 現在の端点を x に置換し、絶対値加算では x をもう 1 個追加する。
+        template<bool Twice>
+        void replace_top(T x) {
+            const T key = x - offset;
+            // 旧端点を除き、スタック末尾、ヒープ先頭、新しい値の 3 候補を比べる。
+            const bool from_edge = !edge.empty() && better(edge.back(), key);
+            const T next = from_edge ? edge.back() : key;
+            if (!heap.empty() && better(heap[first], next)) {
+                endpoint = heap[first];
+                replace_heap(key);
+            } else if (from_edge) {
+                endpoint = edge.back();
+                edge.pop_back();
+                push_heap(key);
+            } else {
+                endpoint = key;
+                if constexpr (Twice) edge.push_back(key);
+                return;
+            }
+            if constexpr (Twice) push_heap(key);
+        }
+
         template<class F>
         void each(F f) const {
             for (auto i = first; i < heap.size(); ++i) f(heap[i] + offset);
+            if (has_endpoint) f(endpoint + offset);
             for (T a : edge) f(a + offset);
         }
         void build(const T* data, std::size_t n) {
             clear();
             ordered = false;
+            if (!n) return;
             heap.assign(data, data + n);
             for (auto i = (n + 2) / 4; i > 0; --i) down(i - 1, heap[i - 1]);
+            endpoint = heap.front();
+            has_endpoint = true;
+            const T last = heap.back();
+            heap.pop_back();
+            if (!heap.empty()) down(0, last);
         }
     };
 
@@ -127,13 +152,13 @@ class SlopeTrick {
     Sum minimum{};
 
     // a が反対側の端点を越えたら、交差した 2 項を定数と 2 項に分解する。
-    template<bool L>
+    template<bool Twice = false, bool L>
     bool cross(T a, Side<L>& from, Side<!L>& to) {
         if (from.empty()) return false;
         const T x = from.top();
         if (!from.better(x, a)) return false;
         minimum += L ? Sum(x) - Sum(a) : Sum(a) - Sum(x);
-        from.replace_top(a);
+        from.template replace_top<Twice>(a);
         to.push_top(x);
         return true;
     }
@@ -195,9 +220,7 @@ public:
         if (!cross(a, left, right)) right.push(a);
     }
     void add_abs(T a) {
-        if (cross(a, left, right)) left.push(a);
-        else if (cross(a, right, left)) right.push(a);
-        else {
+        if (!cross<true>(a, left, right) && !cross<true>(a, right, left)) {
             left.push_top(a);
             right.push_top(a);
         }
