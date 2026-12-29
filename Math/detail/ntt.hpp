@@ -634,23 +634,23 @@ class Ntt {
                     if (!Reuse && a != b) four<false>(b + i, h, t, r);
                 }
             }
-            // 最終段で係数を [0, P) に戻し、直接積でメモリから 1 項ずつブロードキャストする。
-            int p = k * (n / 32);
-            for (int i = 0; i < n; i += 32, ++p) {
+        }
+        // 32 項ごとに、最後の分割・8 項の積・最初の合成を続けて行う。
+        int p = k * (n / 32);
+        for (int i = 0; i < n; i += 32, ++p) {
+            if constexpr (!Cached) {
                 if (a != b) four<false, true>(a + i, 8, p, r);
                 if constexpr (!Reuse) four<false, true>(b + i, 8, p, r);
             }
+            for (int j = 0; j < 2; ++j) {
+                const int t = 2 * p + j, l = i + 16 * j;
+                V w = _mm256_set1_epi32(r[t].w), q = _mm256_set1_epi32(r[t].q);
+                leaf<Tree>(a + l, b + l, w, q, Tree ? save + l : nullptr);
+                leaf<Tree>(a + l + 8, b + l + 8, _mm256_sub_epi32(_mm256_set1_epi32(P), w),
+                           _mm256_xor_si256(_mm256_set1_epi32(-1), q), Tree ? save + l + 8 : nullptr);
+            }
+            four<true>(a + i, 8, mirror(p), r);
         }
-        int t = k * (n / 16);
-        for (int i = 0; i < n; i += 16, ++t) {
-            V w = _mm256_set1_epi32(r[t].w), q = _mm256_set1_epi32(r[t].q);
-            leaf<Tree>(a + i, b + i, w, q, Tree ? save + i : nullptr);
-            // 対になる根 P-w とその商はブロードキャスト後に作る。
-            leaf<Tree>(a + i + 8, b + i + 8, _mm256_sub_epi32(_mm256_set1_epi32(P), w),
-                 _mm256_xor_si256(_mm256_set1_epi32(-1), q), Tree ? save + i + 8 : nullptr);
-        }
-        int p = k * (n / 32);
-        for (int i = 0; i < n; i += 32, ++p) four<true>(a + i, 8, mirror(p), r);
         for (int h = 32; h <= n / 4; h *= 4) {
             int j = k * (n / (4 * h));
             for (int i = 0; i < n; i += 4 * h, ++j) four<true>(a + i, h, mirror(j), r);
