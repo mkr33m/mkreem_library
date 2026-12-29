@@ -1,0 +1,45 @@
+name: Check published FPS examples
+on:
+  push:
+    branches: [measure/fps-compare-1229]
+    paths: ['.github/workflows/measure-fps.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Run comparisons
+        run: |
+          set -eu
+          python3 - <<'PY'
+          from urllib.request import urlopen
+          import time, re, html
+          base="https://mkr33m.github.io/mkreem_library/"
+          expected="69ca0e8024caa8ea6c1c239dc03f375c7a4d8837"
+          def read(path):
+              return urlopen(base+path+"?revision="+expected,timeout=20).read().decode()
+          for i in range(48):
+              try:
+                  rev=read("source-revision.txt").strip()
+                  if rev==expected:break
+              except OSError:pass
+              time.sleep(15)
+          else:raise RuntimeError("waiting for revision")
+          for i in range(6):
+              page=read("Math/FormalPowerSeries.hpp.html")
+              if expected in page:break
+              time.sleep(10)
+          visible=html.unescape(re.sub('<[^>]+>','',page))
+          for label in ["F::Product acc;", "acc.push_reduced", "acc.finish()", "変換の再利用と上半分だけの復元", "c_i=v_i+v_{m+i}", "c_i=v_i+v_{i+z}"]:
+              assert label in visible,label
+          assert "/blob/"+expected+"/Math/FormalPowerSeries.hpp" in page
+          for problem in ["inv_of_formal_power_series","log_of_formal_power_series","sqrt_of_formal_power_series","pow_of_formal_power_series","exp_of_formal_power_series","polynomial_taylor_shift","division_of_polynomials","product_of_polynomial_sequence"]:
+              assert "tests/verify/fps/"+problem+".test.cpp" in page
+          print("LIVE",expected,"streaming example, formulas, source and 8 Verify links")
+          PY
