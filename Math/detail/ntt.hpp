@@ -375,6 +375,51 @@ class Ntt {
             _mm512_storeu_si512(a + 3 * h + j, d);
         }
     }
+#ifdef __AVX512BW__
+    // 8 項ずつの正負の剰余を同じベクトルの上下に置く。
+    template<int I = 1>
+    __attribute__((always_inline)) static inline void add_wide(
+            Wide x, Wide m, Wide y, Wide b0, Wide b1, Wide prev, Wide& e, Wide& o) {
+        Wide u;
+        if constexpr (I == 3) u = _mm512_srli_epi64(m, 32);
+        else if constexpr (I == 7) u = _mm512_srli_epi64(y, 32);
+        else if constexpr (I == 4) u = m;
+        else if constexpr (I < 4) u = _mm512_alignr_epi8(x, m, (4 - I) * 4);
+        else u = _mm512_alignr_epi8(m, y, (8 - I) * 4);
+        Wide v = _mm512_shuffle_epi32(I < 4 ? b0 : b1, _MM_PERM_ENUM(0x55 * (I & 3)));
+        e = _mm512_add_epi64(e, _mm512_mul_epu32(v, u));
+        o = _mm512_add_epi64(o, _mm512_mul_epu32(v, prev));
+        if constexpr (I < 7) add_wide<I + 1>(x, m, y, b0, b1, u, e, o);
+    }
+    template<bool Tree>
+    __attribute__((always_inline)) static inline void leaves(U* a, const U* b, Factor f, U* save) {
+        constexpr U inv = [] {
+            U x = 1;
+            for (int i = 0; i < 5; ++i) x *= 2u - P * x;
+            return x;
+        }();
+        Wide p = _mm512_set1_epi32(P), r = _mm512_set1_epi32(inv);
+        Wide w = _mm512_set1_epi32(f.w), q = _mm512_set1_epi32(f.q);
+        w = _mm512_mask_sub_epi32(w, 0xff00, p, w);
+        q = _mm512_mask_xor_epi32(q, 0xff00, q, _mm512_set1_epi32(-1));
+        Wide x = _mm512_loadu_si512(a), z = _mm512_loadu_si512(b);
+        Wide e = _mm512_mul_epu32(x, q), o = _mm512_mul_epu32(_mm512_srli_epi64(x, 32), q);
+        Wide h = _mm512_mask_blend_epi32(0xaaaa, _mm512_srli_epi64(e, 32), o);
+        Wide y = _mm512_sub_epi32(_mm512_mullo_epi32(x, w), _mm512_mullo_epi32(h, p));
+        Wide m = _mm512_permutex2var_epi64(y, _mm512_setr_epi64(2, 3, 8, 9, 6, 7, 12, 13), x);
+        Wide b0 = _mm512_shuffle_i32x4(z, z, 0xa0), b1 = _mm512_shuffle_i32x4(z, z, 0xf5);
+        Wide v = _mm512_shuffle_epi32(b0, _MM_PERM_ENUM(0));
+        e = _mm512_mul_epu32(v, x);
+        o = _mm512_mul_epu32(v, _mm512_srli_epi64(x, 32));
+        add_wide(x, m, y, b0, b1, x, e, o);
+        e = _mm512_sub_epi64(e, _mm512_mul_epu32(_mm512_mul_epu32(e, r), p));
+        o = _mm512_sub_epi64(o, _mm512_mul_epu32(_mm512_mul_epu32(o, r), p));
+        v = _mm512_add_epi32(p, _mm512_mask_blend_epi32(0xaaaa, _mm512_srli_epi64(e, 32), o));
+        if constexpr (P > ~U(0) / 9) v = _mm512_min_epu32(v, _mm512_sub_epi32(v, _mm512_set1_epi32(2 * P)));
+        _mm512_storeu_si512(a, v);
+        if constexpr (Tree) _mm512_storeu_si512(save, _mm512_min_epu32(v, _mm512_sub_epi32(v, p)));
+    }
+#endif
 #endif
     template<bool Inv, bool Canonical = false>
     CONVOLUTION_AVX2 __attribute__((always_inline)) static inline void four(
@@ -436,7 +481,7 @@ class Ntt {
     }
     // 8 分割の先頭で上半分が全て 0 なら、最初の 2 分割の両側は同じ。
     // 4 本を 1 回読み、回転因子だけが異なる 2 組の 4 分割を同時に作る。
-    template<bool Raw, class S>
+    template<bool Raw, bool OddOnly = false, class S>
     CONVOLUTION_AVX2 static void first_eight(U* dst, const S* a, int h, const Factor* r) {
         const V zero = _mm256_setzero_si256();
         const V w = _mm256_set1_epi32(r[1].w), q = _mm256_set1_epi32(r[1].q);
@@ -445,15 +490,17 @@ class Ntt {
         for (int j = 0; j < h; j += 8) {
             V x = input<Raw>(a + j), y = input<Raw>(a + j + h);
             V z = input<Raw>(a + j + 2 * h), d = input<Raw>(a + j + 3 * h);
-            V s = x, t = y, u = z, v = d;
-            step<true, 0>(s, u, zero, zero);
-            split(t, v);
-            step<true, 0>(s, t, zero, zero);
-            forward<true>(u, v, w, q);
-            put(dst + j, s);
-            put(dst + j + h, t);
-            put(dst + j + 2 * h, u);
-            put(dst + j + 3 * h, v);
+            if constexpr (!OddOnly) {
+                V s = x, t = y, u = z, v = d;
+                step<true, 0>(s, u, zero, zero);
+                split(t, v);
+                step<true, 0>(s, t, zero, zero);
+                forward<true>(u, v, w, q);
+                put(dst + j, s);
+                put(dst + j + h, t);
+                put(dst + j + 2 * h, u);
+                put(dst + j + 3 * h, v);
+            }
             forward<true>(x, z, w, q);
             forward<true>(y, d, w, q);
             forward(x, y, w2, q2);
@@ -535,14 +582,20 @@ class Ntt {
     // 初段の 3 つの係数は 1。上半分が零なら最初の加減算を省き、
     // 入力を 2 本だけ読む。生の uint32_t もここで縮約できる。
     template<bool Half = false, bool Raw = false, class S = U>
-    CONVOLUTION_AVX2 static void first(U* dst, const S* a, int h, Factor f) {
+    CONVOLUTION_AVX2 static void first(U* dst, const S* a, int h, Factor f, int tail = -1) {
         V w = _mm256_set1_epi32(f.w), q = _mm256_set1_epi32(f.q);
         for (int j = 0; j < h; j += 8) {
             V x = input<Raw>(a + j), y = input<Raw>(a + j + h);
             V z = x, d = y;
             if constexpr (!Half) {
                 z = input<Raw>(a + j + 2 * h);
-                d = input<Raw>(a + j + 3 * h);
+                // 最後の区間が短いときも、範囲外を読まずに 0 を補える。
+                if constexpr (Raw) d = input<true>(a + j + 3 * h);
+                else if (tail < 0 || j + 8 <= tail) d = get(a + j + 3 * h);
+                else {
+                    d = _mm256_setzero_si256();
+                    if (j < tail) std::memcpy(&d, a + j + 3 * h, (tail - j) * sizeof(S));
+                }
                 step<true, 0>(x, z, w, q);
                 split(y, d);
             }
@@ -643,11 +696,15 @@ class Ntt {
         }
         int t = k * (n / 16);
         for (int i = 0; i < n; i += 16, ++t) {
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+            leaves<Tree>(a + i, b + i, r[t], Tree ? save + i : nullptr);
+#else
             V w = _mm256_set1_epi32(r[t].w), q = _mm256_set1_epi32(r[t].q);
             leaf<Tree>(a + i, b + i, w, q, Tree ? save + i : nullptr);
             // 対になる根 P-w とその商はブロードキャスト後に作る。
             leaf<Tree>(a + i + 8, b + i + 8, _mm256_sub_epi32(_mm256_set1_epi32(P), w),
                  _mm256_xor_si256(_mm256_set1_epi32(-1), q), Tree ? save + i + 8 : nullptr);
+#endif
         }
         int p = k * (n / 32);
         for (int i = 0; i < n; i += 32, ++p) four<true>(a + i, 8, mirror(p), r);
@@ -789,18 +846,6 @@ public:
         (void)cached;
 #endif
     }
-#ifdef CONVOLUTION_AVX2
-    CONVOLUTION_AVX2 static void combine_low(U* a, int m) {
-        const Factor s(((W(1) << 32) / (m / 4)) % P);
-        V sw = _mm256_set1_epi32(s.w), sq = _mm256_set1_epi32(s.q);
-        V p = _mm256_set1_epi32(P);
-        for (int i = 0; i < m; i += 8) {
-            V x = _mm256_add_epi32(get(a + i), get(a + m + i));
-            x = mul<true>(x, sw, sq);
-            put(a + i, _mm256_min_epu32(x, _mm256_sub_epi32(x, p)));
-        }
-    }
-#endif
     // 両方とも長さ m の正変換が残っているときの巡回積。b の変換は保持する。
     static void cached_cyclic(U* a, U* b, int m) {
 #ifdef CONVOLUTION_AVX2
@@ -815,19 +860,24 @@ public:
         (void)m;
 #endif
     }
-    // b の前半に長さ m の正変換、後半に元の係数があるとき、積の下位 m 項を返す。
-    static void doubled_low(U* a, U* b, int m) {
+    // b の前半に長さ m の正変換がある。後半だけを元の係数から補う。
+    template<class S>
+    static void doubled_low(U* a, U* b, int m, const S* src) {
 #ifdef CONVOLUTION_AVX2
         std::vector<Factor> temp;
         auto r = factors(2 * m, temp);
-        std::copy_n(a, m, a + m);
-        chunks<true>(a, b, m, 0, r);
-        chunks<false>(a + m, b + m, m, 1, r);
-        combine_low(a, m);
+        const int h = m / 4;
+        first_eight<false>(a, a, h, r);
+        if (src) first_eight<false, true>(b, src, h, r);
+        else first_eight<false, true>(b, b + m, h, r);
+        for (int i = 0; i < 4; ++i) chunks<true>(a + i * h, b + i * h, h, i, r);
+        for (int i = 4; i < 8; ++i) chunks<false>(a + i * h, b + i * h, h, i, r);
+        last_eight<true, false>(a, h, r);
 #else
         (void)a;
         (void)b;
         (void)m;
+        (void)src;
 #endif
     }
     // b は積の後に正変換が残る。Reuse なら同じ長さの変換済みの b を渡す。
@@ -858,7 +908,7 @@ public:
             }
             const int h = n / 4;
             auto begin = [&](U* dst, const S* src, int size) {
-                if (src && size > 2 * h) first<false, raw>(dst, src, h, r[1]);
+                if (src && size > 2 * h) first<false, raw>(dst, src, h, r[1], size - 3 * h);
                 else if (src) first<true, raw>(dst, src, h, r[1]);
                 else if (size <= 2 * h) first<true>(dst, dst, h, r[1]);
                 else first(dst, dst, h, r[1]);
