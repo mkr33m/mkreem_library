@@ -1,0 +1,106 @@
+name: Check FPS standings
+on:
+  push:
+    branches: [checks/fps-standings]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Read public AC standings
+        run: |
+          PYTHONPATH=tools python3 - <<'PY'
+          import collections
+          import http.client
+          import json
+          import pathlib
+          import re
+          import time
+          import urllib.parse
+          import zlib
+          from submission import bundle, logical_lines
+
+          def query(path, **params):
+              url = "/submissions" + path
+              if params:
+                  url += "?" + urllib.parse.urlencode(params)
+              for attempt in range(4):
+                  time.sleep(0.2 + attempt * 2)
+                  conn = http.client.HTTPSConnection("v3.api.judge.yosupo.jp", timeout=24)
+                  try:
+                      conn.request("GET", url)
+                      r = conn.getresponse()
+                      if r.status == 200:
+                          return json.loads(r.read())
+                  except (OSError, http.client.HTTPException, ValueError):
+                      pass
+                  finally:
+                      conn.close()
+              raise RuntimeError("Leaderboard request unsuccessful")
+
+          def ms(v):
+              return round(v["time"] * 1000)
+
+          def check(path):
+              name = path.name.split(".")[0]
+              raw = bundle(path)
+              lines = ["".join(" " if k == "comment" else v for k, v in line).strip() for line in logical_lines(raw)]
+              source = "\n".join(line for line in lines if line) + "\n"
+              assert not re.search(r"mkreem|mkr33m|github|/home/|#line\b|https?://", source, re.I)
+              recent = query("", problem=name, status="AC", lang="cpp", limit=200)["submissions"]
+              anon = [v for v in recent if not v.get("user_name")]
+              sample = []
+              matched = 0
+              for v in anon[:24]:
+                  item = query("/" + str(v["id"]))
+                  code = item["source"]
+                  if code == source:
+                      matched += 1
+                  sample.append((zlib.crc32(code.encode()), v))
+                  if matched and len(sample) >= 5:
+                      break
+              # Read the same all-language ordering as the problem page's Fastest link.
+              opts = dict(problem=name, status="AC", order="+time", dedupUser="false", limit=1000)
+              first = query("", **opts)
+              runs = first["submissions"]
+              total = first["count"]
+              while len(runs) < total and len(runs) < 10000:
+                  if ms(runs[-1]) > max(ms(v) for _, v in sample):
+                      break
+                  chunk = query("", skip=len(runs), **opts)["submissions"]
+                  if not chunk:
+                      break
+                  runs.extend(chunk)
+              # No usernames, submission numbers, timestamps or source code in the report.
+              times = [ms(v) for v in runs]
+              assert times == sorted(times)
+              assert len({v["id"] for v in runs}) == len(runs)
+              def result(key, v):
+                  t = ms(v)
+                  better = [x for x in runs if ms(x) < t]
+                  return [key, t, len(better)+1, times.count(t), bool(v.get("is_latest")),
+                          1+sum(bool(x.get("is_latest")) for x in better),
+                          1+sum(x["lang"].startswith("cpp") for x in better),
+                          any(x["id"] == v["id"] for x in runs)]
+              print("FPS_RESULT", json.dumps(dict(problem=name, exact=matched, total=total, checked=len(runs),
+                    first=times[0], first_latest=min((ms(v) for v in runs if v.get("is_latest")), default=None),
+                    first_cpp=min((ms(v) for v in runs if v["lang"].startswith("cpp")), default=None),
+                    top=times[:10], samples=sorted(result(k,v) for k,v in sample))), flush=True)
+              return matched > 0
+
+          paths = sorted(pathlib.Path("tests/verify/fps").glob("*.test.cpp"))
+          assert len(paths) == 8
+          ok = []
+          for path in paths:
+              try:
+                  ok.append(check(path))
+              except Exception as ex:
+                  print("Query failed", path.stem, type(ex).__name__, flush=True)
+          assert sum(ok) == len(paths)
+          PY
