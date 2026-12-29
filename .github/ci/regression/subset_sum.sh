@@ -15,9 +15,3 @@ for i in 1 2; do
     "$exe-example" > "$exe$i.out"
 done
 test "$(xargs < "${exe}2.out")" = "0 1 1 0 12 14"
-
-# Measure on the tuning branch only.
-if [[ "${GITHUB_HEAD_REF:-}" == "perf/subset-sum-fused" ]]; then
-    bash benchmarks/subset_sum.sh
-    CXXFLAGS=-O2 bash benchmarks/subset_sum.sh
-fi
