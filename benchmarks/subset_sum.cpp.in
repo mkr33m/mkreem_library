@@ -125,4 +125,10 @@ int main() {
     bench("dense-prefix", sample(1000, 1, 500), 200000);
     bench("medium", sample(200, 10, 2000), 100000);
     bench("full-gcd", Vec(4096, 64), 160000);
+    v = sample(20, 40000, 130000);
+    bench("twenty", v, 870009);
+    bench("twenty-hit", v, std::accumulate(v.begin(), v.begin() + 10, 0));
+    bench("thirty", sample(30, 20000, 130000), 1400000);
+    bench("irregular", sample(700, 1, 100000), 250000);
+    bench("near-pairs", sample(360, 31000, 32000), 63244);
 }

@@ -22,7 +22,7 @@ struct BitDP {
     using Word = std::uint64_t;
     DynamicBitset bits;
     int hi;
-    // [left, right) は全ビットが立った連続する語。ここへの書き込みは不要。
+    // [left, right) は立ち得るビットが全て立った連続する語。ここへの書き込みは不要。
     int left = 0, right = 0;
     int stride;
     Word pattern = ~Word(0);
@@ -153,6 +153,59 @@ struct BitDP {
     }
 };
 
+// 左右の部分和をそれぞれソート済みのまま倍増させ、両端から突き合わせる。
+// 各側は高々 18 個。目標と一致したときだけ選択したグループの個数を残す。
+inline int meet(std::vector<Group>& groups, int goal, bool ceiling, int beyond) {
+    struct Entry { int sum, mask; };
+    int id[36], n = 0;
+    for (int i = 0; i < int(groups.size()); ++i)
+        for (int j = 0; j < groups[i].count; ++j) id[n++] = i;
+    auto build = [&](int l, int r) {
+        std::vector<Entry> src{{0, 0}}, dst;
+        src.reserve(1 << (r - l));
+        dst.reserve(1 << (r - l));
+        for (int i = l; i < r; ++i) {
+            const int x = groups[id[i]].x, bit = 1 << (i - l);
+            dst.clear();
+            int j = 0;
+            for (Entry e : src) {
+                // x > 0 なので現在の e 自身には追いつかない。
+                while (src[j].sum <= e.sum - x) {
+                    dst.push_back({src[j].sum + x, src[j].mask | bit});
+                    ++j;
+                }
+                dst.push_back(e);
+            }
+            while (j < int(src.size()) && src[j].sum <= INT_MAX - x) {
+                dst.push_back({src[j].sum + x, src[j].mask | bit});
+                ++j;
+            }
+            src.swap(dst);
+        }
+        return src;
+    };
+    const int mid = n / 2;
+    auto a = build(0, mid), b = build(mid, n);
+    int best = ceiling ? beyond : 0;
+    for (int i = 0, j = int(b.size()) - 1; i < int(a.size()) && j >= 0; ) {
+        const long long s = 1LL * a[i].sum + b[j].sum;
+        if (s == goal) {
+            for (int k = 0; k < n; ++k)
+                if (k < mid ? a[i].mask >> k & 1 : b[j].mask >> (k - mid) & 1)
+                    ++groups[id[k]].used;
+            return goal;
+        }
+        if (s < goal) {
+            if (!ceiling) best = std::max(best, int(s));
+            ++i;
+        } else {
+            if (ceiling && s < best) best = int(s);
+            --j;
+        }
+    }
+    return best;
+}
+
 template<Query query, class T>
 auto solve(const std::vector<T>& a, int limit) {
     static_assert(std::is_integral_v<T>, "subset sum requires integer weights");
@@ -179,17 +232,29 @@ auto solve(const std::vector<T>& a, int limit) {
     }
     int smallest = INT_MAX, largest = 0, n = 0;
     long long sum = 0;
-    bool negative = false;
-    // gcd のループ依存と分離し、集計をまとめてベクトル化できる形にする。
-    for (Weight x : a) {
-        if constexpr (std::is_signed_v<T>) negative |= x < 0;
-        const int v = x > 0 && x <= Weight(limit) ? int(x) : 0;
-        n += v != 0;
-        sum += v;
-        smallest = std::min(smallest, v ? v : INT_MAX);
-        largest = std::max(largest, v);
+    // 全要素が正かつ範囲内なら、分岐のない集計だけで済む。
+    if constexpr (std::is_same_v<T, int>) {
+        for (int x : a) {
+            sum += x;
+            smallest = std::min(smallest, x);
+            largest = std::max(largest, x);
+        }
+        if (smallest < 0) throw std::invalid_argument("subset sum: negative weight");
+        if (smallest > 0 && largest <= limit) n = int(a.size());
     }
-    if (negative) throw std::invalid_argument("subset sum: negative weight");
+    if (!n) {
+        sum = largest = 0;
+        smallest = INT_MAX;
+        for (Weight x : a) {
+            if constexpr (std::is_signed_v<T>)
+                if (x < 0) throw std::invalid_argument("subset sum: negative weight");
+            if (!x || x > Weight(limit)) continue;
+            ++n;
+            sum += int(x);
+            smallest = std::min(smallest, int(x));
+            largest = std::max(largest, int(x));
+        }
+    }
     if constexpr (list) {
         if (smallest > limit / 2) {
             DynamicBitset out(limit + 1);
@@ -257,12 +322,18 @@ auto solve(const std::vector<T>& a, int limit) {
     std::vector<Group> groups;
     std::vector<int> freq;
     // 値域が広ければソートで圧縮。どちらの経路でも同じ値を必ずまとめる。
-    if (top <= 8LL * n) {
+    if (top == 1 && smallest == largest) {
+        groups.push_back({1, n});
+    } else if (top <= 8LL * n) {
         freq.resize(top + 1);
-        for (Weight v : a) {
-            int x = value(v);
-            if (x <= top) ++freq[x];
-            else beyond = std::min(beyond, x);
+        if (n == int(a.size()) && g == 1 && top == largest) {
+            for (Weight v : a) ++freq[int(v)];
+        } else {
+            for (Weight v : a) {
+                int x = value(v);
+                if (x <= top) ++freq[x];
+                else beyond = std::min(beyond, x);
+            }
         }
         groups.reserve(std::min(n, top));
         for (int x = 1; x <= top; ++x)
@@ -367,6 +438,30 @@ auto solve(const std::vector<T>& a, int limit) {
             else return false;
         }
         for (auto& q : groups) q.used = 0;
+
+        if constexpr (restore || query == Query::Exists) {
+            // 単独でしか使えない値を外した結果、剰余だけで不可と分かる場合。
+            if (groups.back().x > goal - groups.front().x) {
+                int divisor = groups.front().x;
+                for (const auto& q : groups) {
+                    if (q.x > goal - groups.front().x || divisor == 1) break;
+                    divisor = std::gcd(divisor, q.x);
+                }
+                if (goal % divisor != 0) {
+                    if constexpr (restore) return std::vector<int>{};
+                    else return false;
+                }
+            }
+        }
+
+        // 個数が少なく値域が広い場合だけ、DP の容量以内で半分全列挙する。
+        if (n <= 36 && (1 << ((n + 1) / 2)) <= cap / 32) {
+            const bool ceiling = query == Query::Max && complement;
+            const int best = meet(groups, goal, ceiling, beyond);
+            if constexpr (query == Query::Max) return int((ceiling ? sum - best : best) * g);
+            else if constexpr (restore) return best == goal ? indices() : std::vector<int>{};
+            else return best == goal;
+        }
 
         // 大きい側を仮に選んでおく。独立な小さい側だけで残額を作れれば即終了。
         const int reserve = 4 * std::min(goal / 4, groups.front().x);

@@ -2,6 +2,7 @@
 #include <climits>
 #include <cstdlib>
 #include <random>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -140,6 +141,18 @@ int main() {
     }
     verify({126, 127, 129, 131, 134, 139, 177, 281, 9999}, 1025);
     compare_dp({512, 513, 515, 519, 523, 527, 536, 571, 575}, 1955);
+    // 少数の大きな値。半分全列挙を含め、答えはスカラー DP と照合。
+    for (int rep = 0; rep < 64; ++rep) {
+        vector<int> a(12 + rng() % 8);
+        for (int& x : a) x = 600 + int(rng() % 7800);
+        int sum = std::accumulate(a.begin(), a.end(), 0);
+        compare_dp(a, rep & 1 ? sum / 2 : sum * 4 / 5);
+    }
+    vector<int> big{1000000001, 1000000002, 1000000003, 1000000004,
+                    800000003, 800000004, 500000001, 500000002};
+    witness(big, 2000000005, true);
+    witness(big, 2000000002, false);
+    check(subset_sum_max(big, 2000000002) == 1800000008);
     const vector<int> many(100000, 3);
     witness(many, 299997, true);
     witness(many, 300003, false);
