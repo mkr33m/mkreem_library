@@ -175,6 +175,22 @@ class OfflineDynamicTreePath {
             int root = build(0, n);
             tree[root >> 1].parent = 0;
         }
+        void warm(int v) const {
+#if defined(__GNUC__) || defined(__clang__)
+            __builtin_prefetch(&place[v]);
+#else
+            (void)v;
+#endif
+        }
+        void touch(int v) const {
+#if defined(__GNUC__) || defined(__clang__)
+            auto x = place[v];
+            __builtin_prefetch(&tree[x.leaf]);
+            __builtin_prefetch(&a[x.index]);
+#else
+            (void)v;
+#endif
+        }
         void set(int v, const S& value) {
             auto [i, p] = place[v];
             a[p] = value;
@@ -299,7 +315,18 @@ class OfflineDynamicTreePath {
         const auto& parent = layout.par;
         const auto& depth = layout.depth;
         std::int64_t budget = 32LL * (initial.size()+events.size());
-        for (const auto& q : events) {
+        for (std::size_t i = 0; i < events.size(); ++i) {
+            const auto& q = events[i];
+            if (i+16 < events.size()) {
+                const auto& f = events[i+16];
+                path.warm(f.u);
+                if (f.w != -1) path.warm(f.v);
+            }
+            if (i+6 < events.size()) {
+                const auto& f = events[i+6];
+                path.touch(f.u);
+                if (f.w != -1) path.touch(f.v);
+            }
             int u = q.u, v = q.v;
             if (q.w >= 0) path.replace(u, v, q.w, q.x);
             else if (q.w == -1) {

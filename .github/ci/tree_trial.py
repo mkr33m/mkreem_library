@@ -66,19 +66,20 @@ def time_all(exes,files,repeat=3):
                 assert hashlib.sha256(z.stdout).hexdigest()==expected,(k,f)
                 ms[k].append(elapsed)
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
-def get_source(path):
-    return subprocess.check_output(['git','show','d0ab87b62677e42e8b0dab9e79ced13a761a799a:'+path]).decode()
-def prep(names, ids=None, reps=3):
-    picks=ids or [0,1,2]
-    results=[pool.submit(gen,i) for i in picks]
-    tests={}
-    for i in picks:
-        for name in names:
-            s=bundle(Path('tests/verify/'+name)/(tasks[i]+'.test.cpp'))
-            tests[i,name]=pool.submit(compile_code,s,w/(name+str(i)))
-    for i,f in zip(picks,results):
-        files=f.result()
-        for name in names:tests[i,name].result()
-        time_all({name:w/(name+str(i)) for name in names},files,reps)
 
-prep(["offline_dynamic_tree"],[0,1],3)
+futs=[pool.submit(gen,i) for i in [2,0,1]]
+codes={}
+for i in [2,0,1]:
+    src=Path('tests/verify/offline_dynamic_tree')/(tasks[i]+'.test.cpp')
+    for k,subs in {"prefetch":[],"other":[["24 : 12","40 : 20"],["tolerance = 3","tolerance = 5"]],"balance":[["24 : 12","16 : 8"],["tolerance = 3","tolerance = 1"]]}.items():
+        if i==2 and k!="prefetch":continue
+        s=bundle(src)
+        for old,new in subs:
+            s=s.replace(old,new)
+        codes[i,k]=pool.submit(compile_code,s,w/(k+str(i)))
+for i,f in zip([2,0,1],futs):
+    files=f.result()
+    exes={}
+    for (j,k),v in codes.items():
+        if i==j:v.result();exes[k]=w/(k+str(i))
+    time_all(exes,files,3)
