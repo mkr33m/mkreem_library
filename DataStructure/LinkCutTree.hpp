@@ -52,8 +52,8 @@ class Path {
     static constexpr int width = Commutative ? 64 : 16;
     static constexpr int tolerance = 5;
     static auto unit() {
-        if constexpr (Commutative) return std::array<S, 1>{e()};
-        else return std::array<S, 2>{e(), e()};
+        if constexpr (Commutative) return std::array<S, 1>{S(e())};
+        else return std::array<S, 2>{S(e()), S(e())};
     }
     struct Node {
         int c[2] = {};
@@ -212,6 +212,7 @@ public:
         ends[(root & 1) ^ 1] = order.back();
         return true;
     }
+    void drop(int v) { place[v].leaf = 0; }
     bool on_path(int v) const { return place[v].leaf != 0; }
     void warm(int v) const {
 #if defined(__GNUC__) || defined(__clang__)
@@ -370,8 +371,8 @@ struct CompactTree {
     bool spine() const { return ends[0] >= 0; }
     bool pending() const { return cut_u >= 0; }
 
-    CompactTree(const std::vector<S>& values, const std::vector<std::pair<int, int>>& edges)
-        : value(values), parent(value.size(), -1) {
+    CompactTree(std::vector<S> values, const std::vector<std::pair<int, int>>& edges)
+        : value(std::move(values)), parent(value.size(), -1) {
         int n = int(value.size());
         struct Vertex { int degree = 0, near = 0, last = -1; };
         std::vector<Vertex> a(n);
@@ -396,9 +397,20 @@ struct CompactTree {
         // 最後に残った辺の両側で、最後にはがれた子をたどると直径が得られる。
         int l = leaves[n-2], r = center;
         std::vector<int> line;
-        for (int x = l; x >= 0; x = a[x].last) line.push_back(x);
+        std::vector<int> other;
+        line.reserve(n / 2 + 1);
+        other.reserve(n / 2 + 1);
+        while (l >= 0 && r >= 0) {
+            line.push_back(l);
+            other.push_back(r);
+            l = a[l].last;
+            r = a[r].last;
+        }
+        for (; l >= 0; l = a[l].last) line.push_back(l);
+        for (; r >= 0; r = a[r].last) other.push_back(r);
         std::reverse(line.begin(), line.end());
-        for (int x = r; x >= 0; x = a[x].last) line.push_back(x);
+        line.reserve(n);
+        line.insert(line.end(), other.begin(), other.end());
         if (line.size() >= value.size()/2) {
             ends[0] = line.front();
             ends[1] = line.back();
@@ -418,11 +430,21 @@ struct CompactTree {
         }
         if (spine()) path = Path<S, op, e, Commutative>(std::move(line), group ? part : value, n);
     }
+    bool spine_edge(int u, int v) const {
+        const auto& neighbors = next[u];
+        return path.on_path(u) && (neighbors[0] == v || neighbors[1] == v);
+    }
+    bool adjacent(int u, int v) const {
+        return parent[u] == v || parent[v] == u || (spine() && spine_edge(u, v));
+    }
     // 切断は即時に論理状態へ反映する。次が再連結なら 2 操作の構造変更をまとめる。
     bool cut(int u, int v) {
         if (pending()) return false;
         if (spine()) {
-            if (parent[u] != -2 || (next[u][0] != v && next[u][1] != v)) return false;
+            path.warm(v);
+            if (!spine_edge(u, v)) return false;
+            path.touch(u);
+            path.touch(v);
         } else if (parent[u] != v && parent[v] != u) return false;
         cut_u = u;
         cut_v = v;
@@ -432,7 +454,6 @@ struct CompactTree {
     // 経路の端に短い枝が残った場合、その枝を経路から降ろす。
     bool trim(int v) {
         if (v == cut_u || v == cut_v || v == ends[0] || v == ends[1]) return true;
-        if (parent[v] != -2) return false;
         for (int start : ends) {
             int x = start, prev = -1;
             for (int i = 0; i < 16 && x >= 0 && x != cut_u && x != cut_v; ++i) {
@@ -443,6 +464,7 @@ struct CompactTree {
                     for (int z = start; z != v; ) {
                         int w = parent[z] = next[z][next[z][0] == prev];
                         if constexpr (group) part[w] = op(part[w], part[z]);
+                        path.drop(z);
                         prev = z;
                         z = w;
                     }
@@ -458,6 +480,7 @@ struct CompactTree {
     }
     // 付け替え先が端の枝なら、分岐点まで縮めて新しい端まで伸ばす。
     bool prepare_end(int v) {
+        if (v == cut_u || v == cut_v || v == ends[0] || v == ends[1]) return true;
         if (parent[v] == -2) return trim(v);
         int branch[16], k = 0;
         while (parent[v] >= 0) {
@@ -488,6 +511,14 @@ struct CompactTree {
     }
     void remove(int u, int v) { next[u][next[u][1] == v] = -1; }
     void add(int u, int v) { next[u][next[u][0] != -1] = v; }
+    void warm_part(int v) const {
+#if defined(__GNUC__) || defined(__clang__)
+        if constexpr (std::is_arithmetic_v<S> && !std::is_same_v<S, bool>)
+            __builtin_prefetch(&part[v], 1);
+#else
+        (void)v;
+#endif
+    }
     bool join(int x, int y) {
         int u = cut_u, v = cut_v;
         if (spine()) {
@@ -512,13 +543,11 @@ struct CompactTree {
             }
             if constexpr (group) {
                 int old[limit], fresh[limit], m = 0, n = 0;
-                for (int z = v; z >= 0; z = parent[z]) {
-                    if (m == limit) return false;
-                    old[m++] = z;
-                }
-                for (int z = y; z >= 0; z = parent[z]) {
-                    if (n == limit) return false;
-                    fresh[n++] = z;
+                int z = v, w = y;
+                while (z != w) {
+                    if (m == limit || n == limit) return false;
+                    if (z >= 0) { warm_part(z); old[m++] = z; z = parent[z]; }
+                    if (w >= 0) { warm_part(w); fresh[n++] = w; w = parent[w]; }
                 }
                 while (m && n && old[m-1] == fresh[n-1]) { --m; --n; }
                 S whole = part[u], neg = inverse(whole);
@@ -544,27 +573,23 @@ struct CompactTree {
     bool set(int x, const S& s) {
         if (pending()) return false;
         if constexpr (group) {
-            int route[limit], k = 0, v = x;
-            while (parent[v] >= 0) {
-                if (k == limit) return false;
-                route[k++] = v;
-                v = parent[v];
-            }
+            int v = x;
             S neg = inverse(value[x]);
-            for (int i = 0; i < k; ++i) {
-                int z = route[i];
-                part[z] = op(op(part[z], neg), s);
+            for (int k = 0; parent[v] >= 0; ++k) {
+                if (k == limit) return false;
+                part[v] = op(op(part[v], neg), s);
+                v = parent[v];
             }
             part[v] = op(op(part[v], neg), s);
             if (spine()) path.set(v, part[v]);
-        } else if (parent[x] == -2) path.set(x, s);
+        } else if (spine() && path.on_path(x)) path.set(x, s);
         value[x] = s;
         return true;
     }
     // 端点から経路または根までの短い列を調べる。
     bool query(int u, int v, S& result) const {
         if (pending() || (group && spine())) return false;
-        if (parent[u] == -2 && parent[v] == -2) {
+        if (spine() && path.on_path(u) && path.on_path(v)) {
             result = path.query(u, v);
             return true;
         }
@@ -588,10 +613,13 @@ struct CompactTree {
         return spine() ? path.query(ends[0], ends[1]) : part[center];
     }
     S side(int p, int v) const {
+        if (spine() && path.on_path(p) && path.on_path(v)) {
+            assert(next[p][0] == v || next[p][1] == v);
+            return path.side_prod(p, v);
+        }
         if (parent[v] == p) return part[v];
-        if (parent[p] == v) return op(component(), inverse(part[p]));
-        assert(parent[p] == -2 && parent[v] == -2 && (next[p][0] == v || next[p][1] == v));
-        return path.side_prod(p, v);
+        assert(parent[p] == v);
+        return op(component(), inverse(part[p]));
     }
     std::vector<std::pair<int, int>> edges() const {
         std::vector<std::pair<int, int>> result;
@@ -639,6 +667,7 @@ class LinkCutTree {
     static constexpr bool adaptive = weighted && !lazy;
     using Compact = std::conditional_t<adaptive,
         link_cut_tree_detail::CompactTree<Value, op, e, Commutative, inverse>, Empty>;
+    // 使用中のみ 1 要素。通常の森のメモリを抑え、コピー時は独立に複製する。
     std::vector<Compact> compact;
 
     // 一度だけ現在の辺と値から補助木を作り、根と切断済みの辺を復元する。
@@ -655,6 +684,9 @@ class LinkCutTree {
             t.swap(normal.t);
             compact.clear();
         }
+    }
+    static bool can_start_compact(std::size_t n, std::size_t m) {
+        return n >= 128 && n <= std::size_t(std::numeric_limits<int>::max()/4) && m == n-1;
     }
     static Value identity() {
         if constexpr (weighted) return e();
@@ -921,13 +953,11 @@ public:
         t[0].len = 0;
         for (const auto& x : values) t.emplace_back(x);
     }
-    // 各木を葉から剥がす。全辺が仮想辺なので値の伝播も一度ずつでよい。
-    LinkCutTree(const std::vector<Value>& values, const std::vector<std::pair<int, int>>& edges)
-    {
+    // 値付きの初期木では、作用がなければ短い親列と直径の管理から始める。
+    LinkCutTree(const std::vector<Value>& values, const std::vector<std::pair<int, int>>& edges) {
         static_assert(weighted);
         if constexpr (adaptive) {
-            if (values.size() >= 128 && values.size() <= std::size_t(std::numeric_limits<int>::max()/4)
-                    && edges.size()+1 == values.size()) {
+            if (can_start_compact(values.size(), edges.size())) {
                 compact.emplace_back(values, edges);
                 return;
             }
@@ -936,8 +966,17 @@ public:
         t.swap(normal.t);
         build_forest(edges);
     }
-    LinkCutTree(int n, const std::vector<std::pair<int, int>>& edges)
-        : LinkCutTree(n) { build_forest(edges); }
+    LinkCutTree(int n, const std::vector<std::pair<int, int>>& edges) {
+        if constexpr (adaptive) {
+            if (can_start_compact(n, edges.size())) {
+                compact.emplace_back(std::vector<Value>(n, identity()), edges);
+                return;
+            }
+        }
+        LinkCutTree normal(n);
+        t.swap(normal.t);
+        build_forest(edges);
+    }
     int size() const {
         if constexpr (adaptive) if (!compact.empty()) return int(compact.front().value.size());
         return int(t.size() - 1);
@@ -978,10 +1017,20 @@ public:
         int a = expose(y);
         return t[x].p ? a - 1 : -1;
     }
-    bool connected(int u, int v) { return lca(u, v) != -1; }
+    bool connected(int u, int v) {
+        if constexpr (adaptive) if (!compact.empty() && !compact.front().pending()) {
+            assert(0 <= u && u < size() && 0 <= v && v < size());
+            return true;
+        }
+        return lca(u, v) != -1;
+    }
 
     // u の木を v の下につなぐ。失敗時には根も変えない。
     bool link(int u, int v) {
+        if constexpr (adaptive) if (!compact.empty() && !compact.front().pending()) {
+            assert(0 <= u && u < size() && 0 <= v && v < size());
+            return false;
+        }
         int x = index(u), y = index(v);
         if (x == y) return false;
         expose(x);
@@ -1179,6 +1228,14 @@ public:
     }
     Value subtree_prod(int r, int v) {
         static_assert(group);
+        if constexpr (adaptive) if (!compact.empty() && !compact.front().pending()) {
+            assert(0 <= r && r < size() && 0 <= v && v < size());
+            auto& a = compact.front();
+            if (r == v || a.adjacent(r, v)) {
+                a.root = r;
+                return r == v ? a.component() : a.side(r, v);
+            }
+        }
         int x = checked_path(r, v);
         return op(t[x].value, t[x].side);
     }
