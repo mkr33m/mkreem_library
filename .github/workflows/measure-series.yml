@@ -22,7 +22,7 @@ jobs:
       - name: Run comparisons
         run: |
           set -eu
-          echo v1
+          echo v3
           lscpu | grep "Model name"
           cat > driver.cpp <<'CPP'
           #include "Math/FormalPowerSeries.hpp"
@@ -86,22 +86,18 @@ jobs:
 
           CPP
           cp driver.cpp old/
-          g++ -std=c++17 -I. -O2 -march=x86-64-v3 tests/formal_power_series.cpp -o test && ./test || exit 1
+          g++ -std=c++17 -I. -O2 -march=native tests/formal_power_series.cpp -o test && ./test || exit 1
           function compile {
-           g++ -std=c++23 -O2 -march=x86-64-v3 -DONLINE_JUDGE -DEVAL -I"$1" "$1"/driver.cpp -o "$2"
+           g++ -std=c++23 -O2 -march=native -DONLINE_JUDGE -DEVAL -I"$1" "$1"/driver.cpp -o "$2"
           }
           compile old original
           compile . fast
-          sed -i 's/n > 4096/n > 2048/' Math/detail/ntt.hpp
-          compile . fused2
-          cp old/Math/detail/ntt.hpp Math/detail/ntt.hpp
-          sed -i 's/n > 4096/n > 2048/' Math/detail/ntt.hpp
-          compile . orig2
-          python3 - original fast fused2 orig2 <<'PY'
+
+          python3 - original fast <<'PY'
           import random,os,sys,time,statistics,subprocess,hashlib
           r=random.Random(1212)
           def data(n):return ' '.join(str(r.randrange(998244353)) for i in range(n))
-          for mode,n in [('inv',500000),('exp',500000),('pow',500000),('shift',524288),('prod',500000),('prod',500000)]:
+          for mode,n in [('exp',500000),('pow',500000),('exp',429249),('shift',524288),('shift',500000)]:
               if mode=='prod':
                   if not globals().get('prod'):
                       size=[1]*n;prod=True
@@ -120,7 +116,7 @@ jobs:
               open('test.in','w').write(a)
               expect=None
               results={}
-              for j in range(7):
+              for j in range(11):
                   xs=sys.argv[1:];r.shuffle(xs)
                   for exe in xs:
                       with open('test.in') as f,open('test.out','wb') as out:

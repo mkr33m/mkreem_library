@@ -436,7 +436,7 @@ class Ntt {
     }
     // 8 分割の先頭で上半分が全て 0 なら、最初の 2 分割の両側は同じ。
     // 4 本を 1 回読み、回転因子だけが異なる 2 組の 4 分割を同時に作る。
-    template<bool Raw, class S>
+    template<bool Raw, bool OddOnly = false, class S>
     CONVOLUTION_AVX2 static void first_eight(U* dst, const S* a, int h, const Factor* r) {
         const V zero = _mm256_setzero_si256();
         const V w = _mm256_set1_epi32(r[1].w), q = _mm256_set1_epi32(r[1].q);
@@ -445,15 +445,17 @@ class Ntt {
         for (int j = 0; j < h; j += 8) {
             V x = input<Raw>(a + j), y = input<Raw>(a + j + h);
             V z = input<Raw>(a + j + 2 * h), d = input<Raw>(a + j + 3 * h);
-            V s = x, t = y, u = z, v = d;
-            step<true, 0>(s, u, zero, zero);
-            split(t, v);
-            step<true, 0>(s, t, zero, zero);
-            forward<true>(u, v, w, q);
-            put(dst + j, s);
-            put(dst + j + h, t);
-            put(dst + j + 2 * h, u);
-            put(dst + j + 3 * h, v);
+            if constexpr (!OddOnly) {
+                V s = x, t = y, u = z, v = d;
+                step<true, 0>(s, u, zero, zero);
+                split(t, v);
+                step<true, 0>(s, t, zero, zero);
+                forward<true>(u, v, w, q);
+                put(dst + j, s);
+                put(dst + j + h, t);
+                put(dst + j + 2 * h, u);
+                put(dst + j + 3 * h, v);
+            }
             forward<true>(x, z, w, q);
             forward<true>(y, d, w, q);
             forward(x, y, w2, q2);
@@ -634,23 +636,23 @@ class Ntt {
                     if (!Reuse && a != b) four<false>(b + i, h, t, r);
                 }
             }
-        }
-        // 32 項ごとに、最後の分割・8 項の積・最初の合成を続けて行う。
-        int p = k * (n / 32);
-        for (int i = 0; i < n; i += 32, ++p) {
-            if constexpr (!Cached) {
+            // 最終段で係数を [0, P) に戻し、直接積でメモリから 1 項ずつブロードキャストする。
+            int p = k * (n / 32);
+            for (int i = 0; i < n; i += 32, ++p) {
                 if (a != b) four<false, true>(a + i, 8, p, r);
                 if constexpr (!Reuse) four<false, true>(b + i, 8, p, r);
             }
-            for (int j = 0; j < 2; ++j) {
-                const int t = 2 * p + j, l = i + 16 * j;
-                V w = _mm256_set1_epi32(r[t].w), q = _mm256_set1_epi32(r[t].q);
-                leaf<Tree>(a + l, b + l, w, q, Tree ? save + l : nullptr);
-                leaf<Tree>(a + l + 8, b + l + 8, _mm256_sub_epi32(_mm256_set1_epi32(P), w),
-                           _mm256_xor_si256(_mm256_set1_epi32(-1), q), Tree ? save + l + 8 : nullptr);
-            }
-            four<true>(a + i, 8, mirror(p), r);
         }
+        int t = k * (n / 16);
+        for (int i = 0; i < n; i += 16, ++t) {
+            V w = _mm256_set1_epi32(r[t].w), q = _mm256_set1_epi32(r[t].q);
+            leaf<Tree>(a + i, b + i, w, q, Tree ? save + i : nullptr);
+            // 対になる根 P-w とその商はブロードキャスト後に作る。
+            leaf<Tree>(a + i + 8, b + i + 8, _mm256_sub_epi32(_mm256_set1_epi32(P), w),
+                 _mm256_xor_si256(_mm256_set1_epi32(-1), q), Tree ? save + i + 8 : nullptr);
+        }
+        int p = k * (n / 32);
+        for (int i = 0; i < n; i += 32, ++p) four<true>(a + i, 8, mirror(p), r);
         for (int h = 32; h <= n / 4; h *= 4) {
             int j = k * (n / (4 * h));
             for (int i = 0; i < n; i += 4 * h, ++j) four<true>(a + i, h, mirror(j), r);
@@ -789,18 +791,6 @@ public:
         (void)cached;
 #endif
     }
-#ifdef CONVOLUTION_AVX2
-    CONVOLUTION_AVX2 static void combine_low(U* a, int m) {
-        const Factor s(((W(1) << 32) / (m / 4)) % P);
-        V sw = _mm256_set1_epi32(s.w), sq = _mm256_set1_epi32(s.q);
-        V p = _mm256_set1_epi32(P);
-        for (int i = 0; i < m; i += 8) {
-            V x = _mm256_add_epi32(get(a + i), get(a + m + i));
-            x = mul<true>(x, sw, sq);
-            put(a + i, _mm256_min_epu32(x, _mm256_sub_epi32(x, p)));
-        }
-    }
-#endif
     // 両方とも長さ m の正変換が残っているときの巡回積。b の変換は保持する。
     static void cached_cyclic(U* a, U* b, int m) {
 #ifdef CONVOLUTION_AVX2
@@ -815,19 +805,24 @@ public:
         (void)m;
 #endif
     }
-    // b の前半に長さ m の正変換、後半に元の係数があるとき、積の下位 m 項を返す。
-    static void doubled_low(U* a, U* b, int m) {
+    // b の前半に長さ m の正変換がある。後半だけを元の係数から補う。
+    template<class S>
+    static void doubled_low(U* a, U* b, int m, const S* src) {
 #ifdef CONVOLUTION_AVX2
         std::vector<Factor> temp;
         auto r = factors(2 * m, temp);
-        std::copy_n(a, m, a + m);
-        chunks<true>(a, b, m, 0, r);
-        chunks<false>(a + m, b + m, m, 1, r);
-        combine_low(a, m);
+        const int h = m / 4;
+        first_eight<false>(a, a, h, r);
+        if (src) first_eight<false, true>(b, src, h, r);
+        else first_eight<false, true>(b, b + m, h, r);
+        for (int i = 0; i < 4; ++i) chunks<true>(a + i * h, b + i * h, h, i, r);
+        for (int i = 4; i < 8; ++i) chunks<false>(a + i * h, b + i * h, h, i, r);
+        last_eight<true, false>(a, h, r);
 #else
         (void)a;
         (void)b;
         (void)m;
+        (void)src;
 #endif
     }
     // b は積の後に正変換が残る。Reuse なら同じ長さの変換済みの b を渡す。

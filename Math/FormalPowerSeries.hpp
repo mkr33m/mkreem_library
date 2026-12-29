@@ -207,9 +207,9 @@ public:
 
     // g の確定した m 項とその逆数 h の変換を、同じ段の各補正で再利用する。
     // 平方根では g^2 の下位 m 項が既知なので、長さ m の巡回平方から上位を復元できる。
-    template<bool Root>
-    bool step(const V& a, V& g, V& h, int k, int next, const M* iv = nullptr) {
-        const int m = int(g.size());
+    template<bool Root, bool Derive = false>
+    bool step(const V& a, V& g, V& h, int k, int next, const M* iv = nullptr, int m = 0) {
+        if (!m) m = int(g.size());
         if (m < 128 || !fast(m, k) || int(h.size()) < k) return false;
         reserve(2 * m, Root ? 2 : 3);
         if constexpr (Root) {
@@ -223,8 +223,13 @@ public:
         } else {
             // d = d0 + x^m d1 と分ける。d0*g の下半分は Dg なので、
             // 巡回積からそれを引けば上半分だけが残る。d1*g*h は d1 に戻る。
-            load(tmp + m, g, m);
-            Ntt::template fused<false, false, false, Source>(x, tmp, m, m, m, input(x, a, m), input(tmp, g, m));
+            const Source* left = nullptr;
+            if constexpr (Derive) {
+                const int len = std::min(m, int(a.size()));
+                for (int i = 0; i < len; ++i) x[i] = (M::raw(i) * a[i]).val();
+                std::fill(x + len, x + m, 0u);
+            } else left = input(x, a, m);
+            Ntt::template fused<false, false, false, Source>(x, tmp, m, m, m, left, input(tmp, g, m));
             for (int i = 0; i < k; ++i) x[i] = (M::raw(x[i]) - M::raw(i) * g[i]).val();
         }
         std::fill(x + k, x + m, 0u);
@@ -232,17 +237,24 @@ public:
         if constexpr (!Root) {
             for (int i = 0; i < k; ++i) {
                 M e = M::raw(x[i]);
-                if (m + i < int(a.size())) e += a[m + i];
-                x[i] = (e * iv[m + i]).val();
+                if constexpr (Derive) {
+                    // 上半分では (m+i) による微分と積分が打ち消し合う。
+                    e *= iv[m + i];
+                    if (m + i < int(a.size())) e += a[m + i];
+                } else {
+                    if (m + i < int(a.size())) e += a[m + i];
+                    e *= iv[m + i];
+                }
+                x[i] = e.val();
             }
             std::fill(x + k, x + m, 0u);
             if (next > m / 2) {
                 h.resize(m + next);
                 for (int i = 0; i < next; ++i) h[m + i] = M::raw(x[i]);
             }
-            Ntt::doubled_low(x, tmp, m);
+            Ntt::doubled_low(x, tmp, m, input(tmp + m, g, m));
         }
-        g.resize(m + k);
+        if (int(g.size()) < m + k) g.resize(m + k);
         for (int i = 0; i < k; ++i) g[m + i] = M::raw(x[i]);
         if (next > m / 2) {
             if constexpr (Root) correct<true>(g, h, m, next);
@@ -407,6 +419,38 @@ class FormalPowerSeries : public std::vector<Mint> {
         return work.template quotient<mode>(*this, *this, h, q, m, n - m, scale);
     }
 
+    // 補正で使い終わった逆数表の部分に、確定した係数を順に書き込む。
+    // Derive のときは入力を微分しながら読み、微分済みの列を別に作らない。
+    template<bool Derive>
+    static F solve_packed(const F& a, M c, int n, Products& work) {
+        if (n < 1024) return {};
+        int half = 1;
+        while (half < n - half) half *= 2;
+        if (!work.can_split(half, n - half)) return {};
+        work.prepare(n, 3);
+        F g = inverse_table<M>(n - 1);
+        g[0] = c;
+        for (int i = 1; i < 128; ++i) {
+            M s = 0;
+            for (int j = 1; j <= i && j < a.len(); ++j) {
+                M v = a[j];
+                if constexpr (Derive) v *= M::raw(j);
+                s += v * g[i - j];
+            }
+            g[i] *= s;
+        }
+        F h = g.inverse(128, work);
+        h.reserve(n / 2);
+        for (int m = 128; m < n; m *= 2) {
+            const int k = std::min(m, n - m);
+            const int next = std::min(m, n - m - k - m);
+            const bool ok = work.template step<false, Derive>(a, g, h, k, next, g.data(), m);
+            assert(ok);
+            (void)ok;
+        }
+        return g;
+    }
+
     // D = x d/dx として、Dg = d*g, g[0] = c を解く。
     // pow では d を直接作り、log の積分と exp の微分を相殺する。
     static F solve_dense(const F& d, M c, int n, Products& work) {
@@ -486,7 +530,15 @@ class FormalPowerSeries : public std::vector<Mint> {
             }
         }
         for (int i = lanes * w; i < n; ++i) b[i] = (p[i - lanes * w] * inv[i]).val();
-        work.multiply_reduced();
+        using Ntt = convolution_detail::Ntt<mod>;
+        int z = 1;
+        while (z < 2 * n - 1) z *= 2;
+        const long long extra = 2 * n - 1 - z / 2;
+        if (extra * extra > z && Ntt::can_fuse(z)) {
+            std::fill(a + n, a + z / 2, 0u);
+            std::fill(b + n, b + z / 2, 0u);
+            Ntt::template fused<false, false, true>(a, b, z, n, n);
+        } else work.multiply_reduced();
         for (int i = 0; i < n; ++i) inv[i] *= M::raw(a[n - 1 - i]);
         return inv;
     }
@@ -636,9 +688,11 @@ public:
         Terms terms;
         if (sparse(n, 48, terms)) return sparse_fps_exp(n, terms);
 
+        Products work;
+        F y = solve_packed<true>(*this, M(1), n, work);
+        if (!y.empty()) return y;
         F d(std::min(n, len()));
         for (int i = 1; i < d.len(); ++i) d[i] = (*this)[i] * M::raw(i);
-        Products work;
         return solve_dense(d, M(1), n, work);
     }
     F exp() const { return exp(len()); }
@@ -695,7 +749,10 @@ public:
             for (int i = 1; i < d.len(); ++i) d[i] = (exponent * M::raw(i)) * a[i];
             d = d.divide(a, size, work);
         }
-        return solve_dense(d, a[0].pow(k), size, work) << shift;
+        M c = a[0].pow(k);
+        F y = solve_packed<false>(d, c, size, work);
+        if (y.empty()) y = solve_dense(d, c, size, work);
+        return std::move(y) << shift;
     }
     F pow(long long k) const { return pow(k, len()); }
 
