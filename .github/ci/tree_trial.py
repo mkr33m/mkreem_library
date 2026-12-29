@@ -26,58 +26,19 @@ def query(task, skip=0, limit=1000):
     return api('/submissions?' + urlencode(dict(problem=task,status='AC',order='+time',limit=limit,skip=skip)))
 
 
-import statistics, shutil, hashlib, concurrent.futures
-pool=concurrent.futures.ThreadPoolExecutor(3)
-w=Path(os.environ["RUNNER_TEMP"])/"cases"
-w.mkdir()
-def gen(i):
-    p=tasks[i]
-    folder=w/p
-    folder.mkdir(exist_ok=True)
-    paths=['common/random.h','tree/'+p+'/gen/toptree.hpp','tree/'+p+'/gen/almost_line.cpp','tree/'+p+'/gen/max_random.cpp','tree/'+p+'/hash.json']
-    for path in paths:
-        name=folder/Path(path).name
-        subprocess.run(['curl','-fsSL','--retry','3','https://raw.githubusercontent.com/yosupo06/library-checker-problems/3fa0e478c1440b8cf2c0c119a49c3bca70b1cfb8/'+path,'-o',str(name)],check=True)
-    (w/('params'+str(i)+'.h')).write_text('#define N_AND_Q_MAX 200000\n#define A_AND_X_MIN 0LL\n#define A_AND_X_MAX 1000000000LL\n#define MOD 998244353LL\n')
-    os.replace(w/('params'+str(i)+'.h'),w/'params.h')
-    files=[]
-    for stem in ['almost_line','max_random']:
-        subprocess.run(['g++','-std=c++17','-O2','-I.',stem+'.cpp','-o','gen'],check=True,cwd=folder)
-        name=stem+'_00.in'
-        with (folder/name).open('wb') as out:
-            subprocess.run(['./gen','0'],stdout=out,cwd=folder,check=True)
-        expected=json.loads((folder/'hash.json').read_text())
-        assert hashlib.sha256((folder/name).read_bytes()).hexdigest()==expected[name]
-        files.append(folder/name)
-    return files
-def compile_code(s,exe,flags=[]):
-    subprocess.run(['g++','-x','c++','-std=c++23','-O2','-march=native','-DNDEBUG','-DEVAL','-DONLINE_JUDGE',*flags,'-o',str(exe),'-'],input=s.encode(),check=True)
-def time_all(exes,files,repeat=3):
-    for f in files:
-        expected=json.loads((f.parent/'hash.json').read_text())[f.stem+'.out']
-        ms={k:[] for k in exes}
-        for j in range(repeat):
-            for k in list(exes)[::(1 if j%2==0 else -1)]:
-                with f.open('rb') as src:
-                    start=time.perf_counter()
-                    z=subprocess.run([str(exes[k])],stdin=src,capture_output=True,timeout=6,check=True)
-                    elapsed=round((time.perf_counter()-start)*1000,2)
-                if z.stderr:print(k,z.stderr.decode()[:220])
-                assert hashlib.sha256(z.stdout).hexdigest()==expected,(k,f)
-                ms[k].append(elapsed)
-        print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
 
-futs=[pool.submit(gen,i) for i in range(3)]
-for i in [0,1,2]:
-    files=futs[i].result()
-    exes={}
-    src=Path('tests/verify/offline_dynamic_tree')/(tasks[i]+'.test.cpp')
-    for code in (['pathbase','path8','path9'] if i!=2 else ['forestbase','forest6','forest7']):
-        t=Path('DataStructure')/('OfflineDynamicTreePath.hpp' if i!=2 else 'OfflineDynamicForestSum.hpp')
-        t.write_text(Path(code+'.hpp').read_text())
-        s=bundle(src)
-        compile_code(s,w/code)
-        exes[code]=w/code
-    compile_code(s,w/'opt',['-O3','-funroll-loops'])
-    exes['opt']=w/'opt'
-    time_all(exes,files,4)
+for t in tasks[:2]:
+    try:
+        url='https://raw.githubusercontent.com/yosupo06/library-checker-problems/3fa0e478c1440b8cf2c0c119a49c3bca70b1cfb8/tree/'+t+'/gen/issue_1216.cpp'
+        print(urlopen(url).read().decode()[-1500:])
+    except Exception as e:print(type(e))
+for t in tasks:
+    leaders=query(t,limit=3)['submissions']
+    for lang in ['cpp','rust']:
+        row=next((s for s in leaders if s['lang']==lang),None)
+        if not row:continue
+        d=api('/submissions/'+str(row['id']))
+        src=d['source']
+        print(t,lang,len(src),sorted([(c['time'],c['case']) for c in d['case_results']], reverse=True)[:3])
+        print('Functions', [x for x in re.findall(r'(?:fn|struct|class|void|inline (?:int|void)|auto|int|bool)\s+(\w+)\s*(?:\(|\{|<)',src) if len(x)>1 and x!='main'][-65:])
+        time.sleep(.4)
