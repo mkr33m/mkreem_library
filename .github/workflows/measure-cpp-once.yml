@@ -1,0 +1,25 @@
+name: One-off C++ measurement
+on:
+  push:
+    branches: ['measure/cpp-series-20261229']
+    paths: ['.github/ci/measure_cpp_once.py']
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.repository == 'mkr33m/mkreem_library' && github.event.before == 'd0ab87b62677e42e8b0dab9e79ced13a761a799a' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/ci
+            tools
+            DataStructure
+            Others
+            Math
+            tests/verify/link_cut_tree
+      - name: Run measurement
+        run: python3 .github/ci/measure_cpp_once.py
