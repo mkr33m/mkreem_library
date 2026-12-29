@@ -88,6 +88,20 @@ void bounded_dp(std::mt19937& rng) {
     }
 }
 
+// 優先順の列の先頭を進めた後、途中に割り込む値を入れてヒープ化する。
+void monotone_then_random(std::mt19937& rng) {
+    for (int sign : {-1, 1}) {
+        SlopeTrick<> f;
+        Table v{};
+        for (int t = 0; t < 240; ++t) {
+            const int a = sign * (t < 160 ? t : int(rng() % 160));
+            f.add_abs(a);
+            for (int x = -B; x <= B; ++x) v[x + B] += std::abs(x - a);
+            if (t % 13 == 0 || t == 239) verify(f, v, 0);
+        }
+    }
+}
+
 void large_merge(std::mt19937& rng, int mode) {
     SlopeTrick<> f, g;
     for (int i = 0; i < 500; ++i) {
@@ -119,6 +133,7 @@ int main() {
     std::mt19937 rng(745103);
     for (int trial = 0; trial < 300; ++trial) random_operations(rng);
     for (int trial = 0; trial < 60; ++trial) bounded_dp(rng);
+    monotone_then_random(rng);
     for (int mode = 0; mode < 3; ++mode) large_merge(rng, mode);
 
     SlopeTrick<long long, __int128> wide;

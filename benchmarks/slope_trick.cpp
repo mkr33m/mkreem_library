@@ -30,6 +30,26 @@ struct Reference {
     void shift(T a, T b) { dl += a; dr += b; }
     void prefix_min() { r.clear(); dr = 0; }
     T min_value() const { return value; }
+    void add_a_minus_x(T x) {
+        if (!r.empty() && x > r.top() + dr) {
+            const T y = r.top() + dr;
+            value += x - y;
+            r.pop();
+            r.push(x - dr);
+            x = y;
+        }
+        l.push(x - dl);
+    }
+    void add_x_minus_a(T x) {
+        if (!l.empty() && x < l.top() + dl) {
+            const T y = l.top() + dl;
+            value += y - x;
+            l.pop();
+            l.push(x - dl);
+            x = y;
+        }
+        r.push(x - dr);
+    }
     void add_abs(T x) {
         if (!l.empty() && x < l.top() + dl) {
             const T y = l.top() + dl;
@@ -59,9 +79,15 @@ double run(const vector<T>& a, vector<T>& out) {
     using Clock = chrono::steady_clock;
     const auto start = Clock::now();
     for (size_t i = 0; i < a.size(); ++i) {
-        if constexpr (Mode == 1) f.shift(-3, 7);
+        if constexpr (Mode == 1) f.shift(-5, 5);
         if constexpr (Mode == 2) f.prefix_min();
-        f.add_abs(a[i]);
+        if constexpr (Mode == 3) {
+            f.shift(-5, 5);
+            if (a[i] % 2) f.add_a_minus_x(a[i]);
+            else f.add_x_minus_a(a[i]);
+        } else {
+            f.add_abs(a[i]);
+        }
         out[i] = f.min_value();
     }
     return chrono::duration<double, milli>(Clock::now() - start).count();
@@ -96,6 +122,7 @@ int main() {
     bench<0>("abs", a);
     bench<1>("shift_abs", a);
     bench<2>("prefix_abs", a);
+    bench<3>("shift_hinge", a);
     sort(a.begin(), a.end());
     bench<0>("ascending", a);
     for (auto& x : a) x = rng() % 16;

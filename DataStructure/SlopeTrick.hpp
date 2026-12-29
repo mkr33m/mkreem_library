@@ -18,18 +18,23 @@ class SlopeTrick {
         // それ以外は 4 分ヒープに入れ、根の交換を 1 回の下降で済ませる。
         std::vector<T> heap, edge;
         T offset{};
+        // 優先順のまま追記できる間は先頭を進めるだけでよい。
+        std::size_t first = 0;
+        bool ordered = true;
 
         static bool better(T a, T b) { return Left ? a > b : a < b; }
         bool empty() const { return heap.empty() && edge.empty(); }
-        std::size_t size() const { return heap.size() + edge.size(); }
+        std::size_t size() const { return heap.size() - first + edge.size(); }
         bool use_edge() const {
-            return heap.empty() || (!edge.empty() && !better(heap.front(), edge.back()));
+            return heap.empty() || (!edge.empty() && !better(heap[first], edge.back()));
         }
-        T top() const { return (use_edge() ? edge.back() : heap.front()) + offset; }
+        T top() const { return (use_edge() ? edge.back() : heap[first]) + offset; }
         void clear() {
             heap.clear();
             edge.clear();
             offset = T{};
+            first = 0;
+            ordered = true;
         }
         void reserve(std::size_t n) {
             heap.reserve(n);
@@ -55,7 +60,23 @@ class SlopeTrick {
             heap[i] = x;
         }
 
+        void compact() {
+            heap.erase(heap.begin(), heap.begin() + first);
+            first = 0;
+        }
+        void as_heap() {
+            // 整列済みの列はそのままヒープになる。以降は通常の上下動を使う。
+            if (first) compact();
+            ordered = false;
+        }
         void push_heap(T x) {
+            if (ordered) {
+                if (heap.empty() || !better(x, heap.back())) {
+                    heap.push_back(x);
+                    return;
+                }
+                as_heap();
+            }
             std::size_t i = heap.size();
             heap.push_back(x);
             while (i) {
@@ -76,18 +97,27 @@ class SlopeTrick {
             if (use_edge()) {
                 edge.pop_back();
                 push(x);
+                return;
+            }
+            const T key = x - offset;
+            if (ordered && !better(key, heap.back())) {
+                ++first;
+                if (first * 2 >= heap.size()) compact();
+                heap.push_back(key);
             } else {
-                down(0, x - offset);
+                if (ordered) as_heap();
+                down(0, key);
             }
         }
         template<class F>
         void each(F f) const {
-            for (T a : heap) f(a + offset);
+            for (auto i = first; i < heap.size(); ++i) f(heap[i] + offset);
             for (T a : edge) f(a + offset);
         }
-        void build(const T* first, std::size_t n) {
+        void build(const T* data, std::size_t n) {
             clear();
-            heap.assign(first, first + n);
+            ordered = false;
+            heap.assign(data, data + n);
             for (auto i = (n + 2) / 4; i > 0; --i) down(i - 1, heap[i - 1]);
         }
     };
@@ -95,6 +125,18 @@ class SlopeTrick {
     Side<true> left;
     Side<false> right;
     Sum minimum{};
+
+    // a が反対側の端点を越えたら、交差した 2 項を定数と 2 項に分解する。
+    template<bool L>
+    bool cross(T a, Side<L>& from, Side<!L>& to) {
+        if (from.empty()) return false;
+        const T x = from.top();
+        if (!from.better(x, a)) return false;
+        minimum += L ? Sum(x) - Sum(a) : Sum(a) - Sum(x);
+        from.replace_top(a);
+        to.push_top(x);
+        return true;
+    }
 
     // 同程度の大きさなら全折れ点を一度に分割する。
     void merge_bulk(const SlopeTrick& g) {
@@ -147,33 +189,15 @@ public:
 
     void add_all(Sum c) { minimum += c; }
     void add_a_minus_x(T a) {
-        if (!right.empty() && right.top() < a) {
-            const T r = right.top();
-            minimum += Sum(a) - Sum(r);
-            right.replace_top(a);
-            left.push_top(r);
-        } else {
-            left.push(a);
-        }
+        if (!cross(a, right, left)) left.push(a);
     }
     void add_x_minus_a(T a) {
-        if (!left.empty() && a < left.top()) {
-            const T l = left.top();
-            minimum += Sum(l) - Sum(a);
-            left.replace_top(a);
-            right.push_top(l);
-        } else {
-            right.push(a);
-        }
+        if (!cross(a, left, right)) right.push(a);
     }
     void add_abs(T a) {
-        if (!left.empty() && a < left.top()) {
-            add_x_minus_a(a);
-            left.push(a);
-        } else if (!right.empty() && right.top() < a) {
-            add_a_minus_x(a);
-            right.push(a);
-        } else {
+        if (cross(a, left, right)) left.push(a);
+        else if (cross(a, right, left)) right.push(a);
+        else {
             left.push_top(a);
             right.push_top(a);
         }
