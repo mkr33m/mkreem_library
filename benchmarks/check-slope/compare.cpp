@@ -1,9 +1,9 @@
 // g++ -std=c++17 -O3 -DNDEBUG -I. benchmarks/slope_trick.cpp -o bench && ./bench
 #include "DataStructure/SlopeTrick.hpp"
-#include "P.hpp"
-#include "E.hpp"
-#include "C.hpp"
-#include "D.hpp"
+#include "F.hpp"
+#include "H.hpp"
+#include "G.hpp"
+#include "K.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -16,7 +16,7 @@
 
 using namespace std;
 using T = long long;
-constexpr int n = 200000, trials = 9;
+constexpr int n = 200000, trials = 7;
 
 template<class C>
 struct Queue : priority_queue<T, vector<T>, C> {
@@ -124,10 +124,10 @@ void bench(const char* name, const vector<T>& a) {
             double dt=0;
             switch(k){
                 case 0: dt=run<Mode,SlopeTrick<>>(a,ans[k]);break;
-                case 1: dt=run<Mode,SlopeP<>>(a,ans[k]);break;
-                case 2: dt=run<Mode,SlopeE<>>(a,ans[k]);break;
-                case 3: dt=run<Mode,SlopeC<>>(a,ans[k]);break;
-                case 4: dt=run<Mode,SlopeD<>>(a,ans[k]);break;
+                case 1: dt=run<Mode,SlopeF<>>(a,ans[k]);break;
+                case 2: dt=run<Mode,SlopeH<>>(a,ans[k]);break;
+                case 3: dt=run<Mode,SlopeG<>>(a,ans[k]);break;
+                case 4: dt=run<Mode,SlopeK<>>(a,ans[k]);break;
             }
             if(t) ms[k].push_back(dt);
         }
@@ -141,11 +141,71 @@ void bench(const char* name, const vector<T>& a) {
     cout << '\n';
 }
 
+
+template<int Mode, class F>
+double more(const vector<T>& a,vector<T>& out) {
+    F f,g;
+    f.reserve(a.size());g.reserve(a.size());
+    if constexpr (Mode<=2) {
+        for(int i=0;i<n;++i) (i%2?f:g).add_abs(a[i]);
+        if constexpr (Mode==0){ f.shift(-300000,300000); g.shift(-7000,7000); }
+        if constexpr (Mode==1) g.shift(900000);
+    } else if constexpr(Mode<=4){
+        for(int i=0;i<n;++i) f.add_x_minus_a(i);
+    } else {
+        for(int i=0;i<n;++i) f.add_abs(a[i]);
+    }
+    using Clock=chrono::steady_clock;
+    auto t=Clock::now();
+    if constexpr(Mode<=2){
+        if constexpr(Mode==2)f.merge(f); else f.merge(g);
+    } else if constexpr (Mode==7) {
+        for(int i=0;i<n;++i) {
+            f.add_a_minus_x(1500000);
+            f.suffix_min();
+            out[i]=f.min_value();
+        }
+    } else for(int i=0;i<64;++i){
+        T x=Mode==3?i:Mode==4?n-1-i:Mode==5?*f.argmin().second+1+i:900000+i;
+        out[i]=f.eval(x);
+    }
+    auto elapsed=chrono::duration<double,milli>(Clock::now()-t).count();
+    if constexpr(Mode<=2){
+        out[0]=f.min_value();
+        out[1]=f.argmin().first.value();
+        out[2]=f.argmin().second.value();
+        for(int j=0;j<9;++j)out[j+3]=f.eval(a[j]);
+    }
+    return elapsed;
+}
+template<int Mode>
+void special(const char* name,const vector<T>& a){
+    constexpr int K=5;
+    vector<double> ms[K];
+    vector<T> ans[K];
+    for(auto& z:ans)z.resize(n);
+    for(int i=0;i<=7;++i) {
+        for(int j=0;j<K;++j){
+            int k=(j+i)%K; double dt=0;
+            switch(k){
+                case 0: dt=more<Mode,SlopeTrick<>>(a,ans[k]);break;
+                case 1: dt=more<Mode,SlopeF<>>(a,ans[k]);break;
+                case 2: dt=more<Mode,SlopeH<>>(a,ans[k]);break;
+                case 3: dt=more<Mode,SlopeG<>>(a,ans[k]);break;
+                case 4: dt=more<Mode,SlopeK<>>(a,ans[k]);break;
+            }
+            if(i)ms[k].push_back(dt);
+        }
+        for(int j=1;j<K;++j)if(ans[j]!=ans[0])abort();
+    }
+    cout<<"TIME "<<name;
+    for(auto& v:ms){sort(v.begin(),v.end());cout<<','<<v[3];} cout<<'\n';
+}
 int main() {
     mt19937 rng(73027);
     vector<T> a(n);
     for (auto& x : a) x = T(rng() % 2000001) - 1000000;
-    cout << "TIME case,Trick,P,E,C,D\n" << fixed << setprecision(3);
+    cout << "TIME case,Trick,F,H,G,K\n" << fixed << setprecision(3);
     bench<0>("abs", a);
     bench<1>("shift_abs", a);
     bench<2>("prefix_abs", a);
@@ -154,6 +214,14 @@ int main() {
     bench<6>("wide_shift", a);
     bench<7>("right", a);
     bench<8>("nested", a);
+    special<0>("overlap",a);
+    special<1>("separate",a);
+    special<2>("self",a);
+    special<3>("ordered_close",a);
+    special<4>("ordered_far",a);
+    special<5>("heap_close",a);
+    special<6>("heap_far",a);
+    special<7>("extract",a);
     sort(a.begin(), a.end());
     bench<0>("ascending", a);
     bench<4>("ordered_hinges", a);
