@@ -1,0 +1,31 @@
+name: SlopeTrick measurements
+on:
+  push:
+    branches: [measure/slope-pairs-69ca0e8]
+permissions:
+  contents: read
+jobs:
+  timings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /DataStructure/SlopeTrick.hpp
+            /tests/slope_trick.cpp
+            /benchmarks/check-slope/
+            /benchmarks/slope_trick.cpp
+            /tools/submission.py
+      - name: Differential checks and timings
+        shell: bash
+        run: |
+          set -euo pipefail
+          lscpu | head -20
+          for cc in g++ clang++; do
+            echo "BENCH $cc"
+            "$cc" -std=c++17 -O3 -DNDEBUG -march=native -I. benchmarks/check-slope/compare.cpp -o "$RUNNER_TEMP/bench"
+            "$RUNNER_TEMP/bench"
+          done
