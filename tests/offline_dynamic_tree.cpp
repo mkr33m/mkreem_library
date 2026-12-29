@@ -57,8 +57,11 @@ void run(int n, int stem, int q) {
     auto query = [&](int x, int y) {
         CHECK(sum.query_prod(x, y) == int(path.size()));
         CHECK(comp.query_prod(x, y) == int(ordered.size()));
+        auto cost = live.path_prod(x, y);
+        auto product = maps.path_prod(x, y);
         path.push_back(live.prod(x, y));
         ordered.push_back(maps.prod(x, y));
+        CHECK(cost == path.back() && product == ordered.back());
     };
     auto check = [&] {
         CHECK(sum.solve() == path);
@@ -111,7 +114,63 @@ void run(int n, int stem, int q) {
     check(); check();
 }
 
+// 減算を持たない型では縮約を用いる。整数型でも同じ結果になることを確認する。
+struct Count {
+    I x = 0;
+    void operator+=(const Count& other) { x += other.x; }
+};
+
+void compare_sums() {
+    std::mt19937 rng(34053);
+    for (int n : {1, 2, 17, 97, 1000}) {
+        OfflineDynamicForestSum<I> sums(std::vector<I>(n, 1));
+        OfflineDynamicForestSum<Count> counts(std::vector<Count>(n, {1}));
+        LinkCutTreeGroup<I, add, zero, neg> live(std::vector<I>(n, 1));
+        std::vector<I> expected;
+        std::vector<std::pair<int, int>> edges;
+        for (int k = 0; k < 16000; ++k) {
+            int u = int(rng() % n), v = int(rng() % n);
+            int type = int(rng() % 9);
+            if (type < 4) {
+                if (live.link(u, v)) {
+                    edges.emplace_back(u, v);
+                    sums.link(u, v);
+                    counts.link(u, v);
+                }
+            } else if (type < 7 && !edges.empty()) {
+                int i = int(rng() % edges.size());
+                auto [x, y] = edges[i];
+                if (rng() & 1) std::swap(x, y);
+                if (type == 6) {
+                    sums.query_subtree_sum(x, y);
+                    counts.query_subtree_sum(x, y);
+                    expected.push_back(live.subtree_prod(x, y));
+                } else {
+                    CHECK(live.cut(x, y));
+                    sums.cut(x, y);
+                    counts.cut(x, y);
+                    edges[i] = edges.back();
+                    edges.pop_back();
+                }
+            } else if (type == 7) {
+                sums.query_sum(u);
+                counts.query_sum(u);
+                expected.push_back(live.component_prod(u));
+            } else {
+                I x = int(rng() % 100001) - 50000;
+                sums.add(u, x);
+                counts.add(u, {x});
+                live.set(u, live.get(u) + x);
+            }
+        }
+        auto compressed = counts.solve();
+        CHECK(sums.solve() == expected && compressed.size() == expected.size());
+        for (int k = 0; k < int(expected.size()); ++k) CHECK(compressed[k].x == expected[k]);
+    }
+}
+
 int main() {
+    compare_sums();
     CHECK(Sum({}, {}).solve().empty());
     for (int n : {1, 2, 7, 73, 512}) run(n, 0, 2400);
     run(64, 2, 3000);

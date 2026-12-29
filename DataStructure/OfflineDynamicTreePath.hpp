@@ -31,7 +31,10 @@ class OfflineDynamicTreePath {
             else return std::array<S, 2>{e(), e()};
         }
         struct Node {
-            int c[2] = {}, parent = 0, h = 0;
+            int c[2] = {};
+            // 4 * 親番号 + 2 * 子の側 + 反転ビット
+            unsigned parent = 0;
+            int h = 0;
             decltype(unit()) agg = unit();
         };
         struct Place { int leaf, index; };
@@ -39,7 +42,6 @@ class OfflineDynamicTreePath {
         std::vector<S> a;
         std::vector<int> order;
         std::vector<Node> tree;
-        int spare = 0;
 
         int height(int ref) const { return tree[ref >> 1].h; }
         int child(int ref, int side) const {
@@ -47,17 +49,8 @@ class OfflineDynamicTreePath {
         }
         const S& prod(int ref) const { return tree[ref >> 1].agg[Commutative ? 0 : (ref & 1)]; }
         int alloc() {
-            if (!spare) {
-                tree.emplace_back();
-                return int(tree.size()) - 1;
-            }
-            int i = spare;
-            spare = tree[i].parent;
-            return i;
-        }
-        void release(int i) {
-            tree[i].parent = spare;
-            spare = i;
+            tree.emplace_back();
+            return int(tree.size()) - 1;
         }
         void pull(int i) {
             Node& t = tree[i];
@@ -65,12 +58,12 @@ class OfflineDynamicTreePath {
             t.agg[0] = op(prod(l), prod(r));
             if constexpr (!Commutative) t.agg[1] = op(prod(r ^ 1), prod(l ^ 1));
         }
-        int branch(int l, int r) {
-            int i = alloc();
+        int branch(int l, int r, int i) {
             Node& t = tree[i];
             t.c[0] = l;
             t.c[1] = r;
-            tree[l >> 1].parent = tree[r >> 1].parent = i;
+            tree[l >> 1].parent = 4u * i + (l & 1);
+            tree[r >> 1].parent = 4u * i + 2 + (r & 1);
             t.h = std::max(height(l), height(r)) + 1;
             pull(i);
             return 2 * i;
@@ -103,71 +96,50 @@ class OfflineDynamicTreePath {
             if (r - l <= width) return leaf(l, r-1);
             int m = l + (r-l)/2;
             int a = build(l, m), b = build(m, r);
-            return branch(a, b);
+            return branch(a, b, alloc());
         }
 
         // 左が高い場合のみ実装し、右が高い場合は全体を反転して扱う。
-        int concat(int l, int r) {
+        int concat(int l, int r, int i) {
             int d = height(l) - height(r);
-            if (d > tolerance) return append(l, r);
-            if (d < -tolerance) return append(r ^ 1, l ^ 1) ^ 1;
-            return branch(l, r);
+            if (d > tolerance) return append(l, r, i);
+            if (d < -tolerance) return append(r ^ 1, l ^ 1, i) ^ 1;
+            return branch(l, r, i);
         }
-        int append(int l, int r) {
+        int append(int l, int r, int i) {
             int a = child(l, 0), b = child(l, 1);
-            release(l >> 1);
-            int z = height(b) - height(r) > tolerance ? append(b, r) : branch(b, r);
-            if (height(z) <= height(a) + tolerance) return branch(a, z);
+            int z = height(b) - height(r) > tolerance ? append(b, r, i) : branch(b, r, i);
+            if (height(z) <= height(a) + tolerance) return branch(a, z, l >> 1);
             int u = child(z, 0), v = child(z, 1);
-            release(z >> 1);
-            if (height(u) <= height(v)) return branch(branch(a, u), v);
+            if (height(u) <= height(v)) return branch(branch(a, u, l >> 1), v, z >> 1);
             int s = child(u, 0), t = child(u, 1);
-            release(u >> 1);
-            int x = branch(a, s), y = branch(t, v);
-            return branch(x, y);
+            int x = branch(a, s, l >> 1), y = branch(t, v, z >> 1);
+            return branch(x, y, u >> 1);
         }
         // 高さが tolerance + 1 増えるごとに必要な葉数は少なくとも倍になる。
         struct Trail {
-            int node[(tolerance+1) * std::numeric_limits<unsigned>::digits];
+            unsigned edge[(tolerance+1) * std::numeric_limits<unsigned>::digits];
             int n = 0;
         };
-        // 共通の末尾を除き、左右それぞれの道に共通祖先自身を含めない。
-        int fork(int x, int y, Trail& l, Trail& r) const {
-            while (x && y) {
-                l.node[l.n++] = x;
-                r.node[r.n++] = y;
-                x = tree[x].parent;
-                y = tree[y].parent;
-            }
-            while (x) { l.node[l.n++] = x; x = tree[x].parent; }
-            while (y) { r.node[r.n++] = y; y = tree[y].parent; }
-            while (l.node[l.n-1] == r.node[r.n-1]) { --l.n; --r.n; }
-            return l.node[l.n];
-        }
-        // 葉の中の指定点から、共通祖先の直前までの積。
-        S suffix(int pos, int ref, const Trail& path) const {
+        template<bool Rev>
+        S fold(Place p, const Trail& path) const {
+            unsigned top = path.edge[path.n-1];
+            int dir = (top ^ (top >> 1)) & 1;
             S s = e();
             for (int k = path.n-2; k >= 0; --k) {
-                int r = child(ref, 1);
-                if ((r >> 1) == path.node[k]) ref = r;
-                else {
-                    s = op(prod(r), s);
-                    ref = child(ref, 0);
+                unsigned u = path.edge[k];
+                int side = (u >> 1) & 1;
+                {
+                    int other = tree[u >> 2].c[side ^ 1] ^ dir ^ int(Rev);
+                    other &= -int(side == dir);
+                    if constexpr (Rev) s = op(s, prod(other));
+                    else s = op(prod(other), s);
                 }
+                dir ^= u & 1;
             }
-            return op(range(pos, tree[ref >> 1].c[1 ^ (ref & 1)]), s);
-        }
-        S prefix(int pos, int ref, const Trail& path) const {
-            S s = e();
-            for (int k = path.n-2; k >= 0; --k) {
-                int l = child(ref, 0);
-                if ((l >> 1) == path.node[k]) ref = l;
-                else {
-                    s = op(s, prod(l));
-                    ref = child(ref, 1);
-                }
-            }
-            return op(s, range(tree[ref >> 1].c[ref & 1], pos));
+            int tip = tree[p.leaf].c[dir ^ 1];
+            if constexpr (Rev) return op(s, range(tip, p.index));
+            else return op(range(p.index, tip), s);
         }
     public:
         Path(std::vector<int> seq, const std::vector<S>& values, int changes)
@@ -200,15 +172,23 @@ class OfflineDynamicTreePath {
             auto [i, p] = place[v];
             a[p] = value;
             refresh(i);
-            while ((i = tree[i].parent)) pull(i);
+            while ((i = tree[i].parent >> 2)) pull(i);
         }
         S query(int u, int v) const {
             auto x = place[u], y = place[v];
             if (x.leaf == y.leaf) return range(x.index, y.index);
             Trail l, r;
-            int z = fork(x.leaf, y.leaf, l, r);
-            int ref = 2*z + ((tree[z].c[1] >> 1) == l.node[l.n-1]);
-            return op(suffix(x.index, child(ref, 0), l), prefix(y.index, child(ref, 1), r));
+            unsigned a = tree[x.leaf].parent, b = tree[y.leaf].parent;
+            while (a && b) {
+                l.edge[l.n++] = a;
+                r.edge[r.n++] = b;
+                a = tree[a >> 2].parent;
+                b = tree[b >> 2].parent;
+            }
+            while (a) { l.edge[l.n++] = a; a = tree[a >> 2].parent; }
+            while (b) { r.edge[r.n++] = b; b = tree[b >> 2].parent; }
+            while (l.edge[l.n-1] == r.edge[r.n-1]) { --l.n; --r.n; }
+            return op(fold<false>(x, l), fold<true>(y, r));
         }
         void replace(int u, int v, int w, int x) {
             if ((w == u && x == v) || (w == v && x == u)) return;
@@ -226,7 +206,7 @@ class OfflineDynamicTreePath {
                 // 隣り合う葉の共通祖先は近いことが多い。親の高さを比べて昇る。
                 int a = p.leaf, b = q.leaf;
                 for (;;) {
-                    int pa = tree[a].parent, pb = tree[b].parent;
+                    int pa = tree[a].parent >> 2, pb = tree[b].parent >> 2;
                     if (pa == pb) { i = pa; break; }
                     if (tree[pa].h < tree[pb].h) a = pa;
                     else b = pb;
@@ -235,24 +215,20 @@ class OfflineDynamicTreePath {
                 r = tree[i].c[1];
                 swap_ends = (r >> 1) == a;
             }
-            // 根へ向かう間に切断位置の左右をそれぞれ結合する。
-            while (int j = tree[i].parent) {
-                int side = (tree[j].c[1] >> 1) == i;
-                int sibling = tree[j].c[side ^ 1];
-                if (tree[j].c[side] & 1) {
-                    std::swap(l, r);
-                    l ^= 1;
-                    r ^= 1;
-                    swap_ends = !swap_ends;
-                }
-                release(i);
-                if (side) l = concat(sibling, l);
-                else r = concat(r, sibling);
+            // part[0] は外側から u へ、part[1] は外側から v へ向けた列。
+            int part[2];
+            int dir = swap_ends;
+            part[dir] = l;
+            part[dir ^ 1] = r ^ 1;
+            while (unsigned edge = tree[i].parent) {
+                int j = edge >> 2;
+                int side = 1 ^ ((edge >> 1) & 1);
+                dir ^= edge & 1;
+                int k = side ^ dir;
+                part[k] = concat(tree[j].c[side] ^ side, part[k], i);
                 i = j;
             }
-            release(i);
-            if (swap_ends) std::swap(u, v);
-            int root = concat(l ^ (u != w && u != x), r ^ (v != w && v != x));
+            int root = concat(part[0] ^ (u != w && u != x), part[1] ^ (v == w || v == x), i);
             tree[root >> 1].parent = 0;
         }
     };
