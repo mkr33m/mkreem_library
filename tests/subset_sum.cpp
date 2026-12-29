@@ -131,6 +131,15 @@ int main() {
         a.push_back(263 * g + 3);
         compare_dp(a, 320 * g);
     }
+    for (int rep = 0; rep < 72; ++rep) {
+        vector<int> a(45 + rng() % 20);
+        const int low = 200 + int(rng() % 800);
+        int width = 1 + int(rng() % (low / 6));
+        for (int& x : a) x = low + int(rng() % width);
+        compare_dp(a, low * (3 + int(rng() % 12)) + int(rng() % low));
+    }
+    verify({126, 127, 129, 131, 134, 139, 177, 281, 9999}, 1025);
+    compare_dp({512, 513, 515, 519, 523, 527, 536, 571, 575}, 1955);
     const vector<int> many(100000, 3);
     witness(many, 299997, true);
     witness(many, 300003, false);

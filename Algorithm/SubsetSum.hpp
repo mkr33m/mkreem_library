@@ -27,7 +27,7 @@ struct BitDP {
     int stride;
     Word pattern = ~Word(0);
 
-    BitDP(int limit, int covered) : bits(limit + 1), hi(covered), stride(covered ? 1 : 128) {
+    BitDP(int limit, int covered) : bits(limit + 1), hi(covered), stride(covered ? 1 : 0) {
         bits.set(0, covered + 1);
         right = (covered + 1) >> 6;
         // 末尾の範囲外への初到達を抑止。左シフトなので有効ビットに混入しない。
@@ -35,12 +35,12 @@ struct BitDP {
     }
 
     template<bool Restore>
-    void shift(int w, int id, int* parent) {
+    void shift(int w, int id, int* parent, int low, int high) {
         hi += std::min(w, bits.size() - 1 - hi);
         const int d = w >> 6, s = w & 63, end = (hi >> 6) + 1;
         Word* b = bits.words.data();
         // 処理済みの重みが全て偶数などの場合、各語で立ち得るビットに絞る。
-        if (stride > 1 && (stride == 128 || (w & (stride - 1)))) {
+        if (!stride || (w & (stride - 1))) {
             stride = std::min(64, w & -w);
             pattern = stride == 64 ? 1 : ~Word(0) / ((Word(1) << stride) - 1);
             left = right = 0;
@@ -72,11 +72,27 @@ struct BitDP {
                 if (l == d && l < r) put(d, b[0] << s);
             }
         };
-        if (d >= right) {
-            merge(d, end);
+        auto update = [&](int l, int r) {
+            if (l >= right || r <= left) {
+                merge(l, r);
+            } else {
+                if (r > right) merge(right, r);
+                if (l < left) merge(l, left);
+            }
+        };
+        // 既に選んだ k 個の和は [k*low, k*high]。語単位でも交わらない場合だけ分割。
+        if (low >= 64 && (hi - w) / low <= 32) {
+            const int kmax = (hi - w) / low;
+            if (1LL * kmax * (high - low) <= low - 64) {
+                for (int k = kmax; k >= 0; --k) {
+                    const int last = int(std::min<long long>(hi, w + 1LL * k * high));
+                    update((w + k * low) >> 6, (last >> 6) + 1);
+                }
+            } else {
+                update(d, end);
+            }
         } else {
-            merge(right, end);
-            if (d < left) merge(d, left);
+            update(d, end);
         }
 
         // 先頭に穴があっても、中央から連続する区間を見つけて伸ばす。
@@ -161,20 +177,19 @@ auto solve(const std::vector<T>& a, int limit) {
                 return limit - __builtin_clzll(word << (63 - limit));
         }
     }
-    int g = 0, smallest = INT_MAX, largest = 0, exact = -1, n = 0;
+    int smallest = INT_MAX, largest = 0, n = 0;
     long long sum = 0;
-    for (int i = 0; i < int(a.size()); ++i) {
-        const Weight x = a[i];
-        if constexpr (std::is_signed_v<T>)
-            if (x < 0) throw std::invalid_argument("subset sum: negative weight");
-        if (x == 0 || x > Weight(limit)) continue;
-        ++n;
-        sum += int(x);
-        smallest = std::min(smallest, int(x));
-        largest = std::max(largest, int(x));
-        if (int(x) == limit) exact = i;
-        if (g != 1) g = std::gcd(g, int(x));
+    bool negative = false;
+    // gcd のループ依存と分離し、集計をまとめてベクトル化できる形にする。
+    for (Weight x : a) {
+        if constexpr (std::is_signed_v<T>) negative |= x < 0;
+        const int v = x > 0 && x <= Weight(limit) ? int(x) : 0;
+        n += v != 0;
+        sum += v;
+        smallest = std::min(smallest, v ? v : INT_MAX);
+        largest = std::max(largest, v);
     }
+    if (negative) throw std::invalid_argument("subset sum: negative weight");
     if constexpr (list) {
         if (smallest > limit / 2) {
             DynamicBitset out(limit + 1);
@@ -186,13 +201,13 @@ auto solve(const std::vector<T>& a, int limit) {
     } else if constexpr (query == Query::Max) {
         if (sum <= limit) return int(sum);
         if (smallest > limit / 2) return largest;
-        if (exact >= 0) return limit;
+        if (largest == limit) return limit;
     } else if constexpr (query == Query::Exists) {
-        if (limit == 0 || exact >= 0 || sum == limit) return true;
-        if (sum < limit || smallest > limit / 2 || limit % g != 0) return false;
+        if (limit == 0 || largest == limit || sum == limit) return true;
+        if (sum < limit || smallest > limit / 2) return false;
     } else {
         if (limit == 0) return std::vector<int>{};
-        if (exact >= 0) return std::vector<int>{exact};
+        if (largest == limit) return std::vector<int>{int(std::find(a.begin(), a.end(), T(limit)) - a.begin())};
         if (sum == limit) {
             std::vector<int> ans;
             ans.reserve(n);
@@ -200,7 +215,21 @@ auto solve(const std::vector<T>& a, int limit) {
                 if (a[i] && Weight(a[i]) <= Weight(limit)) ans.push_back(i);
             return ans;
         }
-        if (sum < limit || smallest > limit / 2 || limit % g != 0) return std::vector<int>{};
+        if (sum < limit || smallest > limit / 2) return std::vector<int>{};
+    }
+
+    int g = std::gcd(smallest, largest);
+    if (g != 1 && smallest != largest) {
+        for (Weight x : a) {
+            if (x && x <= Weight(largest)) g = std::gcd(g, int(x));
+            if (g == 1) break;
+        }
+    }
+    if constexpr (restore || query == Query::Exists) {
+        if (limit % g) {
+            if constexpr (restore) return std::vector<int>{};
+            else return false;
+        }
     }
 
     // 目標が総和に近いときは除く要素の和を求める。
@@ -222,7 +251,7 @@ auto solve(const std::vector<T>& a, int limit) {
         cap = goal = int(sum - target);
     }
 
-    auto value = [&](Weight x) { return x <= Weight(largest) ? int(x) / g : 0; };
+    auto value = [&](Weight x) { return x > Weight(largest) ? 0 : g == 1 ? int(x) : int(x) / g; };
     const int top = std::min(cap, largest / g);
     int beyond = INT_MAX;
     std::vector<Group> groups;
@@ -330,12 +359,20 @@ auto solve(const std::vector<T>& a, int limit) {
             need -= q.used * q.x;
         }
         if (!need) return success();
+        // 最小値から得た個数上限まで最大値を選んでも目標未満なら、貪欲解が最大。
+        if ((query != Query::Max || !complement) &&
+            1LL * (goal / groups.front().x) * groups.back().x < goal) {
+            if constexpr (restore) return std::vector<int>{};
+            else if constexpr (query == Query::Max) return (goal - need) * g;
+            else return false;
+        }
         for (auto& q : groups) q.used = 0;
 
         // 大きい側を仮に選んでおく。独立な小さい側だけで残額を作れれば即終了。
+        const int reserve = 4 * std::min(goal / 4, groups.front().x);
         while (cut > 0) {
             auto& q = groups[cut - 1];
-            const int take = std::min(q.count, residual / q.x - 4);
+            const int take = std::min(q.count, (residual - reserve) / q.x);
             if (take <= 0) break;
             --cut;
             residual -= take * q.x;
@@ -383,7 +420,7 @@ auto solve(const std::vector<T>& a, int limit) {
         const int count = std::min(q.count, cap / q.x);
         for (int used = 0; used < count; ) {
             const int take = std::min(used + 1, count - used);
-            dp.shift<restore>(q.x * take, i, parent.get());
+            dp.shift<restore>(q.x * take, i, parent.get(), groups.front().x, q.x);
             used += take;
             if constexpr (!list) {
                 if (dp.bits.test(goal)) {
