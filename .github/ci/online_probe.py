@@ -76,7 +76,7 @@ def time_all(exes,files,repeat=3):
 
 
 ids=[1]
-opts=["obase","omont","omont2","omont3","omont4"]
+opts=["obase","oR","oRb","oRc","oRd","oRe"]
 fs={i:pool.submit(gen,i) for i in ids}
 basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
 for i in ids:
@@ -90,7 +90,7 @@ for i in ids:
         h.write_text(Path(code+'.hpp').read_text())
         src=Path('tests/verify/'+('link_cut_tree' if p=='o' else 'offline_dynamic_tree'))/(tasks[i]+'.test.cpp')
         s=bundle(src)
-        if 'm' in code and i==1:
+        if 'R' in code and i==1:
             tmp=src.with_name("aux.cpp")
             tmp.write_text(Path("affine.cpp").read_text())
             s=bundle(tmp)
@@ -99,5 +99,5 @@ for i in ids:
         pending[code]=pool.submit(compile_code,s,exes[code],['-O3','-fpeel-loops','-fipa-cp-clone'] if not code.endswith('U') else ['-O3','-funroll-loops'])
     files=fs[i].result()
     for job in pending.values():job.result()
-    time_all(exes,files,7)
+    time_all(exes,files,6)
 
