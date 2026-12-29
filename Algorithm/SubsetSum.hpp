@@ -24,8 +24,10 @@ struct BitDP {
     int hi;
     // [left, right) は全ビットが立った連続する語。ここへの書き込みは不要。
     int left = 0, right = 0;
+    int stride;
+    Word pattern = ~Word(0);
 
-    BitDP(int limit, int covered) : bits(limit + 1), hi(covered) {
+    BitDP(int limit, int covered) : bits(limit + 1), hi(covered), stride(covered ? 1 : 128) {
         bits.set(0, covered + 1);
         right = (covered + 1) >> 6;
         // 末尾の範囲外への初到達を抑止。左シフトなので有効ビットに混入しない。
@@ -37,11 +39,21 @@ struct BitDP {
         hi += std::min(w, bits.size() - 1 - hi);
         const int d = w >> 6, s = w & 63, end = (hi >> 6) + 1;
         Word* b = bits.words.data();
+        // 処理済みの重みが全て偶数などの場合、各語で立ち得るビットに絞る。
+        if (stride > 1 && (stride == 128 || (w & (stride - 1)))) {
+            stride = std::min(64, w & -w);
+            pattern = stride == 64 ? 1 : ~Word(0) / ((Word(1) << stride) - 1);
+            left = right = 0;
+        }
         auto put = [&](int i, Word v) {
             if constexpr (Restore) {
                 Word fresh = v & ~b[i];
                 if (!fresh) return;
                 b[i] |= v;
+                if (fresh == ~Word(0)) {
+                    std::fill_n(parent + (i << 6), 64, id);
+                    return;
+                }
                 while (fresh) {
                     parent[(i << 6) + __builtin_ctzll(fresh)] = id;
                     fresh &= fresh - 1;
@@ -68,9 +80,10 @@ struct BitDP {
         }
 
         // 先頭に穴があっても、中央から連続する区間を見つけて伸ばす。
-        if (!right && b[end / 2] == ~Word(0)) left = right = end / 2;
-        while (right < end && b[right] == ~Word(0)) ++right;
-        while (left && b[left - 1] == ~Word(0)) --left;
+        auto full = [&](int i) { return (b[i] & pattern) == pattern; };
+        if (!right && full(end / 2)) left = right = end / 2;
+        while (right < end && full(right)) ++right;
+        while (left && full(left - 1)) --left;
     }
 
     void trim() { bits.trim(); }
@@ -84,20 +97,19 @@ struct BitDP {
         return __builtin_bswap64(x);
     }
 
+    static DynamicBitset single_word(int limit, Word word) {
+        DynamicBitset out(limit + 1);
+        out.words[0] = word & DynamicBitset::through(limit);
+        return out;
+    }
+
     // s と sum-s の可否は同じ。下半分を反転して上半分へ書く。
     DynamicBitset finish(int limit, int g, long long sum) {
         bits.trim();
         const int half = bits.size() - 1;
-        if (g > 1) {
-            DynamicBitset out(limit + 1);
-            bits.for_each_set_bit([&](int s) {
-                out.set(s * g);
-                if (sum - s <= limit / g) out.set(int(sum - s) * g);
-            });
-            return out;
-        }
-        bits.resize(limit + 1);
-        if (half < limit) {
+        const int last = limit / g;
+        bits.resize(last + 1);
+        if (half < last) {
             for (int i = half >> 6; i >= 0; --i) {
                 const int j = int((sum - (i << 6)) >> 6);
                 const int k = 63 - int(sum & 63);
@@ -107,7 +119,21 @@ struct BitDP {
             }
             bits.trim();
         }
-        return std::move(bits);
+        if (g == 1) return std::move(bits);
+        DynamicBitset out(limit + 1);
+        // g 倍に戻す。全て立っている 64 個分は周期パターンをまとめて置く。
+        Word block[64]{};
+        if (g <= 64)
+            for (int i = 0; i < 64; ++i) block[(i * g) >> 6] |= DynamicBitset::mask(i * g);
+        for (int i = 0; i < int(bits.words.size()); ++i) {
+            Word v = bits.words[i];
+            if (g <= 64 && v == ~Word(0) && i + 1 < int(bits.words.size())) {
+                std::copy_n(block, g, out.words.data() + i * g);
+            } else {
+                for (; v; v &= v - 1) out.set(((i << 6) + __builtin_ctzll(v)) * g);
+            }
+        }
+        return out;
     }
 };
 
@@ -121,7 +147,21 @@ auto solve(const std::vector<T>& a, int limit) {
     using Weight = std::common_type_t<T, int>;
     constexpr bool restore = query == Query::Indices;
     constexpr bool list = query == Query::All;
-    int g = 0, largest = 0, exact = -1, n = 0;
+    if constexpr (!restore) {
+        if (limit < 64) {
+            std::uint64_t word = 1;
+            for (Weight x : a) {
+                if constexpr (std::is_signed_v<T>)
+                    if (x < 0) throw std::invalid_argument("subset sum: negative weight");
+                if (x <= Weight(limit)) word |= word << int(x);
+            }
+            if constexpr (list) return BitDP::single_word(limit, word);
+            if constexpr (query == Query::Exists) return bool((word >> limit) & 1);
+            if constexpr (query == Query::Max)
+                return limit - __builtin_clzll(word << (63 - limit));
+        }
+    }
+    int g = 0, smallest = INT_MAX, largest = 0, exact = -1, n = 0;
     long long sum = 0;
     for (int i = 0; i < int(a.size()); ++i) {
         const Weight x = a[i];
@@ -130,26 +170,37 @@ auto solve(const std::vector<T>& a, int limit) {
         if (x == 0 || x > Weight(limit)) continue;
         ++n;
         sum += int(x);
+        smallest = std::min(smallest, int(x));
         largest = std::max(largest, int(x));
         if (int(x) == limit) exact = i;
         if (g != 1) g = std::gcd(g, int(x));
     }
     if constexpr (list) {
-        if (!n) {
+        if (smallest > limit / 2) {
             DynamicBitset out(limit + 1);
             out.set(0);
+            for (Weight x : a)
+                if (x <= Weight(limit)) out.set(int(x));
             return out;
         }
     } else if constexpr (query == Query::Max) {
         if (sum <= limit) return int(sum);
+        if (smallest > limit / 2) return largest;
         if (exact >= 0) return limit;
     } else if constexpr (query == Query::Exists) {
         if (limit == 0 || exact >= 0 || sum == limit) return true;
-        if (sum < limit || limit % g != 0) return false;
+        if (sum < limit || smallest > limit / 2 || limit % g != 0) return false;
     } else {
         if (limit == 0) return std::vector<int>{};
         if (exact >= 0) return std::vector<int>{exact};
-        if (sum < limit || limit % g != 0) return std::vector<int>{};
+        if (sum == limit) {
+            std::vector<int> ans;
+            ans.reserve(n);
+            for (int i = 0; i < int(a.size()); ++i)
+                if (a[i] && Weight(a[i]) <= Weight(limit)) ans.push_back(i);
+            return ans;
+        }
+        if (sum < limit || smallest > limit / 2 || limit % g != 0) return std::vector<int>{};
     }
 
     // 目標が総和に近いときは除く要素の和を求める。
@@ -227,6 +278,47 @@ auto solve(const std::vector<T>& a, int limit) {
         else return true;
     };
 
+    // 選べるのが高々 2 個なら、大きなビット列を更新するより直接調べる。
+    if (m == 0 || groups.front().x > cap / 3) {
+        if constexpr (list) {
+            if (m <= (cap >> 6)) {
+                BitDP dp(cap, 0);
+                for (int i = 0; i < m; ++i) {
+                    const int x = groups[i].x;
+                    dp.bits.set(x);
+                    for (int j = i + (groups[i].count == 1); j < m && groups[j].x <= cap - x; ++j)
+                        dp.bits.set(x + groups[j].x);
+                }
+                return dp.finish(limit, g, sum);
+            }
+        } else if (query != Query::Max || !complement) {
+            int best = m ? groups.back().x : 0;
+            for (int i = 0, j = m - 1; i <= j; ) {
+                int x = groups[i].x, y = groups[j].x;
+                if (x > goal - y || (i == j && groups[i].count < 2)) {
+                    --j;
+                } else {
+                    if (x + y == goal) {
+                        ++groups[i].used;
+                        ++groups[j].used;
+                        return success();
+                    }
+                    best = std::max(best, x + y);
+                    ++i;
+                }
+            }
+            if (m && groups.back().x == goal) {
+                ++groups.back().used;
+                return success();
+            }
+            if constexpr (restore) return std::vector<int>{};
+            else if constexpr (query == Query::Max) return best * g;
+            else return false;
+        } else if (m == 0) {
+            if constexpr (query == Query::Max) return int((sum - beyond) * g);
+        }
+    }
+
     // 大きい値から埋め切れれば DP は不要。失敗した場合だけ厳密に解く。
     int cut = m, residual = goal;
     if constexpr (!list) {
@@ -257,6 +349,13 @@ auto solve(const std::vector<T>& a, int limit) {
         auto& q = groups[first++];
         covered += int(std::min<long long>(cap - covered, 1LL * q.x * q.count));
     }
+    if constexpr (list) {
+        if (covered == cap && g == 1) {
+            DynamicBitset out(limit + 1);
+            out.set(0, int(std::min<long long>(sum, limit)) + 1);
+            return out;
+        }
+    }
     BitDP dp(cap, covered);
     std::unique_ptr<int[]> parent;
     if constexpr (restore)
@@ -280,7 +379,7 @@ auto solve(const std::vector<T>& a, int limit) {
     bool done = false;
     for (int i = first; !done && i < m && covered < cap; ++i) {
         const auto& q = groups[i];
-        if (dp.right == (cap >> 6) + 1 && (dp.left << 6) <= q.x) break;
+        if (dp.stride == 1 && dp.right == (cap >> 6) + 1 && (dp.left << 6) <= q.x) break;
         const int count = std::min(q.count, cap / q.x);
         for (int used = 0; used < count; ) {
             const int take = std::min(used + 1, count - used);

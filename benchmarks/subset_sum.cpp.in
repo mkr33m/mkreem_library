@@ -67,8 +67,9 @@ static void bench(const char* name, Vec a, int t) {
     check(truth == old_subset_sum(a, t) && truth == subset_sum(a, t));
     check(subset_sum_exists(a, t) == truth.test(t));
     check(subset_sum_max(a, t) == truth.find_last());
-    auto validate = [&](Vec v) {
-        check(v.empty() == !truth.test(t));
+    auto validate = [&](Vec v, bool sorted) {
+        check(v.empty() == (t == 0 || !truth.test(t)));
+        if (sorted) check(std::is_sorted(v.begin(), v.end()));
         std::sort(v.begin(), v.end());
         int prev = -1;
         long long sum = 0;
@@ -79,9 +80,9 @@ static void bench(const char* name, Vec a, int t) {
         }
         check(sum == (truth.test(t) ? t : 0));
     };
-    validate(old_subset_sum_indices(a, t));
-    validate(subset_sum_indices(a, t));
-    validate(reference_indices(a, t));
+    validate(old_subset_sum_indices(a, t), true);
+    validate(subset_sum_indices(a, t), true);
+    validate(reference_indices(a, t), false);
     std::printf("CASE %s possible=%d\n", name, int(truth.test(t)));
     measure("all", n, t, [&] { return old_subset_sum(a, t); }, [&] { return subset_sum(a, t); },
             [&] { return bits<false>(a, t); });
@@ -91,7 +92,6 @@ static void bench(const char* name, Vec a, int t) {
             [&] { return bits<true>(a, t).find_last(); });
     measure("indices", n, t, [&] { return old_subset_sum_indices(a, t); }, [&] { return subset_sum_indices(a, t); },
             [&] { return reference_indices(a, t); });
-
 }
 
 int main() {
@@ -118,4 +118,11 @@ int main() {
     v.back() = 990001;
     bench("parity-gap", v, 990003);
     bench("near-half", sample(90, 1100, 2900), 90000);
+    bench("large-only", sample(500, 500001, 600000), 1000000);
+    v = sample(4000, 1, 150);
+    bench("total", v, std::accumulate(v.begin(), v.end(), 0));
+    bench("few-sums", sample(1500, 95000, 99000), 999995);
+    bench("dense-prefix", sample(1000, 1, 500), 200000);
+    bench("medium", sample(200, 10, 2000), 100000);
+    bench("full-gcd", Vec(4096, 64), 160000);
 }

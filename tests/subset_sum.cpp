@@ -119,6 +119,18 @@ int main() {
         const int t = rep % 3 ? sum - int(rng() % 260) : sum / 2;
         if (t > 0) compare_dp(a, t);
     }
+    verify({9, 10, 9, 10, 8, 10, 9, 10, 8, 10, 10, 10}, 53);
+    compare_dp({3001, 3998, 3333, 3555, 3654, 3521, 3011}, 8750);
+    compare_dp({447, 411, 403, 501, 501, 2012}, 1002);
+    verify({63, 64, 65, 66, 77, 101, 66, 503}, 137);
+    for (int g : {1, 2, 3, 4, 6, 8, 31, 32, 63, 64, 65, 128}) {
+        vector<int> a;
+        for (int x = 1; x <= 24; ++x) a.push_back(x * g);
+        compare_dp(a, 290 * g + 1);
+        a.push_back(207 * g + 1);
+        a.push_back(263 * g + 3);
+        compare_dp(a, 320 * g);
+    }
     const vector<int> many(100000, 3);
     witness(many, 299997, true);
     witness(many, 300003, false);

@@ -31,5 +31,5 @@ read -ra flags <<< "${CXXFLAGS:--O3 -march=native}"
 grep -m1 'model name' /proc/cpuinfo || true
 echo "SS flags ${flags[*]} -std=c++17 -DNDEBUG, base $base, reference $ref"
 "$cxx" -std=c++17 -DNDEBUG "${flags[@]}" -I. -I"$tmp" \
-    benchmarks/subset_sum.cpp "$tmp/ref.cpp" -o "$tmp/bench"
+    -x c++ benchmarks/subset_sum.cpp.in "$tmp/ref.cpp" -o "$tmp/bench"
 "$tmp/bench"
