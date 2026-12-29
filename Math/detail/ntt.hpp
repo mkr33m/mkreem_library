@@ -375,6 +375,51 @@ class Ntt {
             _mm512_storeu_si512(a + 3 * h + j, d);
         }
     }
+#ifdef __AVX512BW__
+    // 8 項ずつの正負の剰余を同じベクトルの上下に置く。
+    template<int I = 1>
+    __attribute__((always_inline)) static inline void add_wide(
+            Wide x, Wide m, Wide y, Wide b0, Wide b1, Wide prev, Wide& e, Wide& o) {
+        Wide u;
+        if constexpr (I == 3) u = _mm512_srli_epi64(m, 32);
+        else if constexpr (I == 7) u = _mm512_srli_epi64(y, 32);
+        else if constexpr (I == 4) u = m;
+        else if constexpr (I < 4) u = _mm512_alignr_epi8(x, m, (4 - I) * 4);
+        else u = _mm512_alignr_epi8(m, y, (8 - I) * 4);
+        Wide v = _mm512_shuffle_epi32(I < 4 ? b0 : b1, _MM_PERM_ENUM(0x55 * (I & 3)));
+        e = _mm512_add_epi64(e, _mm512_mul_epu32(v, u));
+        o = _mm512_add_epi64(o, _mm512_mul_epu32(v, prev));
+        if constexpr (I < 7) add_wide<I + 1>(x, m, y, b0, b1, u, e, o);
+    }
+    template<bool Tree>
+    __attribute__((always_inline)) static inline void leaves(U* a, const U* b, Factor f, U* save) {
+        constexpr U inv = [] {
+            U x = 1;
+            for (int i = 0; i < 5; ++i) x *= 2u - P * x;
+            return x;
+        }();
+        Wide p = _mm512_set1_epi32(P), r = _mm512_set1_epi32(inv);
+        Wide w = _mm512_set1_epi32(f.w), q = _mm512_set1_epi32(f.q);
+        w = _mm512_mask_sub_epi32(w, 0xff00, p, w);
+        q = _mm512_mask_xor_epi32(q, 0xff00, q, _mm512_set1_epi32(-1));
+        Wide x = _mm512_loadu_si512(a), z = _mm512_loadu_si512(b);
+        Wide e = _mm512_mul_epu32(x, q), o = _mm512_mul_epu32(_mm512_srli_epi64(x, 32), q);
+        Wide h = _mm512_mask_blend_epi32(0xaaaa, _mm512_srli_epi64(e, 32), o);
+        Wide y = _mm512_sub_epi32(_mm512_mullo_epi32(x, w), _mm512_mullo_epi32(h, p));
+        Wide m = _mm512_permutex2var_epi64(y, _mm512_setr_epi64(2, 3, 8, 9, 6, 7, 12, 13), x);
+        Wide b0 = _mm512_shuffle_i32x4(z, z, 0xa0), b1 = _mm512_shuffle_i32x4(z, z, 0xf5);
+        Wide v = _mm512_shuffle_epi32(b0, _MM_PERM_ENUM(0));
+        e = _mm512_mul_epu32(v, x);
+        o = _mm512_mul_epu32(v, _mm512_srli_epi64(x, 32));
+        add_wide(x, m, y, b0, b1, x, e, o);
+        e = _mm512_sub_epi64(e, _mm512_mul_epu32(_mm512_mul_epu32(e, r), p));
+        o = _mm512_sub_epi64(o, _mm512_mul_epu32(_mm512_mul_epu32(o, r), p));
+        v = _mm512_add_epi32(p, _mm512_mask_blend_epi32(0xaaaa, _mm512_srli_epi64(e, 32), o));
+        if constexpr (P > ~U(0) / 9) v = _mm512_min_epu32(v, _mm512_sub_epi32(v, _mm512_set1_epi32(2 * P)));
+        _mm512_storeu_si512(a, v);
+        if constexpr (Tree) _mm512_storeu_si512(save, _mm512_min_epu32(v, _mm512_sub_epi32(v, p)));
+    }
+#endif
 #endif
     template<bool Inv, bool Canonical = false>
     CONVOLUTION_AVX2 __attribute__((always_inline)) static inline void four(
@@ -645,11 +690,15 @@ class Ntt {
         }
         int t = k * (n / 16);
         for (int i = 0; i < n; i += 16, ++t) {
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+            leaves<Tree>(a + i, b + i, r[t], Tree ? save + i : nullptr);
+#else
             V w = _mm256_set1_epi32(r[t].w), q = _mm256_set1_epi32(r[t].q);
             leaf<Tree>(a + i, b + i, w, q, Tree ? save + i : nullptr);
             // 対になる根 P-w とその商はブロードキャスト後に作る。
             leaf<Tree>(a + i + 8, b + i + 8, _mm256_sub_epi32(_mm256_set1_epi32(P), w),
                  _mm256_xor_si256(_mm256_set1_epi32(-1), q), Tree ? save + i + 8 : nullptr);
+#endif
         }
         int p = k * (n / 32);
         for (int i = 0; i < n; i += 32, ++p) four<true>(a + i, 8, mirror(p), r);
