@@ -74,11 +74,11 @@ class Products {
     void correct(const V& f, V& g, int m, int k) {
         const Source* left = input(x, f, 2 * m);
         const Source* right = Ready ? nullptr : input(y, g, m);
-        Ntt::template fused<Ready, true, false, Source>(x, y, 2 * m, 2 * m, m, left, right);
+        Ntt::template fused<Ready, true, false, Source, true>(x, y, 2 * m, 2 * m, m, left, right);
         std::fill(x + k, x + m, 0u);
-        Ntt::template fused<true, false, true>(x, y, 2 * m, m, m);
+        Ntt::template fused<true, false, true, U, true>(x, y, 2 * m, m, m);
         g.resize(m + k);
-        for (int i = 0; i < k; ++i) g[m + i] = -M::raw(x[i]);
+        for (int i = 0; i < k; ++i) g[m + i] = M::raw(x[i]);
     }
 
     template<U P>

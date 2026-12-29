@@ -491,9 +491,16 @@ class Ntt {
         y = mul<true>(_mm256_add_epi32(diff, p2), w, q);
     }
     // 終段の 8 本にそれぞれ 1 回だけ s を掛けるよう、回転因子に s を組み込む。
-    template<bool Low>
+    // 逆数の連続する 2 積では縮約をまとめ、最後に負号まで吸収する。
+    template<bool Correction>
+    static Factor normalization(int n) {
+        U s = ((W(1) << 32) / n) % P;
+        if constexpr (Correction) s = P - W(s) * s % P;
+        return Factor(s);
+    }
+    template<bool Low, bool Correction>
     CONVOLUTION_AVX2 static void last_eight(U* a, int h, const Factor* r) {
-        const Factor s(((W(1) << 32) / h) % P), ws(W(s.w) * r[1].w % P);
+        const Factor s = normalization<Correction>(h), ws(W(s.w) * r[1].w % P);
         const V sw = _mm256_set1_epi32(s.w), sq = _mm256_set1_epi32(s.q);
         const V w = _mm256_set1_epi32(ws.w), q = _mm256_set1_epi32(ws.q);
         // A = r[3], B = r[2] とすると A = r[1]B, r[1]A = -B。
@@ -548,10 +555,10 @@ class Ntt {
         }
     }
 
-    template<bool Final, bool High = false, bool Low = false>
+    template<bool Final, bool High = false, bool Low = false, bool Correction = false>
     CONVOLUTION_AVX2 static void merge_zero(U* a, int h, Factor f) {
         // Montgomery 還元と逆変換の倍率を同時に補正する。n/8 = h/2 は 2^32 の約数。
-        const Factor scale(((W(1) << 32) / (h / 2)) % P);
+        const Factor scale = normalization<Correction>(h / 2);
         V s = _mm256_set1_epi32(scale.w), t = _mm256_set1_epi32(scale.q);
         if constexpr (Final) f = Factor(W(scale.w) * f.w % P);
         V w = _mm256_set1_epi32(f.w), q = _mm256_set1_epi32(f.q);
@@ -561,7 +568,13 @@ class Ntt {
             if constexpr (Final) split(x, y);
             else step<true, 0>(x, y, w, q);
             backward(z, d, w, q);
-            if constexpr (Low) {
+            if constexpr (!Final && High) {
+                // 次の正変換は [0,2P) を許す。縮約と正規化は 2 回目の積に延期する。
+                step<true, 0>(x, z, w, q);
+                step<true, 0>(y, d, w, q);
+                put(a + j, z);
+                put(a + j + h, d);
+            } else if constexpr (Low) {
                 V u = mul<true>(_mm256_add_epi32(x, z), s, t);
                 V p = _mm256_set1_epi32(P);
                 put(a + j, _mm256_min_epu32(u, _mm256_sub_epi32(u, p)));
@@ -819,7 +832,7 @@ public:
     }
     // b は積の後に正変換が残る。Reuse なら同じ長さの変換済みの b を渡す。
     // High なら上半分のみを a[0..n/2) に返す。
-    template<bool Reuse = false, bool High = false, bool Low = false, class S = U>
+    template<bool Reuse = false, bool High = false, bool Low = false, class S = U, bool Correction = false>
     static void fused(U* a, U* b, int n, int na, int nb,
                       const S* src_a = nullptr, const S* src_b = nullptr) {
 #ifdef CONVOLUTION_AVX2
@@ -838,7 +851,7 @@ public:
                 }
                 for (int i = 0; i < 8; ++i)
                     chunks<Reuse>(a + i * h, b + i * h, h, i, r);
-                last_eight<Low>(a, h, r);
+                last_eight<Low, Correction>(a, h, r);
                 return;
             }
             const int h = n / 4;
@@ -852,7 +865,7 @@ public:
             if (!Reuse && a != b) begin(b, src_b, nb);
             for (int i = 0; i < 4; ++i)
                 chunks<Reuse>(a + i * h, b + i * h, h, i, r);
-            merge_zero<true, High, Low>(a, h, r[1].negative());
+            merge_zero<!(Correction && High), High, Low, Correction && Low>(a, h, r[1].negative());
         }
 #endif
         (void)a;
