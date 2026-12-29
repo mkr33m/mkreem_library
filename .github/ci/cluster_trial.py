@@ -68,8 +68,8 @@ def time_all(exes,files,repeat=3):
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
 
 
-ids=[1,2]
-opts=["p11","p14","p15","f11","f12","f13","f14","on5","on6"]
+ids=[0]
+opts=["p11","p14","p15","p16","p17"]
 fs={i:pool.submit(gen,i) for i in ids}
 basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
 for i in ids:
@@ -77,17 +77,23 @@ for i in ids:
     exes={}
     for code in opts:
         p=code[0]
-        if (p=='o' and i!=2) or (p=='p' and i==2) or (p=='f' and i!=2):continue
+        if (p=='p' and i==2) or (p=='f' and i!=2):continue
         header={'o':'LinkCutTree','p':'OfflineDynamicTreePath','f':'OfflineDynamicForestSum'}[p]
         h=Path('DataStructure/'+header+'.hpp')
         h.write_text(Path(code+'.hpp').read_text())
         src=Path('tests/verify/'+('link_cut_tree' if p=='o' else 'offline_dynamic_tree'))/(tasks[i]+'.test.cpp')
         s=bundle(src)
-        if i==1 and code!='p11':
-            s=s.replace('Affine op(Affine f, Affine g) { return {g.a * f.a, g.a * f.b + g.b}; }','Affine op(Affine f, Affine g) { return {g.a * f.a, Mint::raw((1ULL * g.a.val() * f.b.val() + g.b.val()) % 998244353)}; }')
         h.write_text(basefiles[header])
         exes[code]=w/(str(i)+code)
         pending[code]=pool.submit(compile_code,s,exes[code],['-O3'])
     files=fs[i].result()
     for job in pending.values():job.result()
-    time_all(exes,files,3)
+    time_all(exes,files,4)
+
+import subprocess
+for name in ['link_cut_tree','offline_dynamic_tree']:
+    for opts in ['clang++ -std=c++20 -O3 -DNDEBUG','g++ -std=c++17 -O1 -fsanitize=address,undefined -fno-sanitize-recover=all']:
+        print(name,opts)
+        subprocess.run(opts.split()+['-Wall','-Wextra','-Werror','tests/'+name+'.cpp','-o','/tmp/x'],check=True)
+        subprocess.run(['/tmp/x'],check=True)
+        print('ok')
