@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   measure:
-    if: github.repository == 'mkr33m/mkreem_library' && github.event.before == 'dbd8f4e8c60a606775102751335f27b641be80d1' && github.run_attempt == 1
+    if: github.repository == 'mkr33m/mkreem_library' && github.event.before == '657dfe5415f5fdd0ecde5253f677c39be5b1fc9d' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     steps:

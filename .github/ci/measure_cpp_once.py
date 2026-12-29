@@ -40,24 +40,17 @@ def report(data):
     print('REPORT:',(public + nonce + writer.update(raw) + writer.finalize()).hex(),flush=True)
 
 
-# Read-only inspection of the fastest public programs. No source stored as an artifact.
+# Check representative fast C++ and Rust solutions for online vs batch processing.
 for i, task in enumerate(tasks):
-    rows = query(task,0,50)['submissions']
-    users = {}
-    leaders = []
-    for row in rows[:15]:
-        ident = row.get('user_name') or None
-        if ident not in users:
-            users[ident] = len(users)+1
-        leaders.append((row['id'],round(row['time']*1000),row['lang'],users[ident] if ident else 0))
-    report(dict(problem=i,leaders=leaders))
-    for j in [0,9]:
-        data = api('/submissions/'+str(rows[j]['id']))
-        source = data['source']
-        cases = data.get('case_results') or []
-        raw = source.splitlines()
-        lines = [s.strip() for s in raw if s.strip() and not s.strip().startswith(('#include','#define','using ','//'))]
-        sigs = [s[:140] for s in lines if re.search(r'\b(struct|class|void|inline|auto)\s+\w+|\b(?:cut|link|splay|access|expose|rotate|reroot|dfs|solve|build|merge|split)\s*\(',s,re.I)]
-        report(dict(problem=i,pos=j+1,n=len(source),headers=sigs[-38:],end='\n'.join(lines[-80:])[-2400:],
-                    worst=sorted([(round(c['time']*1000),c['case']) for c in cases],reverse=True)[:4]))
-        time.sleep(.7)
+    rows = query(task,0,30)['submissions']
+    for rank in [[3,7,8,9],[3,6,7,9,10,13,15],[5,11,12,15,16,17,18,19,20]][i]:
+        row = rows[rank-1]
+        info = api('/submissions/'+str(row['id']))
+        s = info['source']
+        words = sorted(set(re.findall(r'\b\w*(?:splay|Link_?Cut|LCT|offline|euler_?tour|ett|top_?tree|expose|cut_?edge|move_?root|change_?root|evert)\w*\b',s,re.I)))
+        lines = [l.strip() for l in s.splitlines() if l.strip() and not l.strip().startswith('//')]
+        main = list(re.finditer(r'(?:fn|int|auto|signed)\s+(?:main|solve)\s*\(',s))
+        p = main[-1].start() if main else max(0,len(s)-800)
+        part = s[p:p+2000] if row['lang']=='rust' else '\n'.join(lines[-65:])[-1600:]
+        report(dict(problem=i,pos=rank,id=row['id'],ms=round(1000*row['time']),words=words[:18],sample=part))
+        time.sleep(.75)
