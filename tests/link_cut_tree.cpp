@@ -382,6 +382,12 @@ void conversion_limits() {
     CHECK(zeros.cut(30, 31));
     zeros.link_unchecked(0, 31);
     CHECK(zeros.root(127) == 31 && zeros.path_prod(30, 127) == 50);
+    auto not_edge = zeros;
+    CHECK(!not_edge.cut(30, 31));
+    CHECK(not_edge.path_prod(30, 127) == 50);
+    zeros.cut_unchecked(0, 31);
+    CHECK(!zeros.connected(0, 31));
+    CHECK(zeros.root(30) == 0 && zeros.root(127) == 31);
     CHECK(tree.connected(3, 127) && !tree.link(1, 121));
     CHECK(tree.subtree_prod(0, 0) == 128 && tree.root(10) == 0);
     CHECK(tree.subtree_prod(15, 16) == 112 && tree.root(10) == 15);
@@ -397,7 +403,108 @@ void conversion_limits() {
     CHECK(tree.path_prod(63, 127) == 127 && tree.dist(63, 127) == 126);
     CHECK(tree.component_prod(63) == 128);
 }
+void dirty_branches() {
+    constexpr int n = 128;
+    std::mt19937 rng(37113);
+    Forest f(n);
+    std::vector<I> a(n);
+    std::vector<std::pair<int, int>> edges;
+    for (int v = 1; v < n; ++v) {
+        int p = (v-1)/3;
+        edges.emplace_back(v, p);
+        f.edge[v][p] = f.edge[p][v] = 1;
+    }
+    LinkCutTreeGroup<I, add, zero, negate_value> tree(a, edges);
+    Sums ref(a, edges);
+    for (int t = 1; t <= 2048; ++t) {
+        auto& edge = edges[rng() % edges.size()];
+        auto [u, v] = edge;
+        if (t & 1) std::swap(u, v);
+        for (int z : {u, v, int(rng()%n), int(rng()%n)}) {
+            a[z] = int(rng()%2001)-1000;
+            tree.set(z, a[z]);
+            ref.set(z, a[z]);
+        }
+        // 切断した両側から任意の頂点を選ぶ。再連結まで tree には問い合わせない。
+        f.edge[u][v] = f.edge[v][u] = 0;
+        auto p = f.parents(u);
+        std::vector<int> side[2];
+        I sum[2]{};
+        for (int z = 0; z < n; ++z) {
+            int b = p[z] == -2;
+            side[b].push_back(z);
+            sum[b] += a[z];
+        }
+        int x = side[0][rng()%side[0].size()], y = side[1][rng()%side[1].size()];
+        edge = {x, y};
+        f.edge[x][y] = f.edge[y][x] = 1;
+        CHECK(tree.cut(u, v) && ref.cut(u, v));
+        if (t & 2) std::swap(x, y);
+        tree.link_unchecked(x, y);
+        ref.link_unchecked(x, y);
+        CHECK(tree.root(0) == ref.root(0) && tree.component_prod(0) == sum[0]+sum[1]);
+        // 更新をためた後、一部だけ、または全ての辺を両向きに集計する。
+        if (t % 7 == 0) {
+            CHECK(tree.edge_side_prod(edge.first, edge.second) == sum[1]);
+            CHECK(tree.edge_side_prod(edge.second, edge.first) == sum[0]);
+        }
+        if (t % 64 == 0) for (auto [i, j] : edges) {
+            CHECK(tree.edge_side_prod(i, j) == ref.edge_side_prod(i, j));
+            CHECK(tree.edge_side_prod(j, i) == ref.edge_side_prod(j, i));
+        }
+    }
+}
+void double_trim(int d) {
+    constexpr int n = 190;
+    Forest f(n);
+    std::vector<I> a(n);
+    std::vector<std::string> s(n);
+    std::vector<std::pair<int, int>> edges;
+    for (int i = 0; i < n; ++i) {
+        s[i] = letter(a[i] = i - 40);
+        if (!i) continue;
+        int j = i == 160 ? 16 : i == 175 ? 159-d : i-1;
+        edges.emplace_back(i, j);
+        f.edge[i][j] = f.edge[j][i] = 1;
+    }
+    LinkCutTreeGroup<I, add, zero, negate_value> g(a, edges);
+    LinkCutTree<std::string, concat, empty_word> w(s, edges);
+    auto step = [&](int u, int v, int x, int y) {
+        CHECK(g.cut(u, v));
+        w.cut_unchecked(u, v);
+        g.link_unchecked(x, y);
+        w.link_unchecked(x, y);
+        f.edge[u][v] = f.edge[v][u] = 0;
+        auto p = f.parents(y);
+        int r = p[u] != -2 ? u : v;
+        for (int i : {0, x, y, 159}) {
+            g.set(i, a[i] += 37);
+            w.set(i, s[i] = letter(a[i]));
+        }
+        I side[2]{};
+        for (int i = 0; i < n; ++i) side[p[i] != -2] += a[i];
+        CHECK(g.edge_side_prod(x, y) == side[1]);
+        CHECK(g.edge_side_prod(y, x) == side[0]);
+        f.edge[x][y] = f.edge[y][x] = 1;
+        for (int i : {0, 79, 174}) {
+            int j = i == 0 ? 159 : i == 79 ? 80 : 189;
+            std::string ans;
+            for (int z : Forest::path(f.parents(i), j)) ans += s[z];
+            CHECK(w.path_prod(i, j) == ans);
+            std::reverse(ans.begin(), ans.end());
+            CHECK(w.path_prod(j, i) == ans);
+        }
+        CHECK(g.root(0) == r && w.root(0) == r);
+    };
+    // 左右を同時に縮める。右が 17 頂点なら左を処理した後に通常の補助木へ移る。
+    step(79, 80, 174, 189);
+    step(174, 189, 80, 79);
+    step(80, 79, 0, 159);
+}
 int main() {
+    dirty_branches();
+    double_trim(16);
+    double_trim(17);
     conversion_limits();
     stretch_ends();
     changing_branches();
