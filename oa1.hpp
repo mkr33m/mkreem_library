@@ -211,11 +211,6 @@ public:
 #endif
     }
     void set(int v, const S& value) {
-        if constexpr (adaptive) if (!compact.empty()) {
-            assert(0 <= v && v < size());
-            auto& a = compact.front();
-            if (a.set(v, value)) return;
-        }
         auto [i, p] = place[v];
         if constexpr (Commutative && std::is_integral_v<S> && !std::is_same_v<S, bool>
                       && std::is_same_v<decltype(op), S(*)(S, S)>) {
@@ -410,12 +405,6 @@ struct CompactTree {
     }
     // 切断は即時に論理状態へ反映する。次が再連結なら 2 操作の構造変更をまとめる。
     bool cut(int u, int v) {
-        if constexpr (adaptive) if (!compact.empty()) {
-            assert(0 <= u && u < size() && 0 <= v && v < size());
-            auto& a = compact.front();
-            if (u == v) return false;
-            if (a.cut(u, v)) return true;
-        }
         if (pending()) return false;
         if (spine()) {
             if (parent[u] != -2 || (next[u][0] != v && next[u][1] != v)) return false;
@@ -971,6 +960,12 @@ public:
     }
     // 辺がなければ false。成功時は u, v が各成分の根になる。
     bool cut(int u, int v) {
+        if constexpr (adaptive) if (!compact.empty()) {
+            assert(0 <= u && u < size() && 0 <= v && v < size());
+            auto& a = compact.front();
+            if (u == v) return false;
+            if (a.cut(u, v)) return true;
+        }
         int x = index(u), y = index(v);
         if (x == y) return false;
         reroot(x);
@@ -1003,6 +998,11 @@ public:
     }
     void set(int v, const Value& value) {
         static_assert(weighted);
+        if constexpr (adaptive) if (!compact.empty()) {
+            assert(0 <= v && v < size());
+            auto& a = compact.front();
+            if (a.set(v, value)) return;
+        }
         int x = index(v);
         // 補助木が浅ければ、構造を変えずに積を上書きする。
         // 仮想辺に積を持つ群や、遅延作用のある場合は従来通り伝播する。

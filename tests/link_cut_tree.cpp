@@ -229,7 +229,82 @@ void path_queries() {
     }
 }
 
+
+// 直径の両端を少し残して張り替え、端の枝を含む経路と部分木を検査する。
+// 遅延作用つきは通常の補助木を使うので、同じ操作列の比較相手になる。
+void changing_paths() {
+    std::mt19937 rng(13579);
+    for (int n : {127, 128, 261, 1025, 8193}) {
+        int m = n - 8;
+        std::vector<int> p(m);
+        std::vector<std::pair<int, int>> edges;
+        std::vector<I> a(n);
+        std::vector<std::string> s(n);
+        for (int i = 0; i < n; ++i) {
+            a[i] = i - 29;
+            s[i] = letter(i);
+            if (i < m) p[i] = i;
+            if (i) edges.emplace_back(i, i == m ? 0 : (i == m+3 ? m-1 : i-1));
+        }
+        std::shuffle(edges.begin(), edges.end(), rng);
+        auto test = [&](auto& t, auto& ref, auto value, auto group) {
+            for (int i = 0; i < m; ++i) p[i] = i;
+            for (int i = 0; i < 512; ++i) {
+                int k = i == 0 ? m/2 : i%16 == 1 ? 1 : i%16 == 2 ? m-1 : 1 + int(rng() % (m-1));
+                int u = p[k-1], v = p[k];
+                if (i & 4) std::swap(u, v);
+                CHECK(t.cut(u, v) && ref.cut(u, v));
+                if (!i || (i & 1)) std::reverse(p.begin(), p.begin()+k);
+                if (!i || (i & 2)) std::reverse(p.begin()+k, p.end());
+                u = p[k-1]; v = p[k];
+                if (i & 8) std::swap(u, v);
+                t.link_unchecked(u, v);
+                ref.link_unchecked(u, v);
+                int x = i%13 ? int(rng() % n) : n-1, y = int(rng() % n);
+                t.set(x, value(i)); ref.set(x, value(i));
+                CHECK(t.get(x) == ref.get(x));
+                CHECK(t.root(x) == ref.root(x));
+                if constexpr (decltype(group)::value) {
+                    int h = 1 + int(rng() % (m-1));
+                    x = h%5 ? p[h-1] : m+6;
+                    y = h%5 ? p[h] : m+7;
+                    CHECK(t.edge_side_prod(x, y) == ref.edge_side_prod(x, y));
+                    CHECK(t.edge_side_prod(y, x) == ref.edge_side_prod(y, x));
+                    CHECK(t.component_prod(v) == ref.component_prod(v));
+                } else {
+                    CHECK(t.path_prod(x, y) == ref.path_prod(x, y));
+                    CHECK(t.prod(p.back(), p.front()) == ref.prod(p.back(), p.front()));
+                }
+            }
+            int k = m/2, u = p[k-1], v = p[k], w = p[k/2];
+            CHECK(t.cut(u, v) && ref.cut(u, v));
+            t.link_unchecked(v, w); ref.link_unchecked(v, w); // 経路の内部に接続する
+            for (int i = 0; i < 64; ++i) {
+                int x = int(rng() % n), y = int(rng() % n);
+                CHECK(t.path_prod(x, y) == ref.path_prod(x, y));
+                CHECK(t.root(x) == u && t.parent(y) == ref.parent(y));
+            }
+            CHECK(t.cut(w, v) && !t.connected(u, v));
+            CHECK(t.link(v, u) && !t.link(v, u));
+            CHECK(t.root(v) == w && t.dist(p.front(), p.back()) == m-1);
+            CHECK(!t.cut(p.front(), p.back()) && t.root(v) == p.front());
+        };
+        LinkCutTreeSum<I> sum(a, edges);
+        Sums ref(a, edges);
+        test(sum, ref, [](int i) { return I(7-i); }, std::false_type{});
+        LinkCutTreeGroup<I, add, zero, negate_value> group(a, edges);
+        Sums check(a, edges);
+        test(group, check, [](int i) { return I(10*i-301); }, std::true_type{});
+        if (n < 1000) {
+            LinkCutTree<std::string, concat, empty_word> words(s, edges);
+            Words slow(s, edges);
+            test(words, slow, [](int i) { return std::string(1, letter(7-i)); }, std::false_type{});
+        }
+    }
+}
+
 int main() {
+    changing_paths();
     path_queries();
     initial_forest();
     nested_updates();
