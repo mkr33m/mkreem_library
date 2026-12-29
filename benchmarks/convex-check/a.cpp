@@ -6,8 +6,9 @@ using U = unsigned;
 using F = SlopeTrick<int, long long>;
 constexpr int stop = 1000000001;
 FastIO io;
-constexpr int block = 8192;
-alignas(64) U buf[block];
+constexpr int block = 16384;
+alignas(64) U storage[block+32];
+constexpr U* buf=storage+16;
 alignas(64) char out[block * 11 + 32];
 
 #ifdef __AVX2__
@@ -153,26 +154,35 @@ struct Stream {
         for (int i=0; i<n; i+=block) {
             int k=std::min(n-i,block);
             io.read_n(buf,k);
-            if (i==0) prev=start=buf[0];
+            if(i==0) prev=start=buf[0];
+            else buf[-1]=prev;
             int j=(i==0);
-            while (j<k) {
-                const int delta=int(buf[j])-int(prev);
-                if (!used || delta!=int(d)) {
-                    if (used) count[used-1]=i+j-first;
-                    first=i+j;
-                    d=delta;
-                    f.add_x_minus_a(delta);
-                    ++used;
-                }
-                prev=buf[j++];
-                while (j+16<=k && int(buf[j+15])-int(prev)==16LL*delta) {
-                    prev=buf[j+15];
-                    j+=16;
-                }
-                if (j+8<=k && int(buf[j+7])-int(prev)==8LL*delta) { prev=buf[j+7]; j+=8; }
-                if (j+4<=k && int(buf[j+3])-int(prev)==4LL*delta) { prev=buf[j+3]; j+=4; }
-                while (j<k && buf[j]-prev==d) prev=buf[j++];
+            if (j==k) continue;
+            buf[j-2]=buf[j-1]-d;
+            auto insert=[&](int posi) {
+                const int delta=int(buf[posi])-int(buf[posi-1]);
+                if (used) count[used-1]=i+posi-first;
+                first=i+posi;
+                f.add_x_minus_a(delta);
+                ++used;
+            };
+            if (!used) { insert(j); ++j; }
+#ifdef __AVX2__
+            auto changed=[&](int posi){
+                auto a=_mm256_loadu_si256((const __m256i*)(buf+posi-2));
+                auto b=_mm256_loadu_si256((const __m256i*)(buf+posi-1));
+                auto c=_mm256_loadu_si256((const __m256i*)(buf+posi));
+                auto m=_mm256_cmpgt_epi32(_mm256_sub_epi32(c,b),_mm256_sub_epi32(b,a));
+                return U(_mm256_movemask_ps(_mm256_castsi256_ps(m)));
+            };
+            for(;j+32<=k;j+=32) {
+                U bits=changed(j)|(changed(j+8)<<8)|(changed(j+16)<<16)|(changed(j+24)<<24);
+                while(bits){insert(j+__builtin_ctz(bits));bits&=bits-1;}
             }
+#endif
+            for(;j<k;++j) if(buf[j]-buf[j-1]!=buf[j-1]-buf[j-2]) insert(j);
+            prev=buf[k-1];
+            d=prev-buf[k-2];
         }
         if (used) count[used-1]=n-first;
         return start;
@@ -202,7 +212,17 @@ int main(){
         if (r==t) { reps+=b.count[b.at++]; d=b.take(); r=b.next(); }
         while(reps){
             int step=std::min(reps,block-k);
+#ifdef __AVX2__
+            auto delta=_mm256_set1_epi32(d);
+            auto x=_mm256_add_epi32(_mm256_set1_epi32(val),_mm256_mullo_epi32(delta,_mm256_setr_epi32(1,2,3,4,5,6,7,8)));
+            auto inc=_mm256_slli_epi32(delta,3);
+            for(int j=0;j<step;j+=8) {
+                _mm256_storeu_si256((__m256i*)(buf+k+j),x);
+                x=_mm256_add_epi32(x,inc);
+            }
+#else
             for(int j=0;j<step;++j) buf[k+j]=val+d*(j+1);
+#endif
             val+=d*step;
             k+=step;
             reps-=step;

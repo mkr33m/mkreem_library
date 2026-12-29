@@ -1,12 +1,12 @@
 #pragma GCC optimize("O3,unroll-loops")
 #include "../../DataStructure/SlopeTrick.hpp"
-#include "io.hpp"
+#include "lane.hpp"
 
 using U = unsigned;
 using F = SlopeTrick<int, long long>;
 constexpr int stop = 1000000001;
 FastIO io;
-constexpr int block = 8192;
+constexpr int block = 16384;
 alignas(64) U storage[block+32];
 constexpr U* buf=storage+16;
 alignas(64) char out[block * 11 + 32];
@@ -148,7 +148,7 @@ struct Stream {
     int at = 0, used = 0;
     int count[90000];
     U init(int n) {
-        f.reserve(std::min(2*n,180000));
+        f.reserve(std::min(n,24576));
         U start=0, prev=0, d=0;
         int first=1;
         for (int i=0; i<n; i+=block) {

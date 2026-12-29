@@ -1,12 +1,12 @@
 #pragma GCC optimize("O3,unroll-loops")
 #include "../../DataStructure/SlopeTrick.hpp"
-#include "io.hpp"
+#include "small.hpp"
 
 using U = unsigned;
 using F = SlopeTrick<int, long long>;
 constexpr int stop = 1000000001;
 FastIO io;
-constexpr int block = 8192;
+constexpr int block = 16384;
 alignas(64) U storage[block+32];
 constexpr U* buf=storage+16;
 alignas(64) char out[block * 11 + 32];
@@ -148,7 +148,7 @@ struct Stream {
     int at = 0, used = 0;
     int count[90000];
     U init(int n) {
-        f.reserve(std::min(2*n,180000));
+        f.reserve(std::min(n,24576));
         U start=0, prev=0, d=0;
         int first=1;
         for (int i=0; i<n; i+=block) {
@@ -212,7 +212,17 @@ int main(){
         if (r==t) { reps+=b.count[b.at++]; d=b.take(); r=b.next(); }
         while(reps){
             int step=std::min(reps,block-k);
+#ifdef __AVX2__
+            auto delta=_mm256_set1_epi32(d);
+            auto x=_mm256_add_epi32(_mm256_set1_epi32(val),_mm256_mullo_epi32(delta,_mm256_setr_epi32(1,2,3,4,5,6,7,8)));
+            auto inc=_mm256_slli_epi32(delta,3);
+            for(int j=0;j<step;j+=8) {
+                _mm256_storeu_si256((__m256i*)(buf+k+j),x);
+                x=_mm256_add_epi32(x,inc);
+            }
+#else
             for(int j=0;j<step;++j) buf[k+j]=val+d*(j+1);
+#endif
             val+=d*step;
             k+=step;
             reps-=step;
