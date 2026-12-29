@@ -124,6 +124,11 @@ class Ntt {
         V even = _mm256_mul_epu32(x, q);
         V odd = _mm256_mul_epu32(_mm256_srli_epi64(x, 32), Uniform ? q : _mm256_srli_epi64(q, 32));
         V hi = _mm256_blend_epi32(_mm256_shuffle_epi32(even, 0xb1), odd, 0xaa);
+        if constexpr (Uniform && (P & 65535u) == 1u) {
+            V low = _mm256_sub_epi32(_mm256_mullo_epi32(x, w), hi);
+            V high = _mm256_mullo_epi16(hi, _mm256_set1_epi32(P >> 16));
+            return _mm256_sub_epi32(low, _mm256_slli_epi32(high, 16));
+        }
         return _mm256_sub_epi32(_mm256_mullo_epi32(x, w),
                                 _mm256_mullo_epi32(hi, _mm256_set1_epi32(P)));
     }
