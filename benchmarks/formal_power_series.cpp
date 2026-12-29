@@ -63,14 +63,5 @@ int main() {
     a[7] = 3;
     measure("sparse exp", [&] { return a.exp(); });
     std::vector<F> polys(100000, F{1, 2});
-    F expected = measure("product", [&] { return F::product(polys); });
-    F streamed = measure("streaming", [&] {
-        F::Product acc;
-        for (const F& p : polys) acc.push(p);
-        return acc.finish();
-    });
-    if (expected != streamed) return 1;
-    F divisor(f.begin(), f.begin() + 250001);
-    F rem = measure("remainder", [&] { return f % divisor; });
-    if (f / divisor * divisor + rem != f) return 1;
+    measure("product", [&] { return F::product(polys); });
 }

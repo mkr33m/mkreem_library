@@ -2,29 +2,25 @@
 #define FPS_TEST_IO_HPP
 
 #include "../../../Others/FastIO.hpp"
-#include <memory>
 
 using Poly = FPS<ModInt998244353>;
 
 struct SeriesIO {
     FastIO stream;
+    std::vector<std::uint32_t> buf;
     SeriesIO() { stream.try_map_input(); }
 
     Poly read(int n) {
+        buf.resize(n);
+        stream.read(buf);
         Poly a(n);
-        constexpr int block = 4096;
-        alignas(64) std::uint32_t tmp[block];
-        for (int i = 0; i < n; i += block) {
-            int k = std::min(n - i, block);
-            stream.read_n(tmp, k);
-            for (int j = 0; j < k; ++j) a[i + j] = ModInt998244353::raw(tmp[j]);
-        }
+        for (int i = 0; i < n; ++i) a[i] = ModInt998244353::raw(buf[i]);
         return a;
     }
     void write(const Poly& a) {
-        std::unique_ptr<std::uint32_t[]> buf(new std::uint32_t[a.size()]);
+        buf.resize(a.size());
         for (std::size_t i = 0; i < a.size(); ++i) buf[i] = a[i].val();
-        stream.write_padded(buf.get(), a.size(), 9);
+        stream.write_padded(buf.data(), buf.size(), 9);
     }
 };
 

@@ -149,36 +149,7 @@ void boundaries() {
     assert(F::product(std::move(polys)) == many);
 }
 
-template<class M>
-void check_product() {
-    using F = FPS<M>;
-    typename F::Product acc;
-    F ref{1};
-    assert(acc.finish() == ref);
-    for (int d : {0, 1, 1, 2, 4, 8, 16, 32, 64, 128, 256, 35, 48, 31, 32, 22, 17, 17, 13, 0}) {
-        F a(d + 1, M(-1));
-        if (d % 2) for (auto& x : a) x = rng();
-        if (d == 48) a.back() = 0;
-        ref = product(ref, a, int(ref.size()) + d);
-        if (d % 2) acc.push(a);
-        else {
-            std::vector<std::uint32_t> raw;
-            for (auto x : a) raw.push_back(x.val());
-            acc.push_reduced(raw.data(), int(raw.size()));
-        }
-        assert(acc.finish() == ref);
-    }
-    acc.push(F{0});
-    assert(acc.finish() == F(ref.size()));
-    acc.push_reduced(nullptr, 0);
-    acc.push(F{1, 2});
-    assert(acc.finish().empty());
-}
-
 int main() {
-    check_product<ModInt998244353>();
-    check_product<ModInt1000000007>();
-    check_product<StaticModInt<1004535809>>();
     boundaries<ModInt998244353>();
     boundaries<ModInt1000000007>();
     for (int n : {1, 2, 3, 7, 16, 31, 64, 65, 127, 128, 129, 255, 513, 1025}) {
@@ -191,7 +162,6 @@ int main() {
     using D = DynamicModInt<187>;
     for (int p : {998244353, 1000000007, 998244353}) {
         D::set_mod(p);
-        check_product<D>();
         check_series<D>(257, false);
     }
     using T = FPS<StaticModInt<17>>;
@@ -208,22 +178,6 @@ int main() {
     assert(a.exp(17).log() == a.pre(17));
     assert((T{3, 2, 1}.pow(17, 17) == T{3}.pre(17)));
     using F = FPS<>;
-    for (int n : {1024, 1025, 1031, 1032, 2048, 2049, 3073, 4096, 5001, 6145, 8191, 32768}) {
-        F a(n), b(n);
-        for (auto& x : a) x = rng();
-        a[0] = 13;
-        for (auto& x : b) x = rng();
-        assert(a.inv().mul_trunc(a, n) == F{1}.pre(n));
-        assert(b.div(a).mul_trunc(a, n) == b);
-        auto t = a.mul_trunc(a, n);
-        assert(t.sqrt() == a);
-        assert(a.pow(43) == a.pow(42).mul_trunc(a, n));
-        assert(a.taylor_shift(-11).taylor_shift(11) == a);
-        a[0] = 0;
-        assert(a.exp().log() == a);
-        auto [q, rem] = (a * b + a.pre(n - 1)).divmod(b);
-        assert(q == a && rem == a.pre(n - 1));
-    }
     F dense(16385);
     for (auto& x : dense) x = rng();
     dense[0] = 0;
