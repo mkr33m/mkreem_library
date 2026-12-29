@@ -69,10 +69,11 @@ def time_all(exes,files,repeat=3):
 
 futs=[pool.submit(gen,i) for i in range(3)]
 for i in [0,1,2]:
+    if not (["path4","path5","path6"] if i!=2 else ["forest2","forest4","forest5"]): continue
     files=futs[i].result()
     exes={}
     src=Path('tests/verify/offline_dynamic_tree')/(tasks[i]+'.test.cpp')
-    for code in (['path1','path3','path4'] if i!=2 else ['forest2','forest3']):
+    for code in (["path4","path5","path6"] if i!=2 else ["forest2","forest4","forest5"]):
         t=Path('DataStructure')/('OfflineDynamicTreePath.hpp' if i!=2 else 'OfflineDynamicForestSum.hpp')
         t.write_text(Path(code+'.hpp').read_text())
         s=bundle(src)
