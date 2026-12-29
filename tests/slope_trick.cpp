@@ -143,6 +143,107 @@ void ordered_hinges() {
     }
 }
 
+// 絶対値だけで作った関数を、片側加算・マージに切り替える。
+void paired_breakpoints(std::mt19937& rng) {
+    for (int sign : {-1, 1}) for (bool sorted : {false, true}) {
+        SlopeTrick<> f;
+        Table v{};
+        for (int i = 0; i < 257; ++i) {
+            const int a = sign * (sorted ? i - 128 : int(rng() % 257) - 128);
+            f.add_abs(a);
+            for (int x = -B; x <= B; ++x) v[x + B] += std::abs(x - 3 - a);
+        }
+        f.shift(3);
+        verify(f, v, 0);
+        for (int s : {-1, 1}) {
+            auto g = f;
+            auto w = v;
+            for (int a : {151, 112, 139, 151, 143}) {
+                if (s > 0) g.add_a_minus_x(a);
+                else g.add_x_minus_a(-a);
+                for (int x = -B; x <= B; ++x) w[x + B] += std::max(0, a - s * x);
+                verify(g, w, 0);
+            }
+            auto h = f;
+            g.merge(h);
+            for (int i = 0; i <= 2 * B; ++i) w[i] += v[i];
+            verify(g, w, 0);
+            verify(h, Table{}, 0);
+        }
+    }
+}
+
+// 同値の末尾を繰り返し補い、異なる値で中断してからマージする。
+void repeated_tail() {
+    SlopeTrick<> f;
+    std::array<int, 65> keys{};
+    for (int i = 0; i < 16; ++i) f.add_x_minus_a(keys[i] = i);
+    long long m = 0;
+    for (int a = 16; a < 65; ++a) {
+        for (int j = 0; j < 12; ++j) {
+            f.add_a_minus_x(a);
+            f.suffix_min();
+            auto it = std::min_element(keys.begin(), keys.begin() + a);
+            m += std::max(0, a - *it);
+            *it = std::max(a, *it);
+        }
+        f.add_x_minus_a(keys[a] = a + 1);
+    }
+    Table v{};
+    for (int x = -B; x <= B; ++x) {
+        v[x + B] = m;
+        for (int a : keys) v[x + B] += std::max(0, x - a);
+    }
+    verify(f, v, 0);
+    f.merge(f);
+    for (auto& x : v) x *= 2;
+    verify(f, v, 0);
+}
+
+void merge_boundaries() {
+    for (int n : {127, 128, 129}) for (int d : {-3, 0, 3}) {
+        SlopeTrick<> f, g;
+        for (int i = 0; i < n; ++i) f.add_x_minus_a(0);
+        for (int i = 0; i < 128; ++i) g.add_a_minus_x(0);
+        f.shift(2);
+        g.shift(2 + d);
+        f.add_all(-5);
+        g.add_all(7);
+        Table v{};
+        for (int x = -B; x <= B; ++x)
+            v[x + B] = 2 + n * std::max(0, x - 2) + 128 * std::max(0, 2 + d - x);
+        f.merge(g);
+        verify(f, v, 0);
+        verify(g, Table{}, 0);
+    }
+
+    SlopeTrick<> f, g;
+    f.add_all(-5);
+    f.merge(f);
+    check(f.min_value() == -10 && !f.size());
+    f.clear();
+    for (int i = 0; i < 128; ++i) {
+        f.add_x_minus_a(LLONG_MAX - 5);
+        g.add_a_minus_x(LLONG_MAX - 4);
+    }
+    f.merge(g);
+    check(f.min_value() == 128 && f.eval(LLONG_MAX - 6) == 256);
+
+    f.clear();
+    f.add_a_minus_x(-LLONG_MAX);
+    f.shift(LLONG_MAX);
+    check(f.eval(-2) == 2);
+    f.clear();
+    f.add_x_minus_a(-4);
+    f.add_x_minus_a(LLONG_MAX);
+    check(f.eval(-3) == 1);
+    f.clear();
+    f.add_all(-LLONG_MAX);
+    f.add_a_minus_x(LLONG_MAX);
+    f.add_a_minus_x(LLONG_MAX);
+    check(f.eval(0) == LLONG_MAX);
+}
+
 void large_merge(std::mt19937& rng, int mode) {
     SlopeTrick<> f, g;
     for (int i = 0; i < 500; ++i) {
@@ -176,6 +277,9 @@ int main() {
     for (int trial = 0; trial < 60; ++trial) bounded_dp(rng);
     monotone_then_random(rng);
     ordered_hinges();
+    paired_breakpoints(rng);
+    merge_boundaries();
+    repeated_tail();
     for (int mode = 0; mode < 3; ++mode) large_merge(rng, mode);
 
     SlopeTrick<long long, __int128> wide;
