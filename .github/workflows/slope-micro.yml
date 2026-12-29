@@ -29,9 +29,10 @@ jobs:
             "$cc" -std=c++17 -O3 -DNDEBUG -march=native -I. benchmarks/check-slope/compare.cpp -o "$RUNNER_TEMP/bench"
             "$RUNNER_TEMP/bench"
           done
-          for tag in T0 T1 T2 T3;do
-            sed "s|../DataStructure/SlopeTrick.hpp|$tag.hpp|;s/SlopeTrick</Slope$tag</g" benchmarks/check-slope/test.cpp > benchmarks/check-slope/t.cpp
-            g++ -std=c++17 -O2 -Werror -Wall -Wextra benchmarks/check-slope/t.cpp -o "$RUNNER_TEMP/tests"
-            "$RUNNER_TEMP/tests"
-            echo "TEST $tag OK"
-          done
+          echo "BENCH g++ O2 portable"
+          g++ -std=c++17 -O2 -I. benchmarks/check-slope/compare.cpp -o "$RUNNER_TEMP/bench"
+          "$RUNNER_TEMP/bench"
+          sed 's|../DataStructure/SlopeTrick.hpp|Final.hpp|;s/SlopeTrick</SlopeFinal</g' benchmarks/check-slope/test.cpp > benchmarks/check-slope/final.cpp
+          g++ -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all benchmarks/check-slope/final.cpp -o "$RUNNER_TEMP/test"
+          "$RUNNER_TEMP/test"
+          echo "TEST final sanitizers OK"

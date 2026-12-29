@@ -176,19 +176,27 @@ void paired_breakpoints(std::mt19937& rng) {
 // 同値の末尾を繰り返し補い、異なる値で中断してからマージする。
 void repeated_tail() {
     SlopeTrick<> f;
-    for (int i = 0; i < 16; ++i) f.add_x_minus_a(i);
+    std::array<int, 65> keys{};
+    for (int i = 0; i < 16; ++i) f.add_x_minus_a(keys[i] = i);
+    long long m = 0;
     for (int a = 16; a < 65; ++a) {
         for (int j = 0; j < 12; ++j) {
             f.add_a_minus_x(a);
             f.suffix_min();
+            auto it = std::min_element(keys.begin(), keys.begin() + a);
+            m += std::max(0, a - *it);
+            *it = std::max(a, *it);
         }
-        f.add_x_minus_a(a + 1);
+        f.add_x_minus_a(keys[a] = a + 1);
     }
-    check(f.size() == 65);
-    auto g = f;
     Table v{};
-    for (int i = -B; i <= B; ++i) v[i + B] = 2 * f.eval(i);
-    f.merge(g);
+    for (int x = -B; x <= B; ++x) {
+        v[x + B] = m;
+        for (int a : keys) v[x + B] += std::max(0, x - a);
+    }
+    verify(f, v, 0);
+    f.merge(f);
+    for (auto& x : v) x *= 2;
     verify(f, v, 0);
 }
 
