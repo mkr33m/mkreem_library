@@ -1,0 +1,131 @@
+#include "../DataStructure/SlopeTrick.hpp"
+#include <algorithm>
+#include <array>
+#include <climits>
+#include <cstdlib>
+#include <random>
+
+namespace {
+void check(bool ok) { if (!ok) std::abort(); }
+
+// 移動は最大 3。参照範囲を毎回 3 ずつ狭めても全折れ点を含む。
+constexpr int steps = 32, B = 6 * steps + 8;
+using Table = std::array<long long, 2 * B + 1>;
+
+void verify(const SlopeTrick<>& f, const Table& v, int d) {
+    const int e = 2 * B - d;
+    const auto m = *std::min_element(v.begin() + d, v.begin() + e + 1);
+    check(f.min_value() == m);
+    check(int(f.size()) == v[d] - v[d + 1] + v[e] - v[e - 1]);
+    int l = d, r = e;
+    while (v[l] != m) ++l;
+    while (v[r] != m) --r;
+    const auto [lo, hi] = f.argmin();
+    check(l == d ? !lo : lo == l - B);
+    check(r == e ? !hi : hi == r - B);
+    for (int i = d; i <= e; ++i) check(f.eval(i - B) == v[i]);
+}
+
+void random_operations(std::mt19937& rng) {
+    SlopeTrick<> f[2];
+    Table v[2]{};
+    f[0].reserve(steps);
+    verify(f[0], v[0], 0);
+    for (int t = 1; t <= steps; ++t) {
+        const int j = rng() % 2, k = j ^ 1, d = 3 * t, e = 2 * B - d;
+        const int op = rng() % 12, a = int(rng() % 13) - 6;
+        auto& s = f[j];
+        auto& u = v[j];
+        if (op <= 4) {
+            if (op == 0) s.add_all(a);
+            else if (op == 1) s.add_a_minus_x(a);
+            else if (op == 2) s.add_x_minus_a(a);
+            else s.add_abs(a);
+            for (int i = d; i <= e; ++i) {
+                const int z = i - B - a;
+                u[i] += op == 0 ? a : op == 1 ? std::max(-z, 0)
+                    : op == 2 ? std::max(z, 0) : std::abs(z);
+            }
+        } else if (op <= 7) {
+            int l = a / 2, r = op == 5 ? l : int(rng() % 7) - 3;
+            if (l > r) std::swap(l, r);
+            if (op == 5) s.shift(l);
+            else s.shift(l, r);
+            const Table old = u;
+            for (int i = d; i <= e; ++i)
+                u[i] = *std::min_element(old.begin() + i - r, old.begin() + i - l + 1);
+        } else if (op == 8) {
+            s.prefix_min();
+            for (int i = d + 1; i <= e; ++i) u[i] = std::min(u[i], u[i - 1]);
+        } else if (op == 9) {
+            s.suffix_min();
+            for (int i = e - 1; i >= d; --i) u[i] = std::min(u[i], u[i + 1]);
+        } else if (op == 10) {
+            s.merge(f[k]);
+            for (int i = d; i <= e; ++i) u[i] += v[k][i];
+            v[k].fill(0);
+        } else {
+            s.clear();
+            u.fill(0);
+        }
+        verify(s, u, d);
+        if (op == 10) verify(f[k], v[k], d);
+    }
+}
+
+// dp_i(x) = |x-a_i| + min_{|x-y|<=d_i} dp_{i-1}(y)
+void bounded_dp(std::mt19937& rng) {
+    SlopeTrick<> f;
+    Table u{};
+    for (int t = 1; t <= steps; ++t) {
+        int a = int(rng() % 13) - 6, d = rng() % 4;
+        f.shift(-d, d);
+        f.add_abs(a);
+        const Table old = u;
+        for (int i = 3 * t; i <= 2 * B - 3 * t; ++i)
+            u[i] = std::abs(i - B - a) + *std::min_element(old.begin() + i - d, old.begin() + i + d + 1);
+        verify(f, u, 3 * t);
+    }
+}
+
+void large_merge(std::mt19937& rng, int mode) {
+    SlopeTrick<> f, g;
+    for (int i = 0; i < 500; ++i) {
+        auto& s = (rng() & 1) ? f : g;
+        const int a = int(rng() % 101) - 50;
+        if (mode == 1) s.add_a_minus_x(a);
+        else if (mode == 2) s.add_x_minus_a(a);
+        else s.add_abs(a);
+    }
+    f.shift(-10, 5);
+    g.shift(3);
+    f.add_all(-4);
+    g.add_all(7);
+    Table v{};
+    for (int i = -B; i <= B; ++i) v[i + B] = f.eval(i) + g.eval(i);
+    f.merge(g);
+    verify(f, v, 0);
+    verify(g, Table{}, 0);
+    f.merge(f);
+    for (auto& x : v) x *= 2;
+    verify(f, v, 0);
+    f.add_abs(17);
+    for (int i = -B; i <= B; ++i) v[i + B] += std::abs(i - 17);
+    verify(f, v, 0);
+}
+}
+
+int main() {
+    std::mt19937 rng(745103);
+    for (int trial = 0; trial < 300; ++trial) random_operations(rng);
+    for (int trial = 0; trial < 60; ++trial) bounded_dp(rng);
+    for (int mode = 0; mode < 3; ++mode) large_merge(rng, mode);
+
+    SlopeTrick<long long, __int128> wide;
+    wide.add_abs(LLONG_MIN);
+    const __int128 span = __int128(LLONG_MAX) - LLONG_MIN;
+    check(wide.eval(LLONG_MAX) == span);
+    wide.add_abs(LLONG_MAX);
+    check(wide.min_value() == span && wide.eval(0) == span);
+    check(wide.argmin().first == LLONG_MIN && wide.argmin().second == LLONG_MAX);
+}

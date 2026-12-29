@@ -1,0 +1,103 @@
+// g++ -std=c++17 -O3 -DNDEBUG -I. benchmarks/slope_trick.cpp -o bench && ./bench
+#include "DataStructure/SlopeTrick.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <functional>
+#include <iomanip>
+#include <iostream>
+#include <queue>
+#include <random>
+#include <vector>
+
+using namespace std;
+using T = long long;
+constexpr int n = 200000, trials = 7;
+
+template<class C>
+struct Queue : priority_queue<T, vector<T>, C> {
+    void reserve(size_t m) { this->c.reserve(m); }
+    void clear() { this->c.clear(); }
+};
+
+// 基準側も区間内なら pop を省略し、絶対値の追加を 1 回の分岐で処理する。
+struct Reference {
+    Queue<less<T>> l;
+    Queue<greater<T>> r;
+    T dl = 0, dr = 0, value = 0;
+
+    void reserve(size_t m) { l.reserve(m); r.reserve(m); }
+    void shift(T a, T b) { dl += a; dr += b; }
+    void prefix_min() { r.clear(); dr = 0; }
+    T min_value() const { return value; }
+    void add_abs(T x) {
+        if (!l.empty() && x < l.top() + dl) {
+            const T y = l.top() + dl;
+            value += y - x;
+            l.pop();
+            l.push(x - dl);
+            l.push(x - dl);
+            r.push(y - dr);
+        } else if (!r.empty() && x > r.top() + dr) {
+            const T y = r.top() + dr;
+            value += x - y;
+            r.pop();
+            r.push(x - dr);
+            r.push(x - dr);
+            l.push(y - dl);
+        } else {
+            l.push(x - dl);
+            r.push(x - dr);
+        }
+    }
+};
+
+template<int Mode, class F>
+double run(const vector<T>& a, vector<T>& out) {
+    F f;
+    f.reserve(a.size());
+    using Clock = chrono::steady_clock;
+    const auto start = Clock::now();
+    for (size_t i = 0; i < a.size(); ++i) {
+        if constexpr (Mode == 1) f.shift(-3, 7);
+        if constexpr (Mode == 2) f.prefix_min();
+        f.add_abs(a[i]);
+        out[i] = f.min_value();
+    }
+    return chrono::duration<double, milli>(Clock::now() - start).count();
+}
+
+template<int Mode>
+void bench(const char* name, const vector<T>& a) {
+    vector<T> ans[2] = {vector<T>(n), vector<T>(n)};
+    vector<double> ms[2];
+    for (int t = 0; t <= trials; ++t) {
+        for (int j = 0; j < 2; ++j) {
+            const int k = (t + j) % 2;
+            const auto elapsed = k ? run<Mode, SlopeTrick<>>(a, ans[k])
+                                   : run<Mode, Reference>(a, ans[k]);
+            if (t) ms[k].push_back(elapsed);
+        }
+        if (ans[0] != ans[1]) abort();
+    }
+    cout << name;
+    for (auto& v : ms) {
+        sort(v.begin(), v.end());
+        cout << ',' << v[trials / 2];
+    }
+    cout << '\n';
+}
+
+int main() {
+    mt19937 rng(73027);
+    vector<T> a(n);
+    for (auto& x : a) x = T(rng() % 2000001) - 1000000;
+    cout << "case,priority_queue_ms,library_ms\n" << fixed << setprecision(3);
+    bench<0>("abs", a);
+    bench<1>("shift_abs", a);
+    bench<2>("prefix_abs", a);
+    sort(a.begin(), a.end());
+    bench<0>("ascending", a);
+    for (auto& x : a) x = rng() % 16;
+    bench<0>("duplicates", a);
+}
