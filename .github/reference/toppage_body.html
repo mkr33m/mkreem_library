@@ -1,0 +1,47 @@
+<h2 id="library-heading">Library Files</h2>
+
+<style>{% include library_search.css %}</style>
+<div id="library-search" role="search" hidden>
+    <div class="search-field">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+             stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <circle cx="8.5" cy="8.5" r="5.75"/><path d="m13 13 4.5 4.5"/>
+        </svg>
+        <input type="search" id="library-query" aria-label="ライブラリを検索"
+               placeholder="ライブラリを検索（例：遅延セグ木、BIT）"
+               aria-keyshortcuts="/" aria-controls="library-results"
+               autocomplete="off" spellcheck="false" enterkeyhint="go">
+        <kbd aria-hidden="true">/</kbd>
+    </div>
+    <div role="status"></div>
+</div>
+<ul id="library-results" hidden></ul>
+
+<div id="reference-list">
+{% for category in page.data.libraryCategories %}
+    <h3>{{ category.name | escape }}</h3>
+    <ul>
+        {% for item in category.pages %}
+        <li{% if item.description %} data-path="{{ item.path | escape }}" data-description="{{ item.description | escape }}"{% endif %}>
+            <a href="{{ item.path | absolute_url | escape }}">{{ item.icon }} {{ item.title | escape }}
+                {% if item.title != item.path %}<small>({{ item.path | escape }})</small>{% endif %}
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
+{% endfor %}
+
+<h2>Verification Files</h2>
+
+{% for category in page.data.verificationCategories %}
+    <h3>{{ category.name | escape }}</h3>
+    <ul>
+        {% for item in category.pages %}
+        <li><a href="{{ item.path | absolute_url | escape }}">{{ item.icon }} {{ item.title | escape }}
+            {% if item.title != item.path %}<small>({{ item.path | escape }})</small>{% endif %}
+        </a></li>
+        {% endfor %}
+    </ul>
+{% endfor %}
+</div>
+<script>{% include library_search.js %}</script>
