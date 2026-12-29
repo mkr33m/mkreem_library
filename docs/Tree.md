@@ -5,7 +5,7 @@ documentation_of: //Graph/Tree.hpp
 
 ## 概要
 
-辺を追加して `build()` を呼ぶと、親・子、深さ、部分木サイズ、DFS 順の部分木区間を取得できます。無向木の直径、全頂点の最遠距離、木の中心は辺を追加した直後から求められます。`Graph` を継承するので、辺の追加と入力は `Graph` と同じです。入力は `read_undirected` などの名前付きの版と、`FastIO` を渡す版があります。
+辺を追加して `build()` を呼ぶと、親・子、深さ、部分木サイズ、DFS 順の部分木区間を取得できます。無向木の直径、全頂点の最遠距離、木の中心は辺を追加した直後から求められます。`Graph` を継承するので、辺の追加と入力は `Graph` と同じです。入力は `read_undirected` などの名前付きの版と、`FastIO` を渡す版があります。辺ではなく親の配列で木が与えられる問題には `read_parent` を使います。`Tree<> tree(n); tree.read_parent();` は親が $1$ 始まり、`tree.read_parent(0);` は $0$ 始まりの入力用です。
 
 LCA、パスの更新、全方位木 DP などは、`Tree` から作る別のライブラリを使います。用途で選びます。
 
@@ -47,6 +47,18 @@ auto edge = tree.get_parent_edge(2);         // 1 -> 2、cost = 3、id = 1
 auto [l, r] = tree.get_subtree_range(1);      // [1, 3)
 const auto& order = tree.get_order();        // {0, 1, 2}
 std::vector<int> subtree(order.begin() + l, order.begin() + r);  // {1, 2}
+```
+
+親の配列から読む例です。$n=5$ で標準入力が `1 1 2 2` なら、頂点 $2,3,4,5$ の親が順に $1,1,2,2$（$1$ 始まり）です。読み込み後の `build()` は不要です。
+
+```cpp
+#include "Graph/Tree.hpp"
+
+Tree<> tree(5);
+tree.read_parent();                // 入力: 1 1 2 2（親は 1 始まり）
+
+int parent = tree.get_parent(4);   // 1
+int size = tree.get_size(1);       // 3。頂点 1, 3, 4。
 ```
 
 `FastIO` で重み付きの木を読み、頂点 `k` を経由する二頂点 `x`, `y` の距離を出力する例です。入力の頂点は $1$ 始まりです。`get_weighted_depth` は根からの距離なので、根以外の頂点からの距離は、`Graph` から継承した小文字の `dijkstra` で求めます。
@@ -99,6 +111,12 @@ template <class Reader> bool read_undirected(Reader& io, int padding = 1);
 template <class Reader> bool read_directed(Reader& io, int padding = 1);
 template <class Reader> bool read_weighted_undirected(Reader& io, int padding = 1);
 template <class Reader> bool read_weighted_directed(Reader& io, int padding = 1);
+
+// 親の配列から読んで build する。辺のない構築前の木に使う。
+void read_parent(int padding = 1, bool directed = false);                 // 標準入力
+template <class Reader>
+bool read_parent(Reader& io, int padding = 1, bool directed = false);     // io.read(int&) のみ使用
+void read_parent(const std::vector<int>& parents, int padding = 1, bool directed = false);
 ```
 
 $N\ge1$、$0\le root<N$。コンストラクタは根を設定し、辺のない状態を作ります。継承した `add_edge` または `add_directed_edge` で辺を追加してから `build()` を呼ぶか、`read` 系に $N-1$ 本の辺を読ませます。`read` 系は読み込み後に構築します。
@@ -110,6 +128,17 @@ $N\ge1$、$0\le root<N$。コンストラクタは根を設定し、辺のない
 - 読み取り器の条件は [Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) の「入力」の節と同じで、[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) をそのまま渡せます。名前付きの `read_undirected` と `read_directed` は重みを読まないので、`Tree<__int128>` なども `FastIO` で読めます。汎用の `read(io, ...)` は、実行時に `weighted = false` でも重み付きの分岐までコンパイルします。そのため `FastIO` で読むには、`weighted` の値によらず `T` が `bool` 以外の 64 bit 以下の整数型である必要があります。重み付きの `read_weighted_*` も同じ条件です。
 
 `build` は無向木と、設定した根から全頂点に到達できる外向き有向木に対応します。有向木を入力する場合は `read_directed` または `directed` を真にした `read` を使い、各行を親 子の順に与えます。隣接リスト順の DFS を反復で行い、行きがけ順の逆順に部分木サイズを集計します。構築には $O(N)$ 時間・空間がかかります。最初の構築だけが有効なので、辺は構築前に確定させます。
+
+### read_parent
+
+`read_parent` は、コンストラクタで指定した根（内部では $0$ 始まり）を飛ばし、残りの頂点を昇順に見て、親を $N-1$ 個読みます。各親の値から `padding` を引いて頂点番号にします。引数は `padding`、`directed` の順です。
+
+- `tree.read_parent();` は親が $1$ 始まり、`tree.read_parent(0);` は $0$ 始まりです。
+- `Reader& io` を渡す版は `io.read(int&)` だけを使うので、`FastIO` を渡せます。全て読めたら `build` して `true` を返し、失敗したら `false` を返します。標準入力の版と `vector` の版は戻り値がありません。
+- `std::vector<int>` の版は、長さ $N-1$（入力と同じ並び）と長さ $N$ の両方に対応します。長さ $N$ では根の位置の要素を無視します。
+- $N=1$ では入力を消費しません。
+
+正しい木が前提です。親の番号が子より大きくても構いません。辺の重みは $1$ で、既定は無向辺、`directed` を真にすると親から子への有向辺です。辺 ID は読み込み順です。構築を含めて $O(N)$ 時間・空間です。標準入力が途中で尽きたときと、`Reader` 版が失敗したときの挙動は、既存の `read` 系と同じです。構築前で辺のない木にだけ使います。
 
 ## 操作
 
@@ -144,6 +173,7 @@ $N\ge1$、$0\le root<N$。コンストラクタは根を設定し、辺のない
 
 - 直径: AOJ GRL_5_A（`tests/verify/tree/GRL_5_A.test.cpp`、`get_diameter_length`）と Library Checker Tree Diameter（`tests/verify/tree/tree_diameter.test.cpp`、`get_tree_diameter`）
 - 各頂点の最遠距離: AOJ GRL_5_B（`tests/verify/tree/GRL_5_B.test.cpp`、`get_eccentricities`）
-- 部分木の区間: Library Checker Vertex Add Subtree Sum（`tests/verify/tree/vertex_add_subtree_sum.test.cpp`、`get_order` と `get_subtree_range`）
+- 部分木の区間: Library Checker Vertex Add Subtree Sum（`tests/verify/tree/vertex_add_subtree_sum.test.cpp`、`get_order` と `get_subtree_range`）。親の配列は `read_parent(0)` で読みます。
+- 親配列の `FastIO` 入力: Library Checker Static LCA（`tests/verify/tree_features/static_lca.test.cpp`）。`read_parent(io, 0, true)` で親から子への有向木として読みます。
 - `FastIO` での入力と、任意の頂点からの距離: AtCoder ABC070 D（`tests/verify/contest_graph_io/abc070_d.test.cpp`）。`read_weighted_undirected(io)` で読み、小文字の `dijkstra(k - 1, false)` で距離を求めます。
-- 回帰テスト: `tests/tree.cpp`（各操作と、`read` の `padding`、負の重みを含む外向き木）と `tests/contest_graph_io.cpp`。後者は、`FastIO` を渡した `read_weighted_undirected` と `read_directed` で `Tree` を構築できること、重みなしの入力を `Tree<__int128>` で読めることを確認します。
+- 回帰テスト: `tests/tree.cpp`（各操作と、`read` の `padding`、負の重みを含む外向き木、`read_parent` の各版）と `tests/contest_graph_io.cpp`。後者は、`FastIO` を渡した `read_parent` のほか、`FastIO` を渡した `read_weighted_undirected` と `read_directed` で `Tree` を構築できること、重みなしの入力を `Tree<__int128>` で読めることを確認します。
