@@ -5,6 +5,8 @@ from functools import partial
 import logging
 import os
 from pathlib import Path
+import re
+import shutil
 from time import monotonic
 from unittest.mock import patch
 
@@ -44,6 +46,33 @@ def warm_python_tools(paths):
             get(path).list_dependencies(path, basedir=Path.cwd())
 
 
+def add_library_search():
+    from onlinejudge_verify.documentation.front_matter import merge_front_matter, split_front_matter
+
+    root = Path(".verify-helper/markdown")
+    shutil.copytree(".github/reference", root / "_includes", dirs_exist_ok=True)
+
+    # Keep descriptions in the index, out of the shared document layout and cache key.
+    index = root / "index.md"
+    header, content = split_front_matter(index.read_bytes())
+    descriptions = {}
+    for doc in sorted(Path("docs").rglob("*.md")):
+        metadata, body = split_front_matter(doc.read_bytes())
+        path = metadata["documentation_of"].removeprefix("//")
+        intro = body.decode().split("```", 1)[0]
+        intro = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", intro)
+        intro = re.sub(r"(?m)^#+ .*|\$[^$\n]*\$|[`*|]", " ", intro)
+        descriptions[path] = " ".join(intro.split())[:400]
+
+    for category in header["data"]["libraryCategories"]:
+        for item in category["pages"]:
+            path = item["path"]
+            if path in descriptions or (path.endswith((".h", ".hpp")) and
+                                        not path.startswith(("tests/", "benchmarks/"))):
+                item["description"] = descriptions.get(path, "")
+    index.write_bytes(merge_front_matter(header, content))
+
+
 def main():
     os.environ.pop("GITHUB_TOKEN", None)
     logging.basicConfig(level=logging.INFO)
@@ -64,6 +93,7 @@ def main():
           f"{len(targets)} verified tests in {monotonic() - start:.1f}s", flush=True)
     start = monotonic()
     render(jobs=WORKERS)
+    add_library_search()
     print(f"Reference rendering: {monotonic() - start:.1f}s", flush=True)
 
 
