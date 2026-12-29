@@ -61,5 +61,17 @@ jobs:
           python3 -m venv v
           source v/bin/activate
           python -m pip install -q online-judge-tools 'setuptools>=78,<81'
-          oj download --silent https://judge.yosupo.jp/problem/min_plus_convolution_convex_convex
-          oj test -c ./solve --ignore-spaces --silent
+          oj download --system --silent https://judge.yosupo.jp/problem/min_plus_convolution_convex_convex
+          python3 - <<'PY'
+          import glob,subprocess,time,os
+          cases=sorted(glob.glob('test/*.in'))
+          assert len(cases)>=34
+          for f in cases:
+              with open(f,'rb') as src,open('actual.out','wb') as dst:
+                  start=time.perf_counter()
+                  subprocess.run(['./solve'],stdin=src,stdout=dst,check=True)
+                  elapsed=time.perf_counter()-start
+              subprocess.run(['diff','-wB',f[:-3]+'.out','actual.out'],check=True,stdout=subprocess.DEVNULL)
+              print('CASE',f,round(elapsed*1000,2))
+          print("Cases passed:",len(cases))
+          PY
