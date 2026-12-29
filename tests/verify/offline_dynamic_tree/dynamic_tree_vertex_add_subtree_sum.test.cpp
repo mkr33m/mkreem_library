@@ -1,6 +1,6 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/dynamic_tree_vertex_add_subtree_sum
 #include "../../../DataStructure/OfflineDynamicForestSum.hpp"
-#include "../../../Others/FastIO.hpp"
+#include "../offline_dynamic_tree/io.hpp"
 #include <vector>
 
 int main() {
@@ -8,21 +8,20 @@ int main() {
     io.try_map_input();
     int n, q;
     io.read(n, q);
+    TreeInput input(io, n + 2 * (n - 1) + 3 * q);
     std::vector<long long> a(n);
-    io.read_n(a.data(), a.size());
+    for (auto& x : a) x = input.next();
     OfflineDynamicForestSum<long long> tree(std::move(a));
     tree.reserve(q);
     for (int i = 1; i < n; ++i) {
-        int u, v;
-        io.read(u, v);
+        int u = input.next(), v = input.next();
         tree.link(u, v);
     }
     while (q--) {
-        int t, u, v;
-        io.read(t, u, v);
+        int t = input.next(), u = input.next(), v = input.next();
         if (t == 0) {
-            int w, x;
-            io.read(w, x);
+            input.extend(2);
+            int w = input.next(), x = input.next();
             tree.cut(u, v);
             tree.link(w, x);
         } else if (t == 1) {

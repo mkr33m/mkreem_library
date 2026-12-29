@@ -1,7 +1,7 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/dynamic_tree_vertex_set_path_composite
 #include "../../../DataStructure/OfflineDynamicTreePath.hpp"
 #include "../../../Math/ModInt.hpp"
-#include "../../../Others/FastIO.hpp"
+#include "../offline_dynamic_tree/io.hpp"
 #include <vector>
 
 using Mint = ModInt998244353;
@@ -14,24 +14,23 @@ int main() {
     io.try_map_input();
     int n, q;
     io.read(n, q);
+    TreeInput input(io, 2 * n + 2 * (n - 1) + 4 * q);
     std::vector<Affine> a(n);
     for (auto& f : a) {
-        int c, d;
-        io.read(c, d);
+        int c = input.next(), d = input.next();
         f = {Mint::raw(c), Mint::raw(d)};
     }
     std::vector<std::pair<int, int>> edges(n - 1);
-    for (auto& [u, v] : edges) io.read(u, v);
+    for (auto& [u, v] : edges) { u = input.next(); v = input.next(); }
     OfflineDynamicTreePath<Affine, op, e> tree(std::move(a), std::move(edges));
     tree.reserve(q);
     std::vector<Mint> args;
     args.reserve(q);
     while (q--) {
-        int t, u, v, x;
-        io.read(t, u, v, x);
+        int t = input.next(), u = input.next(), v = input.next(), x = input.next();
         if (t == 0) {
-            int y;
-            io.read(y);
+            input.extend(1);
+            int y = input.next();
             tree.relink(u, v, x, y);
         } else if (t == 1) {
             tree.set(u, {Mint::raw(v), Mint::raw(x)});
