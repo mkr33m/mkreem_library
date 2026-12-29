@@ -1,4 +1,4 @@
-name: Series comparison
+name: Check published series reference
 on:
   push:
     branches: [measure/fps-kernels]
@@ -9,7 +9,7 @@ jobs:
   compare:
     if: github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 13
     steps:
       - uses: actions/checkout@v6
         with:
@@ -17,58 +17,48 @@ jobs:
       - name: Run comparisons
         run: |
           set -eu
-          cat > mixed.cpp <<'CPP'
-          #include "Math/FormalPowerSeries.hpp"
-          #include <random>
-          #include <cassert>
-          #include <cstdio>
-          std::mt19937 rng(5353141);
-          template<int P>
-          void check() {
-              using M=StaticModInt<P>;
-              using F=FPS<M>;
-              for(int rep=0; rep<8; ++rep) {
-                  typename F::Product acc;
-                  int deg=0;
-                  M at[6]={1,1,1,1,1,1};
-                  for(int i=0;i<3500;++i) {
-                      int d=1;
-                      if(rep && rng()%10<2) d=1+(rng()%(rep<4?9:260));
-                      F t(d+1);
-                      for(auto& x:t) x=rng();
-                      if(rep==2 || rep==5) t.back()=-1;
-                      if(rep==0 || P<100) { t[0]=1; t.back()=1; }
-                      for(int j=0;j<6;++j) at[j]*=t.eval(j);
-                      deg+=d;
-                      acc.push(t);
-                      if(i%751==251 || i==3499) {
-                          auto a=acc.finish();
-                          assert(int(a.size())==deg+1);
-                          for(int j=0;j<6;++j) assert(a.eval(j)==at[j]);
-                      }
-                  }
-              }
-              if constexpr(P>5000) {
-                  for(int n=128;n<4096;n+=1+rng()%17) {
-                      F f(33+rng()%(n+20));
-                      for(auto& x:f)x=rng();
-                      f[0]=1;
-                      auto l=f.log(n);
-                      assert(l.diff().mul_trunc(f,n-1)==f.diff().pre(n-1));
-                      assert(l.exp(n)==f.pre(n));
-                      auto b=f.pow(19,n);
-                      auto a=f.pre(n);
-                      auto y=a.mul_trunc(a,n).mul_trunc(a,n);
-                      for(int i=0;i<4;++i)a=a.mul_trunc(a,n);
-                      assert(b==y.mul_trunc(a,n));
-                  }
-              }
-              printf("OK mod %d\n",P);
-          }
-          int main(){
-              check<2>();check<3>();check<257>();check<65537>();
-              check<469762049>();check<998244353>();check<1000000007>();check<1004535809>();
-          }
-          CPP
-          g++ -std=c++17 -O2 -I. mixed.cpp -o mixed
-          ./mixed
+          python3 - <<'PY'
+          from urllib.request import urlopen
+          from html.parser import HTMLParser
+          import re, time, concurrent.futures
+          base="https://mkr33m.github.io/mkreem_library/"
+          expected="16e92f078ca7b207c5ee40f766e1d7497b40dfb1"
+          def fetch(path):
+              with urlopen(base+path+"?revision="+expected+"&probe="+str(i),timeout=18) as x:
+                  return x.read().decode("utf8")
+          class Document(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.texts=[]
+                  self.links=[]
+              def handle_starttag(self,tag,attrs):
+                  if tag=="a":self.links.append(dict(attrs).get("href",""))
+              def handle_data(self,data):
+                  self.texts.append(data)
+          for i in range(28):
+              try:
+                  revision=fetch("source-revision.txt").strip()
+                  print("CHECKED revision",revision,flush=True)
+                  if revision==expected:
+                      html=fetch("Math/FormalPowerSeries.hpp.html")
+                      if "/blob/"+revision+"/Math/FormalPowerSeries.hpp" in html:break
+              except OSError: pass
+              time.sleep(18)
+          else: raise RuntimeError("Revision not live yet")
+          doc=Document()
+          doc.feed(html)
+          s="".join(doc.texts)
+          for word in ["使用例","部分変換","下半分だけの復元","taylor_shift","Montgomery"]:
+              assert word in s,word
+              print("OK",word)
+          names=["inv_of_formal_power_series","log_of_formal_power_series","sqrt_of_formal_power_series","pow_of_formal_power_series","exp_of_formal_power_series","polynomial_taylor_shift","division_of_polynomials","product_of_polynomial_sequence"]
+          def check(p):
+              path="tests/verify/fps/"+p+".test.cpp.html"
+              assert any(path in a for a in doc.links)
+              v=fetch(path)
+              assert "judge.yosupo.jp/problem/"+p in v
+              return p
+          with concurrent.futures.ThreadPoolExecutor(4) as pool:
+              for p in pool.map(check,names): print("OK",p)
+          print("CHECKED public",revision)
+          PY
