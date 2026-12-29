@@ -22,7 +22,7 @@ jobs:
       - name: Run comparisons
         run: |
           set -eu
-          echo v11
+          echo v12
           lscpu | grep "Model name"
           cat > driver.cpp <<'CPP'
           #include "Math/FormalPowerSeries.hpp"
@@ -92,7 +92,7 @@ jobs:
           }
           compile old original
           compile . fast
-          cp old/Math/FormalPowerSeries.hpp Math/FormalPowerSeries.hpp
+          sed -i 's/if (w >= m /if (0 > 1 /' Math/FormalPowerSeries.hpp
           compile . before
           python3 - original before fast <<'PY'
           import random,os,sys,time,statistics,subprocess,hashlib
