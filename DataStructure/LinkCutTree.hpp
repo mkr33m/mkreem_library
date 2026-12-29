@@ -104,8 +104,19 @@ class Path {
     }
     void refresh(int i) {
         Node& t = tree[i];
-        t.agg[0] = range(t.c[0], t.c[1]);
-        if constexpr (!Commutative) t.agg[1] = range(t.c[1], t.c[0]);
+        if constexpr (Commutative) {
+            t.agg[0] = range(t.c[0], t.c[1]);
+        } else {
+            int j = t.c[0];
+            S f = a[j], b = f;
+            while (j != t.c[1]) {
+                const S& v = a[++j];
+                f = op(f, v);
+                b = op(v, b);
+            }
+            t.agg[0] = std::move(f);
+            t.agg[1] = std::move(b);
+        }
     }
     int leaf(int l, int r) {
         int i = alloc();

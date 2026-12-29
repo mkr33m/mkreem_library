@@ -372,10 +372,17 @@ void stretch_ends() {
     CHECK(sum.cut(297, 4) && group.cut(297, 4));
     CHECK(!sum.connected(0, 299) && !group.connected(0, 299));
 }
+bool either(bool a, bool b) { return a || b; }
+bool no() { return false; }
 void conversion_limits() {
     std::vector<std::pair<int, int>> edges;
     for (int i = 1; i < 128; ++i) edges.emplace_back(i-1, i);
     LinkCutTreeGroup<I, add, zero, negate_value> tree(std::vector<I>(128, 1), edges);
+    LinkCutTree<bool, either, no> flags(std::vector<bool>(128), edges);
+    flags.set(19, true);
+    flags.cut_unchecked(25, 26);
+    flags.link_unchecked(0, 26);
+    CHECK(flags.path_prod(25, 127) && !flags.path_prod(18, 127));
     LinkCutTreeSum<I> zeros(128, edges);
     zeros.set(2, 50);
     CHECK(zeros.path_prod(0, 127) == 50);
