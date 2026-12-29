@@ -345,7 +345,35 @@ void changing_branches() {
     } catch (const std::invalid_argument&) {}
 }
 
+void stretch_ends() {
+    // 長い枝の途中から別の枝へ端点を移す。
+    constexpr int n = 300;
+    std::vector<I> a(n);
+    std::vector<std::pair<int, int>> edges;
+    for (int i = 1; i < n; ++i) {
+        a[i] = i-120;
+        edges.emplace_back(i, i == 297 ? 4 : i-1);
+    }
+    LinkCutTreeGroup<I, add, zero, negate_value> group(a, edges);
+    LinkCutTreeSum<I> sum(a, edges);
+    Sums ref(a, edges);
+    CHECK(ref.cut(150, 151));
+    ref.link_unchecked(296, 299);
+    CHECK(sum.cut(151, 150) && group.cut(151, 150));
+    sum.link_unchecked(296, 299);
+    group.link_unchecked(296, 299);
+    for (int i = 0; i < n; ++i) {
+        sum.set(i, -i); group.set(i, -i); ref.set(i, -i);
+        CHECK(sum.path_prod(i, n-1-i) == ref.path_prod(i, n-1-i));
+        CHECK(group.edge_side_prod(296, 299) == ref.edge_side_prod(296, 299));
+        CHECK(group.edge_side_prod(299, 296) == ref.edge_side_prod(299, 296));
+        CHECK(group.root(i) == ref.root(i) && sum.root(i) == ref.root(i));
+    }
+    CHECK(sum.cut(297, 4) && group.cut(297, 4));
+    CHECK(!sum.connected(0, 299) && !group.connected(0, 299));
+}
 int main() {
+    stretch_ends();
     changing_branches();
     changing_paths();
     path_queries();
