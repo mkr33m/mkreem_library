@@ -167,6 +167,40 @@ public:
         return true;
     }
 
+    // 逆順にした係数を幅 w で割る。除数とその逆数は最初の 1 回だけ正変換する。
+    void divide_blocks(const V& a, const V& b, const V& h, V& q, V& r, int k, int w) {
+        const int d = int(b.size()) - 1;
+        reserve(2 * w, 3);
+        q.resize(k);
+        r.assign(a.begin(), a.begin() + d);
+        load(y, h, w);
+        load(tmp, b, w);
+        for (int s = 0; s < k;) {
+            const int len = std::min(w, k - s);
+            // 前の積の上半分のうち、商の末尾を越えた部分は余りに回す。
+            if (s && len < d)
+                for (int j = len; j < d; ++j) r[d - 1 - j + len] -= M::raw(x[j]);
+            for (int i = 0; i < len; ++i) {
+                M v = a[k + d - 1 - s - i];
+                if (s && i < d) v -= M::raw(x[i]);
+                x[i] = v.val();
+            }
+            std::fill(x + len, x + w, 0u);
+            if (s) Ntt::template fused<true, false, true>(x, y, 2 * w, w, w);
+            else Ntt::template fused<false, false, true>(x, y, 2 * w, w, w);
+            for (int i = 0; i < len; ++i) q[k - 1 - s - i] = M::raw(x[i]);
+            // 最後のブロックの端も w に合わせて、余りへの寄与を上半分に置く。
+            if (len < w) {
+                std::move_backward(x, x + len, x + w);
+                std::fill(x, x + w - len, 0u);
+            }
+            if (s) Ntt::template fused<true, true>(x, tmp, 2 * w, w, w);
+            else Ntt::template fused<false, true>(x, tmp, 2 * w, w, w);
+            s += len;
+        }
+        for (int i = 0; i < d; ++i) r[d - 1 - i] -= M::raw(x[i]);
+    }
+
     // 商の前半と後半で分母の逆数 h の変換を共用する。
     // log と pow では分子が Da = x*a'。係数を使う位置で作り、微分の配列を省く。
     enum class Mode { Divide, Log, Power };
@@ -823,12 +857,20 @@ public:
             }
             r.resize(m - 1);
         } else {
-            F x(this->rend() - n, this->rend() - n + k);
             F y(b.rend() - m, b.rend() - m + std::min(m, k));
             Products work;
-            q = x.divide(y, k, work);
-            std::reverse(q.begin(), q.end());
-            if (!work.remainder(*this, b, q, r, m)) r = pre(m - 1) - work.part(q, b, m - 1);
+            int w = 256;
+            while (w < m && w < k / 2) w *= 2;
+            Terms terms;
+            if (w >= m && w <= k / 2 && work.can_split(w, w) && !y.sparse(m, 8, terms)) {
+                work.prepare(2 * w, 3);
+                work.divide_blocks(*this, y, y.inverse(w, work), q, r, k, w);
+            } else {
+                F x(this->rend() - n, this->rend() - n + k);
+                q = x.divide(y, k, work);
+                std::reverse(q.begin(), q.end());
+                if (!work.remainder(*this, b, q, r, m)) r = pre(m - 1) - work.part(q, b, m - 1);
+            }
         }
         r.shrink();
         return {std::move(q), std::move(r)};
@@ -1173,6 +1215,7 @@ public:
             }
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CONVOLUTION_PORTABLE)
             if constexpr (batch && (p & 1)) for (int s = 0; s < 3; ++s) {
+                if (!used[s]) continue;
                 const int d = 2 << s;
                 F t(d + 1);
                 for (int i = 0; i < used[s]; ++i) {

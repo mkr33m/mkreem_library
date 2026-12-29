@@ -315,6 +315,21 @@ int main() {
         auto y = f.exp(n);
         assert(y[0] == 1 && y.diff() == f.diff().mul_trunc(y, n - 1));
     }
+    for (int m : {33, 127, 128, 255, 256, 257, 511, 512, 513, 999}) {
+        for (int k : {512, 513, 521, 1023, 1024, 1025, 2049, 2411, 8193}) {
+            F b(m), q(k), r(m - 1);
+            for (auto& v : b) v = rng();
+            for (auto& v : q) v = rng();
+            for (auto& v : r) v = rng();
+            b.back() = 42;
+            q.back() = 5;
+            r.back() = 7;
+            F a = b * q + r;
+            a.resize(a.size() + 2);
+            b.resize(b.size() + 1);
+            assert(a.divmod(b) == std::make_pair(q, r));
+        }
+    }
     F dense(16385);
     for (auto& x : dense) x = rng();
     dense[0] = 0;
