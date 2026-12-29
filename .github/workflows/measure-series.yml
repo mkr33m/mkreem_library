@@ -1,4 +1,4 @@
-name: Series case comparison
+name: Check published series reference
 on:
   push:
     branches: [measure/fps-operations]
@@ -9,86 +9,56 @@ jobs:
   compare:
     if: github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 13
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          ref: c0c6bccad27f62f26707d1339558af302216e23e
-          path: old
-          persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          repository: yosupo06/library-checker-problems
-          ref: 3fa0e478c1440b8cf2c0c119a49c3bca70b1cfb8
-          path: problems
-          persist-credentials: false
       - name: Run comparisons
         run: |
           set -eu
-          lscpu | grep 'Model name'
-          for repo in old .; do
-          (
-          cd "$repo"
-          PYTHONPATH=tools python3 - <<'PY'
-          from submission import bundle,logical_lines
-          import re
-          def clean(p):
-              raw=bundle("tests/verify/fps/"+p+".test.cpp")
-              assert not re.search(r"copyright|spdx|license|著作権|©",raw,re.I)
-              lines=["".join(" " if k=="comment" else v for k,v in line).strip() for line in logical_lines(raw)]
-              s="\n".join(l for l in lines if l)+"\n"
-              assert not re.search(r"mkreem|mkr33m|github|/home/|#line\b|https?://",s,re.I)
-              return s
-          from pathlib import Path
-          for p in ["inv_of_formal_power_series","log_of_formal_power_series","sqrt_of_formal_power_series","pow_of_formal_power_series","exp_of_formal_power_series","polynomial_taylor_shift","division_of_polynomials","product_of_polynomial_sequence"]:
-              Path(p+".cpp").write_text(clean(p))
-          PY
-          )
-          done
           python3 - <<'PY'
-          import time, pathlib, statistics, subprocess, hashlib, tomllib, concurrent.futures, os
-          from pathlib import Path
+          from urllib.request import urlopen
+          from html.parser import HTMLParser
+          import re, time, concurrent.futures
+          base="https://mkr33m.github.io/mkreem_library/"
+          expected="2d9cee172038d9dfaa2fc9a3463da94dc5b40f0d"
+          def fetch(path):
+              with urlopen(base+path+"?revision="+expected+"&probe="+str(i),timeout=18) as x:
+                  return x.read().decode("utf8")
+          class Document(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.texts=[]
+                  self.links=[]
+              def handle_starttag(self,tag,attrs):
+                  if tag=="a":self.links.append(dict(attrs).get("href",""))
+              def handle_data(self,data):
+                  self.texts.append(data)
+          for i in range(28):
+              try:
+                  revision=fetch("source-revision.txt").strip()
+                  print("CHECKED revision",revision,flush=True)
+                  if revision==expected:
+                      html=fetch("Math/FormalPowerSeries.hpp.html")
+                      if "/blob/"+revision+"/Math/FormalPowerSeries.hpp" in html:break
+              except OSError: pass
+              time.sleep(18)
+          else: raise RuntimeError("Revision not live yet")
+          doc=Document()
+          doc.feed(html)
+          s="".join(doc.texts)
+          for word in ["AVX-512BW","先頭 128 項","全ブロックで共用","端数のブロック","AVX-512F","追記分","Montgomery 還元による倍率の補正","使用例","部分変換","下半分だけの復元","taylor_shift","Montgomery"]:
+              assert word in s,word
+              print("OK",word)
           names=["inv_of_formal_power_series","log_of_formal_power_series","sqrt_of_formal_power_series","pow_of_formal_power_series","exp_of_formal_power_series","polynomial_taylor_shift","division_of_polynomials","product_of_polynomial_sequence"]
-          cases=[["max_random_04"],["random_00"],["lower_deg_zero_00"],["max_random_01"],["max_ans_zero_00"],["random_00"],["v_random_03","v_random_04","n_max_04"],["max_random_02"]]
-          tasks=[]
-          files=[]
-          for p,cs in zip(names,cases):
-              root=Path("problems/polynomial")/p
-              info=tomllib.loads((root/"info.toml").read_text())
-              (root/"params.h").write_text("".join(f"#define {k} {v}LL\n" for k,v in info["params"].items()))
-              for prefix in ["old/", ""]:
-                  tasks.append(["g++","-std=c++23","-O2","-march=native","-DONLINE_JUDGE","-DEVAL",prefix+p+".cpp","-o",prefix+p])
-              for case in cs:
-                  gen,no=case.rsplit("_",1)
-                  cmd=["g++","-std=c++20","-Iproblems/common",str(root/"gen"/(gen+".cpp")),"-O2","-o",p+"."+gen]
-                  if cmd not in tasks:tasks.append(cmd)
-                  files.append((p,case,"./"+p+"."+gen,str(int(no))))
-          def compile_one(cmd):
-              r=subprocess.run(cmd,stderr=subprocess.PIPE)
-              if r.returncode:
-                  print("ERROR",cmd[-1],r.stderr.decode()[:900])
-              return r.returncode
-          with concurrent.futures.ThreadPoolExecutor(3) as pool:
-              bad=sum(pool.map(compile_one,tasks))
-          print("COMPILED",len(tasks)-bad,len(tasks),flush=True)
-          for p,case,gen,no in files:
-              if not all(Path(i).is_file() for i in (p,"old/"+p,gen)):continue
-              with open("test.in","wb") as out:subprocess.run([gen,no],check=True,stdout=out)
-              if p=="division_of_polynomials": print("SIZE",case,open("test.in").readline()[:40])
-              h=None
-              t=[[],[]]
-              for i in range(9):
-                  for v in ([0,1] if i%2==0 else [1,0]):
-                      with open("test.in","rb") as inp, open("test.out","wb") as out:
-                          start=time.perf_counter_ns()
-                          subprocess.run(["./"+["old/",""][v]+p],stdin=inp,stdout=out,check=True)
-                          t[v].append((time.perf_counter_ns()-start)/1e6)
-                      dig=hashlib.sha256(Path("test.out").read_bytes()).digest()
-                      if h is None:h=dig
-                      assert dig==h,(p,case)
-              print("REPLAY",p,case,*[round(statistics.median(z),2) for z in t],flush=True)
-          assert bad==0
+          def check(p):
+              path="tests/verify/fps/"+p+".test.cpp.html"
+              assert any(path in a for a in doc.links)
+              v=fetch(path)
+              assert "judge.yosupo.jp/problem/"+p in v
+              return p
+          with concurrent.futures.ThreadPoolExecutor(4) as pool:
+              for p in pool.map(check,names): print("OK",p)
+          print("CHECKED public",revision)
           PY
