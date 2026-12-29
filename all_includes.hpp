@@ -78,6 +78,7 @@
 #include "DataStructure/SegmentTreeBeats.hpp"
 #include "DataStructure/Segtree.hpp"
 #include "DataStructure/Segtree2D.hpp"
+#include "DataStructure/SlopeTrick.hpp"
 #include "DataStructure/SparseTable.hpp"
 #include "DataStructure/StaticRMQ.hpp"
 #include "DataStructure/TopkSumStructure.hpp"
