@@ -486,7 +486,7 @@ class Ntt {
         }
     }
 
-    template<bool Final>
+    template<bool Final, bool High = false>
     CONVOLUTION_AVX2 static void merge_zero(U* a, int h, Factor f) {
         // Montgomery 還元と逆変換の倍率を同時に補正する。n/8 = h/2 は 2^32 の約数。
         const Factor scale(((W(1) << 32) / (h / 2)) % P);
@@ -499,7 +499,15 @@ class Ntt {
             if constexpr (Final) split(x, y);
             else step<true, 0>(x, y, w, q);
             backward(z, d, w, q);
-            if constexpr (Final) {
+            if constexpr (High) {
+                // 中間積は上半分の差だけを取り、次の積の入力位置に直接置く。
+                V p2 = _mm256_set1_epi32(2 * P);
+                x = _mm256_add_epi32(_mm256_sub_epi32(x, z), p2);
+                y = _mm256_add_epi32(_mm256_sub_epi32(mul<true>(y, s, t), d), p2);
+                V u = mul<true>(x, s, t), p = _mm256_set1_epi32(P);
+                put(a + j, _mm256_min_epu32(u, _mm256_sub_epi32(u, p)));
+                put(a + j + h, canonical(y));
+            } else if constexpr (Final) {
                 finish(a + j, 2 * h, x, z, s, t);
                 store_pair(a + j + h, 2 * h, mul<true>(y, s, t), d);
             } else {
@@ -513,17 +521,18 @@ class Ntt {
         }
     }
     // 各分割で X^(2h) - w² を X^h ± w に分け、逆順の合成で 2 倍になる。
+    template<bool Reuse>
     CONVOLUTION_AVX2 static void chunks(U* a, U* b, int n, int k, const Factor* r) {
         if (n > 4096) {
             int h = n / 4;
             if (k == 0) {
                 first(a, a, h, r[1]);
-                if (a != b) first(b, b, h, r[1]);
+                if (!Reuse && a != b) first(b, b, h, r[1]);
             } else {
                 four<false>(a, h, k, r);
-                if (a != b) four<false>(b, h, k, r);
+                if (!Reuse && a != b) four<false>(b, h, k, r);
             }
-            for (int i = 0; i < 4; ++i) chunks(a + i * h, b + i * h, h, 4 * k + i, r);
+            for (int i = 0; i < 4; ++i) chunks<Reuse>(a + i * h, b + i * h, h, 4 * k + i, r);
             if (k == 0) merge_zero<false>(a, h, r[1].negative());
             else four<true>(a, h, mirror(k), r);
             return;
@@ -532,20 +541,20 @@ class Ntt {
         const bool odd = (__builtin_ctz(n) & 1) == 0;
         if (odd) {
             layer<false>(a, n / 2, r[k]);
-            if (a != b) layer<false>(b, n / 2, r[k]);
+            if (!Reuse && a != b) layer<false>(b, n / 2, r[k]);
         }
         for (int h = n / (odd ? 8 : 4); h > 8; h /= 4) {
             int t = k * (n / (4 * h));
             for (int i = 0; i < n; i += 4 * h, ++t) {
                 four<false>(a + i, h, t, r);
-                if (a != b) four<false>(b + i, h, t, r);
+                if (!Reuse && a != b) four<false>(b + i, h, t, r);
             }
         }
         // 最終段で係数を [0, P) に戻し、直接積でメモリから 1 項ずつブロードキャストする。
         int p = k * (n / 32);
         for (int i = 0; i < n; i += 32, ++p) {
             if (a != b) four<false, true>(a + i, 8, p, r);
-            four<false, true>(b + i, 8, p, r);
+            if constexpr (!Reuse) four<false, true>(b + i, 8, p, r);
         }
         int t = k * (n / 16);
         for (int i = 0; i < n; i += 16, ++t) {
@@ -619,6 +628,15 @@ public:
         (void)n;
         return false;
     }
+#ifdef CONVOLUTION_AVX2
+    static std::vector<Factor>& factor_storage() {
+        static thread_local std::vector<Factor> saved;
+        return saved;
+    }
+#endif
+    // b は積の後に正変換が残る。Reuse なら同じ長さの変換済みの b を渡す。
+    // High なら上半分のみを a[0..n/2) に返す。
+    template<bool Reuse = false, bool High = false>
     static void fused(U* a, U* b, int n, int na, int nb,
                       const U* src_a = nullptr, const U* src_b = nullptr) {
 #ifdef CONVOLUTION_AVX2
@@ -631,9 +649,8 @@ public:
                 return table;
             }();
             // 根の順序は変換長によらない。法・スレッドごとに約 512 KiB まで再利用。
-            static thread_local std::vector<Factor> saved;
             std::vector<Factor> temp;
-            auto& storage = n <= (1 << 20) ? saved : temp;
+            auto& storage = n <= (1 << 20) ? factor_storage() : temp;
             const int start = std::max(1, int(storage.size()) - 2);
             if (start < n / 16) storage.resize(n / 16 + 2);
             Factor* r = storage.data() + 2;
@@ -647,16 +664,16 @@ public:
             }
             r[-1] = Factor(P - 1);
             r[-2] = r[1];
-            if (eight(n, std::max(na, nb))) {
+            if (!High && eight(n, Reuse ? na : std::max(na, nb))) {
                 const int h = n / 8;
                 if (src_a) first_eight<true>(a, src_a, h, r);
                 else first_eight<false>(a, a, h, r);
-                if (a != b) {
+                if (!Reuse && a != b) {
                     if (src_b) first_eight<true>(b, src_b, h, r);
                     else first_eight<false>(b, b, h, r);
                 }
                 for (int i = 0; i < 8; ++i)
-                    chunks(a + i * h, b + i * h, h, i, r);
+                    chunks<Reuse>(a + i * h, b + i * h, h, i, r);
                 last_eight(a, h, r);
                 return;
             }
@@ -668,10 +685,10 @@ public:
                 else first(dst, dst, h, r[1]);
             };
             begin(a, src_a, na);
-            if (a != b) begin(b, src_b, nb);
+            if (!Reuse && a != b) begin(b, src_b, nb);
             for (int i = 0; i < 4; ++i)
-                chunks(a + i * h, b + i * h, h, i, r);
-            merge_zero<true>(a, h, r[1].negative());
+                chunks<Reuse>(a + i * h, b + i * h, h, i, r);
+            merge_zero<true, High>(a, h, r[1].negative());
         }
 #endif
         (void)a;

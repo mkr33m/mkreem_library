@@ -4,6 +4,7 @@
 #include "SparseFPSExp.hpp"
 #include "convolution.hpp"
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <memory>
@@ -18,8 +19,53 @@ template<class M>
 class Products {
     using V = std::vector<M>;
     using U = std::uint32_t;
+    static constexpr U mod = convolution_detail::FixedMod<M>::value;
+    static constexpr U cap = convolution_detail::capacity<mod>;
+    using Ntt = convolution_detail::Ntt<cap ? mod : 998244353>;
     std::unique_ptr<U[]> buf;
     int capacity = 0;
+    U* x = nullptr;
+    U* y = nullptr;
+    U* tmp = nullptr;
+
+    void reserve(int z, int lanes = 2) {
+        if (capacity >= z && (lanes == 2 || tmp)) return;
+        const int pitch = z + (z >= 4096 ? 384 : 16);
+        const std::size_t words = std::size_t(pitch) * lanes;
+        std::size_t alignment = 64;
+#if defined(__linux__) && defined(MADV_HUGEPAGE) && !defined(CONVOLUTION_PORTABLE)
+        if (z >= (1 << 18)) alignment = 1u << 21;
+#endif
+        buf.reset(new U[words + alignment / sizeof(U) - 1]);
+        x = buf.get() + ((-reinterpret_cast<std::uintptr_t>(buf.get()) & (alignment - 1)) / sizeof(U));
+        y = x + pitch;
+        tmp = lanes == 3 ? y + pitch : nullptr;
+        capacity = z;
+#if defined(__linux__) && defined(MADV_HUGEPAGE) && !defined(CONVOLUTION_PORTABLE)
+        if (alignment > 64) ::madvise(x, words * sizeof(U) / alignment * alignment, MADV_HUGEPAGE);
+#endif
+    }
+
+    static void load(U* dst, const V& src, int n) {
+        int size = std::min(n, int(src.size()));
+        for (int i = 0; i < size; ++i) dst[i] = src[i].val();
+        std::fill(dst + size, dst + n, 0u);
+    }
+    static bool fast(int m, int k) {
+        if constexpr (cap) return unsigned(m) <= cap / 2 && k > m / 2 && Ntt::can_fuse(2 * m);
+        return false;
+    }
+
+    // y は g の下位 m 項の変換結果。補正項を求める 2 回の積で共用する。
+    template<bool Ready>
+    void correct(const V& f, V& g, int m, int k) {
+        load(x, f, 2 * m);
+        Ntt::template fused<Ready, true>(x, y, 2 * m, 2 * m, m);
+        std::fill(x + k, x + m, 0u);
+        Ntt::template fused<true>(x, y, 2 * m, m, m);
+        g.resize(m + k);
+        for (int i = 0; i < k; ++i) g[m + i] = -M::raw(x[i]);
+    }
 
     template<U P>
     V range(const V& a, int na, const V& b, int nb, int start, int count) {
@@ -31,13 +77,9 @@ class Products {
             if (need <= convolution_detail::capacity<P> && std::min({na, nb, count}) > 24) {
                 int z = 1;
                 while (z < need) z *= 2;
-                if (capacity < z) {
-                    buf.reset(new U[2 * z + 15]);
-                    capacity = z;
-                }
+                reserve(z);
                 const bool square = &a == &b && na == nb;
-                U* x = buf.get() + ((-reinterpret_cast<std::uintptr_t>(buf.get()) & 63) / sizeof(U));
-                U* y = square ? x : x + z;
+                U* rhs = square ? x : y;
                 const bool fuse = Ntt::can_fuse(z);
                 auto load = [&](U* dst, const V& src, int size) {
                     for (int i = 0; i < size; ++i) dst[i] = src[i].val();
@@ -45,13 +87,13 @@ class Products {
                     std::fill(dst + size, dst + pad, 0);
                 };
                 load(x, a, na);
-                if (!square) load(y, b, nb);
+                if (!square) load(rhs, b, nb);
                 if (fuse) {
-                    Ntt::fused(x, y, z, na, nb);
+                    Ntt::fused(x, rhs, z, na, nb);
                 } else {
                     Ntt::transform(x, z);
-                    if (!square) Ntt::transform(y, z);
-                    for (int i = 0; i < z; ++i) x[i] = std::uint64_t(x[i]) * y[i] % P;
+                    if (!square) Ntt::transform(rhs, z);
+                    for (int i = 0; i < z; ++i) x[i] = std::uint64_t(x[i]) * rhs[i] % P;
                     Ntt::template transform<true>(x, z);
                     const U scale = P - (P - 1) / z;
                     for (int i = start; i < start + count; ++i)
@@ -82,6 +124,89 @@ class Products {
     }
 
 public:
+    void prepare(int n, int lanes = 2) {
+        if constexpr (cap) {
+            if (n >= 4096 && unsigned(n) <= cap && Ntt::can_fuse(n)) {
+                int z = 1;
+                while (z < n) z *= 2;
+                reserve(z, lanes);
+            }
+        }
+    }
+
+    // b*q の m-1 次以降は a と一致する。巡回積の折り返し分も a から引き戻せる。
+    bool remainder(const V& a, const V& b, const V& q, V& r, int m) {
+        if constexpr (!cap) return false;
+        int k = int(q.size());
+        if (std::max(m, k) > int(cap)) return false;
+        int z = 1;
+        while (z < std::max(m, k)) z *= 2;
+        if (m <= z / 2 + 1 || k <= z / 16 || k + m - 2 <= z || !Ntt::can_fuse(z)) return false;
+        reserve(z);
+        load(x, q, k <= z / 2 ? z / 2 : z);
+        load(y, b, z);
+        Ntt::fused(x, y, z, k, m);
+        r.resize(m - 1);
+        for (int i = 0; i < m - 1; ++i) r[i] = a[i] - M::raw(x[i]);
+        for (int i = 0; i < k + m - 1 - z; ++i) r[i] += a[i + z];
+        return true;
+    }
+
+    // 商の前半と後半で分母の逆数 h の変換を共用する。
+    bool quotient(const V& a, const V& b, const V& h, V& q, int m, int k) {
+        if (!fast(m, k)) return false;
+        reserve(2 * m, 3);
+        load(x, a, m);
+        load(y, h, m);
+        Ntt::fused(x, y, 2 * m, m, m);
+        q.resize(m + k);
+        for (int i = 0; i < m; ++i) q[i] = M::raw(x[i]);
+        load(tmp, b, 2 * m);
+        Ntt::template fused<false, true>(x, tmp, 2 * m, m, 2 * m);
+        for (int i = 0; i < k; ++i)
+            x[i] = ((m + i < int(a.size()) ? a[m + i] : M(0)) - M::raw(x[i])).val();
+        std::fill(x + k, x + m, 0u);
+        Ntt::template fused<true>(x, y, 2 * m, m, m);
+        for (int i = 0; i < k; ++i) q[m + i] = M::raw(x[i]);
+        return true;
+    }
+
+    // g の確定した m 項とその逆数 h の変換を、同じ段の各補正で再利用する。
+    // 平方根では g^2 の下位 m 項が既知なので、長さ m の巡回平方から上位を復元できる。
+    template<bool Root>
+    bool step(const V& a, V& g, V& h, int k, int next, const M* iv = nullptr) {
+        const int m = int(g.size());
+        if (m < 128 || !fast(m, k) || int(h.size()) < k) return false;
+        reserve(2 * m, Root ? 2 : 3);
+        if constexpr (Root) {
+            load(x, g, m);
+            Ntt::fused(x, x, m, m, m);
+            const M half = M::raw((mod + 1) / 2);
+            for (int i = 0; i < k; ++i) {
+                M s = i < int(a.size()) ? a[i] : M(0);
+                if (i + m < int(a.size())) s += a[m + i];
+                x[i] = ((s - M::raw(x[i])) * half).val();
+            }
+        } else {
+            load(x, a, 2 * m);
+            load(tmp, g, m);
+            Ntt::template fused<false, true>(x, tmp, 2 * m, 2 * m, m);
+        }
+        std::fill(x + k, x + m, 0u);
+        load(y, h, m);
+        Ntt::fused(x, y, 2 * m, m, m);
+        if constexpr (!Root) {
+            for (int i = 0; i < k; ++i) x[i] = (M::raw(x[i]) * iv[m + i]).val();
+            std::fill(x + k, x + m, 0u);
+            Ntt::template fused<true>(x, tmp, 2 * m, m, m);
+        }
+        g.resize(m + k);
+        for (int i = 0; i < k; ++i) g[m + i] = M::raw(x[i]);
+        if (next > m / 2) correct<true>(g, h, m, next);
+        else if (next > 0) extend_inverse(g, h, next);
+        return true;
+    }
+
     V part(const V& a, const V& b, int count, int start = 0) {
         const int na = std::min(int(a.size()), start + count);
         const int nb = std::min(int(b.size()), start + count);
@@ -94,7 +219,14 @@ public:
 
     // f*g = 1 mod x^m。上半分の誤差に -g を掛け、既知の係数はそのままにする。
     void extend_inverse(const V& f, V& g, int k) {
-        auto delta = part(f, g, k, int(g.size()));
+        const int m = int(g.size());
+        if (fast(m, k)) {
+            reserve(2 * m);
+            load(y, g, m);
+            correct<false>(f, g, m, k);
+            return;
+        }
+        auto delta = part(f, g, k, m);
         delta = part(delta, g, k);
         for (M x : delta) g.push_back(-x);
     }
@@ -166,6 +298,7 @@ class FormalPowerSeries : public std::vector<Mint> {
         M inv0 = (*this)[0].inv();
         Terms terms;
         if (sparse(n, 32, terms)) return solve_sparse(F{1}, terms, inv0, n);
+        work.prepare(n);
         F g{inv0};
         g.reserve(n);
         while (g.len() < n) work.extend_inverse(*this, g, std::min(g.len(), n - g.len()));
@@ -189,6 +322,110 @@ class FormalPowerSeries : public std::vector<Mint> {
             y[i] = s * scale * iv[i];
         }
         return y;
+    }
+
+    // 形式的な除算。分母の逆数を前半だけ計算し、残差から商の後半を補う。
+    F divide(const F& b, int n, Products& work) const {
+        assert(n >= 0);
+        if (!n) return {};
+        assert(b.coeff(0) != M(0));
+        Terms terms;
+        if (b.sparse(n, 32, terms)) return solve_sparse(*this, terms, b[0].inv(), n);
+        int m = 1;
+        while (m < n - m) m *= 2;
+        work.prepare(n, 3);
+        F h = b.inverse(m, work), q;
+        if (work.quotient(*this, b, h, q, m, n - m)) return q;
+        q = work.part(*this, h, m);
+        auto r = work.part(b, q, n - m, m);
+        for (int i = m; i < n; ++i) r[i - m] = coeff(i) - r[i - m];
+        auto t = work.part(r, h, n - m);
+        q.insert(q.end(), t.begin(), t.end());
+        return q;
+    }
+
+    // D = x d/dx として、Dg = d*g, g[0] = c を解く。
+    // pow では d を直接作り、log の積分と exp の微分を相殺する。
+    static F solve_dense(const F& d, M c, int n, Products& work) {
+        F g{c}, h{c.inv()};
+        g.reserve(n);
+        h.reserve(n / 2);
+        const auto iv = inverse_table<M>(n - 1);
+        work.prepare(n, 3);
+        while (g.len() < n) {
+            const int m = g.len(), k = std::min(m, n - m);
+            const int next = std::min(m, n - m - k - m);
+            if (work.template step<false>(d, g, h, k, next, iv.data())) continue;
+            // h = 1/g mod x^m。
+            // D(f - log g) = (g*Df - Dg)*h。分子の下位 m 項は 0。
+            auto e = work.part(d, g, k, m);
+            e = work.part(e, h, k);
+            for (int i = 0; i < k; ++i) e[i] *= iv[m + i];
+            auto t = work.part(g, e, k);
+            g.insert(g.end(), t.begin(), t.end());
+            if (next > 0) work.extend_inverse(g, h, next);
+        }
+        return g;
+    }
+
+    // 各区間で階乗の部分積を独立に計算し、区間の境界だけで倍率を伝播させる。
+    F shift_dense(M c) const {
+        constexpr auto mod = convolution_detail::FixedMod<M>::value;
+        constexpr int lanes = 8;
+        const int n = len(), w = (n - 1) / lanes;
+        ConvolutionWorkspace<mod> work(n, n);
+        auto a = work.a().data(), b = work.b().data();
+        F inv(n);
+        M f[lanes], q[lanes], p[lanes];
+        for (M& x : f) x = 1;
+        for (int i = 1; i <= w; ++i) {
+            for (int j = 0; j < lanes; ++j) {
+                int k = j * w + i;
+                f[j] *= M::raw(k);
+                a[n - 1 - k] = ((*this)[k] * f[j]).val();
+            }
+        }
+        a[n - 1] = (*this)[0].val();
+        M fact = f[0];
+        for (int j = 1; j < lanes; ++j) {
+            for (int i = n - 1 - (j + 1) * w; i < n - 1 - j * w; ++i)
+                a[i] = (M::raw(a[i]) * fact).val();
+            fact *= f[j];
+        }
+        for (int i = lanes * w + 1; i < n; ++i) {
+            fact *= M::raw(i);
+            a[n - 1 - i] = ((*this)[i] * fact).val();
+        }
+        M cur = fact.inv();
+        for (int i = n - 1; i > lanes * w; --i) {
+            inv[i] = cur;
+            cur *= M::raw(i);
+        }
+        for (int j = lanes - 1; j >= 0; --j) {
+            q[j] = cur;
+            cur *= f[j];
+        }
+        inv[0] = 1;
+        for (int i = w; i; --i) {
+            for (int j = 0; j < lanes; ++j) {
+                int k = j * w + i;
+                inv[k] = q[j];
+                q[j] *= M::raw(k);
+            }
+        }
+        p[0] = 1;
+        for (int j = 1; j < lanes; ++j) p[j] = p[j - 1] * c;
+        M step = p[lanes - 1] * c;
+        for (int i = 0; i < lanes * w; i += lanes) {
+            for (int j = 0; j < lanes; ++j) {
+                b[i + j] = (p[j] * inv[i + j]).val();
+                p[j] *= step;
+            }
+        }
+        for (int i = lanes * w; i < n; ++i) b[i] = (p[i - lanes * w] * inv[i]).val();
+        work.multiply_reduced();
+        for (int i = 0; i < n; ++i) inv[i] *= M::raw(a[n - 1 - i]);
+        return inv;
     }
 
 public:
@@ -306,23 +543,10 @@ public:
     }
     F inv() const { return inv(len()); }
 
-    // 形式的な除算。分母の逆数を前半だけ計算し、残差から商の後半を補う。
+    // 形式的な除算。
     F div(const F& b, int n) const {
-        assert(n >= 0);
-        if (!n) return {};
-        assert(b.coeff(0) != M(0));
-        Terms terms;
-        if (b.sparse(n, 32, terms)) return solve_sparse(*this, terms, b[0].inv(), n);
-        int m = 1;
-        while (m < n - m) m *= 2;
         Products work;
-        F h = b.inverse(m, work);
-        F q = work.part(*this, h, m);
-        auto r = work.part(b, q, n - m, m);
-        for (int i = m; i < n; ++i) r[i - m] = coeff(i) - r[i - m];
-        auto t = work.part(r, h, n - m);
-        q.insert(q.end(), t.begin(), t.end());
-        return q;
+        return divide(b, n, work);
     }
     F div(const F& b) const { return div(b, len()); }
 
@@ -343,24 +567,10 @@ public:
         Terms terms;
         if (sparse(n, 48, terms)) return sparse_fps_exp(n, terms);
 
-        F g{1}, h{1}, d(std::min(n, len()));
-        g.reserve(n);
-        h.reserve(n / 2);
+        F d(std::min(n, len()));
         for (int i = 1; i < d.len(); ++i) d[i] = (*this)[i] * M::raw(i);
-        const auto iv = inverse_table<M>(n - 1);
         Products work;
-        while (g.len() < n) {
-            const int m = g.len(), k = std::min(m, n - m);
-            // D = x d/dx, h = 1/g mod x^m。
-            // D(f - log g) = (g*Df - Dg)*h。分子の下位 m 項は 0。
-            auto e = work.part(d, g, k, m);
-            e = work.part(e, h, k);
-            for (int i = 0; i < k; ++i) e[i] *= iv[m + i];
-            auto t = work.part(g, e, k);
-            g.insert(g.end(), t.begin(), t.end());
-            if (m + k < n) work.extend_inverse(g, h, m);
-        }
-        return g;
+        return solve_dense(d, M(1), n, work);
     }
     F exp() const { return exp(len()); }
 
@@ -384,7 +594,9 @@ public:
             y[shift] = (*this)[s].pow(k);
             return y;
         }
-        F a(this->begin() + s, this->begin() + s + std::min(size, len() - s));
+        F tail;
+        if (s) tail.assign(this->begin() + s, this->begin() + s + std::min(size, len() - s));
+        const F& a = s ? tail : *this;
         Terms terms;
         if (size <= M::mod() && a.sparse(size, 32, terms))
             return sparse_power(terms, a[0], a[0].pow(k), M(k), size) << shift;
@@ -393,23 +605,25 @@ public:
         for (auto t = k; t > 1; t >>= 1) cost += (t & 1) ? 5 : 2;
         if (size > M::mod() || cost <= 9) {
             Products work;
+            F base = s ? std::move(tail) : F(this->begin(), this->begin() + std::min(size, len()));
             F y;
             while (k) {
                 if (k & 1) {
-                    if (y.empty()) y = a;
-                    else y = work.part(y, a, int(std::min<long long>(size, 1LL * y.len() + a.len() - 1)));
+                    if (y.empty()) y = base;
+                    else y = work.part(y, base, int(std::min<long long>(size, 1LL * y.len() + base.len() - 1)));
                 }
                 k >>= 1;
-                if (k) a = work.part(a, a, int(std::min<long long>(size, 2LL * a.len() - 1)));
+                if (k) base = work.part(base, base, int(std::min<long long>(size, 2LL * base.len() - 1)));
             }
             y.resize(size);
             return std::move(y) << shift;
         }
-        const M c = a[0].pow(k);
-        a /= a[0];
-        F y = (a.log(size) * M(k)).exp(size);
-        y *= c;
-        return std::move(y) << shift;
+        Products work;
+        F d(std::min(size, a.len()));
+        const M exponent = k;
+        for (int i = 1; i < d.len(); ++i) d[i] = (exponent * M::raw(i)) * a[i];
+        d = d.divide(a, size, work);
+        return solve_dense(d, a[0].pow(k), size, work) << shift;
     }
     F pow(long long k) const { return pow(k, len()); }
 
@@ -425,7 +639,9 @@ public:
         if (!r) return std::nullopt;
         const int size = n - s;
         const M half = M(2).inv();
-        F a(this->begin() + s, this->begin() + std::min(n, len()));
+        F tail;
+        if (s) tail.assign(this->begin() + s, this->begin() + std::min(n, len()));
+        const F& a = s ? tail : *this;
         F g{*r};
         Terms terms;
         if (size <= M::mod() && a.sparse(size, 24, terms)) {
@@ -435,14 +651,17 @@ public:
             g.reserve(size);
             h.reserve(size / 2);
             Products work;
+            work.prepare(size);
             while (g.len() < size) {
                 const int m = g.len(), k = std::min(m, size - m);
+                const int next = std::min(m, size - m - k - m);
+                if (work.template step<true>(a, g, h, k, next)) continue;
                 // g + (a - g^2)/(2g)。h は g の逆数の下位 m 項。
                 auto e = work.part(g, g, k, m);
                 for (int i = 0; i < k; ++i) e[i] = (a.coeff(m + i) - e[i]) * half;
                 auto t = work.part(e, h, k);
                 g.insert(g.end(), t.begin(), t.end());
-                if (m + k < size) work.extend_inverse(g, h, m);
+                if (next > 0) work.extend_inverse(g, h, next);
             }
         }
         if (s) {
@@ -474,9 +693,10 @@ public:
         } else {
             F x(this->rend() - n, this->rend() - n + k);
             F y(b.rend() - m, b.rend() - m + std::min(m, k));
-            q = x.div(y, k);
+            Products work;
+            q = x.divide(y, k, work);
             std::reverse(q.begin(), q.end());
-            r = pre(m - 1) - q.mul_trunc(b, m - 1);
+            if (!work.remainder(*this, b, q, r, m)) r = pre(m - 1) - work.part(q, b, m - 1);
         }
         r.shrink();
         return {std::move(q), std::move(r)};
@@ -488,6 +708,11 @@ public:
         const int n = len();
         assert(n <= M::mod());
         if (n <= 1 || c == M(0)) return *this;
+        constexpr auto mod = convolution_detail::FixedMod<M>::value;
+        if constexpr (convolution_detail::capacity<mod>) {
+            if (n >= 1024 && unsigned(n) <= convolution_detail::capacity<mod> / 2)
+                return shift_dense(c);
+        }
         F a(n), b(n), ifact(n);
         M fact = 1;
         for (int i = 0; i < n; ++i) {
@@ -506,36 +731,147 @@ public:
         return ifact;
     }
 
-    // 次数が [2^j, 2^(j+1)) にある積を各段に高々 1 個置く。
-    static F product(std::vector<F> polys) {
+    // 因子を受け取るごとに、次数が近い積をまとめる。
+    class Product {
+        using U = std::uint32_t;
+        using W = std::uint64_t;
+        using V = std::vector<U>;
+        static constexpr U p = convolution_detail::FixedMod<M>::value;
+        std::array<V, 32> bins;
+        std::array<int, 32> sizes{};
+        V a;
         M scalar = 1;
-        std::vector<F> bins;
-        for (F& a : polys) {
-            if (a.empty()) return {};
-            if (a.size() == 1) {
-                scalar *= a[0];
-                continue;
+        bool empty_factor = false;
+
+        static void ensure(V& v, int n) {
+            if (int(v.size()) < n) v.resize(n);
+        }
+
+        // p <= 10^9+7 なら 17 項までの積和は 64 bit に収まる。
+        template<int D>
+        static void equal_small(U* x, const U* y) {
+            alignas(64) W t[2 * D + 1]{};
+            for (int i = 0; i <= D; ++i) {
+                if constexpr (D == 32)
+                    if (i == 16) for (int k = 16; k < 48; ++k) t[k] %= p;
+                for (int k = 0; k < D; ++k) t[i + k] += W(x[i]) * y[k];
+                t[i + D] = W(x[i]) * y[D];
             }
-            for (;;) {
-                int j = 0;
-                for (auto d = a.size() - 1; d > 1; d >>= 1) ++j;
-                if (j >= int(bins.size())) bins.resize(j + 1);
-                if (bins[j].empty()) {
-                    bins[j] = std::move(a);
-                    break;
+            for (int i = 0; i <= 2 * D; ++i) x[i] = t[i] % p;
+        }
+
+        // 次数が (2^(j-1), 2^j] の積 2 個を掛けると必ず次の段に移る。
+        void carry(int n) {
+            int j = n == 2 ? 0 : 32 - __builtin_clz(unsigned(n - 2));
+            for (; sizes[j]; ++j) {
+                V& b = bins[j];
+                const int m = sizes[j];
+                constexpr U cap = convolution_detail::capacity<p>;
+                const int len = convolution_detail::length(n, m, std::max(1u << 24, cap));
+                sizes[j] = 0;
+                if constexpr (p && p < (1u << 30)) {
+                    if (j == 0) {
+                        ensure(a, 3);
+                        a[2] = W(a[1]) * b[1] % p;
+                        a[1] = (W(a[0]) * b[1] + W(a[1]) * b[0]) % p;
+                        a[0] = W(a[0]) * b[0] % p;
+                        n = 3;
+                        continue;
+                    }
+                    if (j <= 5) {
+                        ensure(a, len);
+                        if constexpr (p <= 1000000007) {
+                            if (n == m && n == (1 << j) + 1) {
+                                switch (j) {
+                                    case 1: equal_small<2>(a.data(), b.data()); break;
+                                    case 2: equal_small<4>(a.data(), b.data()); break;
+                                    case 3: equal_small<8>(a.data(), b.data()); break;
+                                    case 4: equal_small<16>(a.data(), b.data()); break;
+                                    case 5: equal_small<32>(a.data(), b.data()); break;
+                                }
+                                n = len;
+                                continue;
+                            }
+                        }
+                        W t[65]{};
+                        for (int i = 0; i < n; ++i) {
+                            for (int k = 0; k < m; ++k) t[i + k] += W(a[i]) * b[k];
+                            if ((i & 15) == 15 && i + 1 < n)
+                                for (int k = i + 1; k < i + m; ++k) t[k] %= p;
+                        }
+                        for (int i = 0; i < len; ++i) a[i] = t[i] % p;
+                        n = len;
+                        continue;
+                    }
+                    if constexpr (cap) {
+                        using Ntt = convolution_detail::Ntt<p>;
+                        const int z = 2 << j;
+                        if (U(z) <= cap && Ntt::can_fuse(z)) {
+                            ensure(a, z + 1);
+                            ensure(b, z);
+                            // 次数和が z のとき、定数項に折り返す最高次係数を分離する。
+                            const U high = len > z ? W(a[n - 1]) * b[m - 1] % p : 0;
+                            std::fill(a.data() + n, a.data() + (n <= z / 2 ? z / 2 : z), 0);
+                            std::fill(b.data() + m, b.data() + (m <= z / 2 ? z / 2 : z), 0);
+                            Ntt::fused(a.data(), b.data(), z, n, m);
+                            if (len > z) {
+                                a[z] = high;
+                                a[0] = (a[0] < high ? a[0] + p : a[0]) - high;
+                            }
+                            n = len;
+                            continue;
+                        }
+                    }
                 }
-                a *= bins[j];
-                bins[j] = F{};
+                a.resize(n);
+                b.resize(m);
+                if constexpr (p) a = ::convolution<p>(a, b);
+                else a = ::convolution_mod(a, b, M::mod());
+                n = len;
             }
+            ensure(bins[j], n);
+            std::copy_n(a.data(), n, bins[j].data());
+            sizes[j] = n;
         }
-        F res;
-        for (F& a : bins) if (!a.empty()) {
-            if (res.empty()) res = std::move(a);
-            else res *= a;
+
+    public:
+        // src[0..n) はすべて [0, M::mod()) に正規化済み。
+        void push_reduced(const U* src, int n) {
+            assert(n >= 0);
+            if (!n) empty_factor = true;
+            if (empty_factor) return;
+            if (n == 1) { scalar *= M::raw(src[0]); return; }
+            ensure(a, n);
+            std::copy_n(src, n, a.data());
+            carry(n);
         }
-        if (res.empty()) return F{scalar};
-        if (scalar != M(1)) res *= scalar;
-        return res;
+        void push(const F& f) {
+            if (f.empty()) empty_factor = true;
+            if (empty_factor) return;
+            if (f.size() == 1) { scalar *= f[0]; return; }
+            ensure(a, f.len());
+            for (int i = 0; i < f.len(); ++i) a[i] = f[i].val();
+            carry(f.len());
+        }
+        F finish() const {
+            if (empty_factor) return {};
+            F result;
+            for (int j = 0; j < 32; ++j) if (sizes[j]) {
+                F b(sizes[j]);
+                for (int i = 0; i < sizes[j]; ++i) b[i] = M::raw(bins[j][i]);
+                if (result.empty()) result = std::move(b);
+                else result *= b;
+            }
+            if (result.empty()) return F{scalar};
+            if (scalar != M(1)) result *= scalar;
+            return result;
+        }
+    };
+
+    static F product(std::vector<F> polys) {
+        Product acc;
+        for (const F& f : polys) acc.push(f);
+        return acc.finish();
     }
 };
 
