@@ -4,6 +4,7 @@
 #include "../DataStructure/DynamicBitset.hpp"
 #include <algorithm>
 #include <climits>
+#include <memory>
 #include <numeric>
 #include <stdexcept>
 #include <type_traits>
@@ -12,6 +13,103 @@
 namespace subset_sum_detail {
 
 enum class Query { All, Exists, Max, Indices };
+
+struct Group {
+    int x, count, used = 0;
+};
+
+struct BitDP {
+    using Word = std::uint64_t;
+    DynamicBitset bits;
+    int hi;
+    // [left, right) は全ビットが立った連続する語。ここへの書き込みは不要。
+    int left = 0, right = 0;
+
+    BitDP(int limit, int covered) : bits(limit + 1), hi(covered) {
+        bits.set(0, covered + 1);
+        right = (covered + 1) >> 6;
+        // 末尾の範囲外への初到達を抑止。左シフトなので有効ビットに混入しない。
+        if (bits.size() & 63) bits.words.back() |= ~DynamicBitset::through(limit);
+    }
+
+    template<bool Restore>
+    void shift(int w, int id, int* parent) {
+        hi += std::min(w, bits.size() - 1 - hi);
+        const int d = w >> 6, s = w & 63, end = (hi >> 6) + 1;
+        Word* b = bits.words.data();
+        auto put = [&](int i, Word v) {
+            if constexpr (Restore) {
+                Word fresh = v & ~b[i];
+                if (!fresh) return;
+                b[i] |= v;
+                while (fresh) {
+                    parent[(i << 6) + __builtin_ctzll(fresh)] = id;
+                    fresh &= fresh - 1;
+                }
+            } else {
+                b[i] |= v;
+            }
+        };
+        // 上位から処理し、更新前の語だけを参照する。
+        auto merge = [&](int l, int r) {
+            if (!s) {
+                for (int i = r - 1; i >= l; --i) put(i, b[i - d]);
+            } else {
+                for (int i = r - 1; i >= std::max(l, d + 1); --i)
+                    put(i, (b[i - d] << s) | (b[i - d - 1] >> (64 - s)));
+                if (l == d && l < r) put(d, b[0] << s);
+            }
+        };
+        if (d >= right) {
+            merge(d, end);
+        } else {
+            merge(right, end);
+            if (d < left) merge(d, left);
+        }
+
+        // 先頭に穴があっても、中央から連続する区間を見つけて伸ばす。
+        if (!right && b[end / 2] == ~Word(0)) left = right = end / 2;
+        while (right < end && b[right] == ~Word(0)) ++right;
+        while (left && b[left - 1] == ~Word(0)) --left;
+    }
+
+    void trim() { bits.trim(); }
+
+    static Word reverse_bits(Word x) {
+        constexpr Word m1 = 0x5555555555555555ULL, m2 = 0x3333333333333333ULL;
+        constexpr Word m4 = 0x0f0f0f0f0f0f0f0fULL;
+        x = ((x >> 1) & m1) | ((x & m1) << 1);
+        x = ((x >> 2) & m2) | ((x & m2) << 2);
+        x = ((x >> 4) & m4) | ((x & m4) << 4);
+        return __builtin_bswap64(x);
+    }
+
+    // s と sum-s の可否は同じ。下半分を反転して上半分へ書く。
+    DynamicBitset finish(int limit, int g, long long sum) {
+        bits.trim();
+        const int half = bits.size() - 1;
+        if (g > 1) {
+            DynamicBitset out(limit + 1);
+            bits.for_each_set_bit([&](int s) {
+                out.set(s * g);
+                if (sum - s <= limit / g) out.set(int(sum - s) * g);
+            });
+            return out;
+        }
+        bits.resize(limit + 1);
+        if (half < limit) {
+            for (int i = half >> 6; i >= 0; --i) {
+                const int j = int((sum - (i << 6)) >> 6);
+                const int k = 63 - int(sum & 63);
+                const Word v = reverse_bits(bits.words[i]);
+                if (j < int(bits.words.size())) bits.words[j] |= v >> k;
+                if (k && j > 0 && j <= int(bits.words.size())) bits.words[j - 1] |= v << (64 - k);
+            }
+            bits.trim();
+        }
+        return std::move(bits);
+    }
+};
 
 template<Query query, class T>
 auto solve(const std::vector<T>& a, int limit) {
@@ -22,112 +120,206 @@ auto solve(const std::vector<T>& a, int limit) {
 
     using Weight = std::common_type_t<T, int>;
     constexpr bool restore = query == Query::Indices;
-    // 一覧では元の和を添字に使う。単一の問い合わせでは最大公約数で圧縮する。
-    int g = query == Query::All ? 1 : 0;
-    int largest = 0, exact = -1;
+    constexpr bool list = query == Query::All;
+    int g = 0, largest = 0, exact = -1, n = 0;
     long long sum = 0;
     for (int i = 0; i < int(a.size()); ++i) {
         const Weight x = a[i];
         if constexpr (std::is_signed_v<T>)
             if (x < 0) throw std::invalid_argument("subset sum: negative weight");
         if (x == 0 || x > Weight(limit)) continue;
+        ++n;
         sum += int(x);
         largest = std::max(largest, int(x));
         if (int(x) == limit) exact = i;
         if (g != 1) g = std::gcd(g, int(x));
     }
-    if constexpr (query == Query::Max) {
+    if constexpr (list) {
+        if (!n) {
+            DynamicBitset out(limit + 1);
+            out.set(0);
+            return out;
+        }
+    } else if constexpr (query == Query::Max) {
         if (sum <= limit) return int(sum);
         if (exact >= 0) return limit;
     } else if constexpr (query == Query::Exists) {
         if (limit == 0 || exact >= 0 || sum == limit) return true;
         if (sum < limit || limit % g != 0) return false;
-    } else if constexpr (restore) {
+    } else {
         if (limit == 0) return std::vector<int>{};
         if (exact >= 0) return std::vector<int>{exact};
         if (sum < limit || limit % g != 0) return std::vector<int>{};
-        if (sum == limit) {
-            std::vector<int> ans;
-            for (int i = 0; i < int(a.size()); ++i)
-                if (a[i] && Weight(a[i]) <= Weight(limit)) ans.push_back(i);
-            return ans;
+    }
+
+    // 目標が総和に近いときは除く要素の和を求める。
+    sum /= g;
+    const int target = limit / g;
+    int goal = target, cap = target;
+    bool complement = false;
+    if constexpr (list) {
+        cap = int(std::min<long long>(cap, sum / 2));
+    } else if constexpr (query == Query::Max) {
+        // 除外和を D 以上にする。D 未満の値だけなら、初めて D に達する和は 2D 未満。
+        if (2 * (sum - target) <= target) {
+            complement = true;
+            goal = int(sum - target);
+            cap = 2 * goal - 1;
         }
+    } else if (sum - target < target) {
+        complement = true;
+        cap = goal = int(sum - target);
     }
 
     auto value = [&](Weight x) { return x <= Weight(largest) ? int(x) / g : 0; };
-    limit /= g;
-    DynamicBitset dp(1, true);
-    bool dense = true;
-    std::vector<int> parent, freq;
-    auto add = [&](int x, int take) {
-        const int w = x * take;
-        // [0, hi] が埋まっていれば、区間がつながる間はシフト不要。
-        const int hi = dp.size() - 1;
-        const int next = hi + std::min(w, limit - hi);
-        dense = dense && w <= hi + 1;
-        dp.resize(next + 1, dense);
-        if constexpr (restore) parent.resize(next + 1, x);
-        if (!dense) {
-            if constexpr (restore) {
-                // 初めて到達した和だけに、最後に使った値を記録する。
-                DynamicBitset added = dp;
-                dp.shift_or(w);
-                added ^= dp;
-                added.for_each_set_bit([&](int s) { parent[s] = x; });
-            } else {
-                dp.shift_or(w);
-            }
+    const int top = std::min(cap, largest / g);
+    int beyond = INT_MAX;
+    std::vector<Group> groups;
+    std::vector<int> freq;
+    // 値域が広ければソートで圧縮。どちらの経路でも同じ値を必ずまとめる。
+    if (top <= 8LL * n) {
+        freq.resize(top + 1);
+        for (Weight v : a) {
+            int x = value(v);
+            if (x <= top) ++freq[x];
+            else beyond = std::min(beyond, x);
         }
-        return next == limit && (query == Query::All ? dense : dp.test(limit));
+        groups.reserve(std::min(n, top));
+        for (int x = 1; x <= top; ++x)
+            if (freq[x]) groups.push_back({x, freq[x]});
+    } else {
+        std::vector<int> vals;
+        vals.reserve(n);
+        for (Weight v : a) {
+            int x = value(v);
+            if (x > top) beyond = std::min(beyond, x);
+            else if (x) vals.push_back(x);
+        }
+        std::sort(vals.begin(), vals.end());
+        for (int x : vals) {
+            if (groups.empty() || groups.back().x != x) groups.push_back({x, 1});
+            else ++groups.back().count;
+        }
+    }
+    const int m = int(groups.size());
+    auto indices = [&] {
+        std::vector<int> ans;
+        if (!freq.empty()) {
+            freq[0] = 0;
+            for (const auto& q : groups) freq[q.x] = q.used;
+        }
+        for (int i = 0; i < int(a.size()); ++i) {
+            int x = value(a[i]);
+            if (!x) continue;
+            bool use = false;
+            if (x <= top) {
+                int& rem = !freq.empty() ? freq[x] : std::lower_bound(groups.begin(), groups.end(),
+                    x, [](const Group& q, int v) { return q.x < v; })->used;
+                if (rem) --rem, use = true;
+            }
+            if (use != complement) ans.push_back(i);
+        }
+        return ans;
+    };
+    auto success = [&] {
+        if constexpr (restore) return indices();
+        else if constexpr (query == Query::Max) return target * g;
+        else return true;
     };
 
-    // 少数の大きな値に対して、復元が不要なら頻度表を作らずに済む。
-    const int top = largest / g;
-    if (!restore && int(a.size()) < top / 64) {
-        for (Weight v : a)
-            if (int x = value(v); x && add(x, 1)) break;
-    } else {
-        freq.resize(top + 1);
-        for (Weight v : a) ++freq[value(v)];
-        freq[0] = 0;
-        bool done = false;
-        for (int x = 1; !done && x <= top; ++x) {
-            if (!freq[x]) continue;
-            const int count = std::min(freq[x], limit / x);
-            // 同じ値を 1, 2, 4, ..., 残りの個数に分け、各束を一度だけ使う。
-            for (int used = 0; !done && used < count; ) {
-                const int take = std::min(used + 1, count - used);
-                done = add(x, take);
-                used += take;
+    // 大きい値から埋め切れれば DP は不要。失敗した場合だけ厳密に解く。
+    int cut = m, residual = goal;
+    if constexpr (!list) {
+        int need = goal;
+        for (int i = m - 1; i >= 0 && need; --i) {
+            auto& q = groups[i];
+            if (q.x > need) continue;
+            q.used = std::min(q.count, need / q.x);
+            need -= q.used * q.x;
+        }
+        if (!need) return success();
+        for (auto& q : groups) q.used = 0;
+
+        // 大きい側を仮に選んでおく。独立な小さい側だけで残額を作れれば即終了。
+        while (cut > 0) {
+            auto& q = groups[cut - 1];
+            const int take = std::min(q.count, residual / q.x - 4);
+            if (take <= 0) break;
+            --cut;
+            residual -= take * q.x;
+            if (take < q.count) break;
+        }
+    }
+
+    // [0, covered] が隙間なく作れる間は個数をまとめて処理する。
+    int first = 0, covered = 0;
+    while (first < m && covered < cap && groups[first].x <= covered + 1) {
+        auto& q = groups[first++];
+        covered += int(std::min<long long>(cap - covered, 1LL * q.x * q.count));
+    }
+    BitDP dp(cap, covered);
+    std::unique_ptr<int[]> parent;
+    if constexpr (restore)
+        if (covered < cap) parent.reset(new int[cap + 1]);
+
+    auto recover = [&](int s) {
+        if constexpr (restore) {
+            // 同値の束は連続して処理する。新たに s が作れれば s-x も作れる。
+            while (s > covered) {
+                auto& q = groups[parent[s]];
+                ++q.used;
+                s -= q.x;
+            }
+            for (int j = first - 1; j >= 0 && s; --j) {
+                auto& q = groups[j];
+                q.used = std::min(q.count, s / q.x);
+                s -= q.used * q.x;
+            }
+        }
+    };
+    bool done = false;
+    for (int i = first; !done && i < m && covered < cap; ++i) {
+        const auto& q = groups[i];
+        if (dp.right == (cap >> 6) + 1 && (dp.left << 6) <= q.x) break;
+        const int count = std::min(q.count, cap / q.x);
+        for (int used = 0; used < count; ) {
+            const int take = std::min(used + 1, count - used);
+            dp.shift<restore>(q.x * take, i, parent.get());
+            used += take;
+            if constexpr (!list) {
+                if (dp.bits.test(goal)) {
+                    done = true;
+                    break;
+                }
+                if (cut < m && i < cut && dp.bits.test(residual)) {
+                    recover(residual);
+                    if constexpr (restore) {
+                        int rest = goal - residual;
+                        for (int j = m - 1; j >= cut; --j) {
+                            auto& r = groups[j];
+                            r.used = std::min(r.count, rest / r.x);
+                            rest -= r.used * r.x;
+                        }
+                    }
+                    return success();
+                }
             }
         }
     }
-    if constexpr (query == Query::All) {
-        dp.resize(limit + 1);
-        return dp;
+    if constexpr (list) {
+        return dp.finish(limit, g, sum);
     } else if constexpr (query == Query::Max) {
-        return dp.find_last() * g;
-    } else if constexpr (query == Query::Exists) {
-        return dp.size() > limit && dp.test(limit);
+        // 未使用ビットは find_last / find_next の範囲外に戻す。
+        dp.trim();
+        if (!complement) return dp.bits.find_last() * g;
+        int x = dp.bits.find_next(goal - 1);
+        return int((sum - (x < 0 ? beyond : x)) * g);
+    } else if constexpr (restore) {
+        if (!dp.bits.test(goal)) return std::vector<int>{};
+        recover(goal);
+        return indices();
     } else {
-        std::vector<int> ans;
-        if (dp.size() <= limit || !dp.test(limit)) return ans;
-        // x の束は連続して処理し、0..count 個をすべて表せる。
-        // 初めて s を作れたとき s-x も作れるので、1 個ずつさかのぼれる。
-        std::fill(freq.begin(), freq.end(), 0);
-        while (limit > 0) {
-            const int x = parent[limit];
-            ++freq[x];
-            limit -= x;
-        }
-        for (int i = 0; i < int(a.size()); ++i) {
-            const int x = value(a[i]);
-            if (freq[x] > 0) {
-                ans.push_back(i);
-                --freq[x];
-            }
-        }
-        return ans;
+        return dp.bits.test(goal);
     }
 }
 

@@ -10,8 +10,11 @@
 #include <utility>
 #include <vector>
 
+namespace subset_sum_detail { struct BitDP; }
+
 // 添字 0 が最下位。最後の語の未使用部分は常に 0 に保つ。
 class DynamicBitset {
+    friend struct subset_sum_detail::BitDP;
     using Word = std::uint64_t;
     static constexpr Word full = ~Word(0);
     int n_ = 0;

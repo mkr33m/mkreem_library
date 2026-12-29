@@ -16,7 +16,7 @@ static void witness(const vector<T>& a, int t, bool possible) {
     if (!possible) return;
     int last = -1;
     for (int i : ids) {
-        check(last < i && i < int(a.size()) && static_cast<unsigned long long>(a[i]) <= unsigned(t));
+        check(last < i && i < int(a.size()) && a[i] != 0 && static_cast<unsigned long long>(a[i]) <= unsigned(t));
         t -= int(a[i]);
         last = i;
     }
@@ -39,8 +39,31 @@ static void verify(const vector<T>& a, int limit) {
         check(dp[t] == ok[t]);
         witness(a, t, ok[t]);
         if (ok[t]) best = t, ++count;
+        check(subset_sum_max(a, t) == best);
     }
     check(dp.count() == count && subset_sum_max(a, limit) == best);
+}
+
+template<class T = int>
+static void compare_dp(const vector<T>& a, int limit) {
+    vector<unsigned char> ok(limit + 1);
+    ok[0] = 1;
+    for (auto v : a) {
+        if (!v || static_cast<unsigned long long>(v) > unsigned(limit)) continue;
+        for (int s = limit; s >= int(v); --s) ok[s] |= ok[s - int(v)];
+    }
+    const auto dp = subset_sum(a, limit);
+    check(dp.size() == limit + 1);
+    int count = 0, best = 0;
+    for (int t = 0; t <= limit; ++t) {
+        check(dp[t] == bool(ok[t]));
+        if (ok[t]) best = t, ++count;
+        if (t == limit || t + 1 == limit || t == limit / 2 || t % 1024 == 63) {
+            witness(a, t, ok[t]);
+            check(subset_sum_max(a, t) == best);
+        }
+    }
+    check(dp.count() == count);
 }
 
 template<class Error>
@@ -79,6 +102,23 @@ int main() {
     // 17 の束を 1, 2, 4, 3 個に分けて複数の 64 bit 語をまたぐ。
     verify({17, 17, 17, 17, 17, 19, 17, 17, 17, 17, 17}, 189);
     verify({790, 808, 109, 0}, 1680);
+    compare_dp<unsigned long long>({0, ULLONG_MAX, 64, 1, 10000, 1, 0, 65, 128}, 258);
+    verify({6, 10, 21}, 32);
+    verify({18, 30, 48}, 89);
+    compare_dp({1, 2, 4, 8, 16, 32, 64, 129, 130, 257, 512, 513, 1024, 2047}, 4096);
+    compare_dp({16385, 16385, 16385, 16385, 32767, 32768, 63, 64, 65}, 65537);
+    check(subset_sum(vector<int>(1000, 500001), 1000000).count() == 2);
+    witness(vector<int>{INT_MAX - 9, 7, 4, 0, INT_MAX}, INT_MAX - 2, true);
+    for (int rep = 0; rep < 240; ++rep) {
+        vector<int> a(30 + rng() % 35);
+        int sum = 0;
+        for (int& v : a) {
+            v = rep % 2 ? int(rng() % 256) : 64 * int(rng() % 5) + int(rng() % 3);
+            sum += v;
+        }
+        const int t = rep % 3 ? sum - int(rng() % 260) : sum / 2;
+        if (t > 0) compare_dp(a, t);
+    }
     const vector<int> many(100000, 3);
     witness(many, 299997, true);
     witness(many, 300003, false);
