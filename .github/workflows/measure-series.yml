@@ -1,0 +1,46 @@
+name: Check instruction sets
+on:
+  push:
+    branches: [measure/series-observe]
+    paths: ['.github/workflows/measure-series.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Run comparisons
+        run: |
+          set -eu
+          lscpu | grep -E 'Model name:|Flags:'
+          python3 - <<'PY'
+          import time, urllib.parse, json, http.client, re, collections
+          def get(path, **params):
+              url = "/" + path + (("?" + urllib.parse.urlencode(params)) if params else "")
+              for n in range(4):
+                  time.sleep(.16+n*2)
+                  con = http.client.HTTPSConnection("v3.api.judge.yosupo.jp", timeout=20)
+                  try:
+                      con.request("GET",url)
+                      r=con.getresponse()
+                      if r.status==200: return json.loads(r.read())
+                  except (OSError,http.client.HTTPException,ValueError): pass
+                  finally: con.close()
+              raise RuntimeError("Query unavailable")
+          def ms(v): return round(v["time"]*1000)
+          def detail(v): return get("submissions/"+str(v["id"]))
+          def top(p,limit=1000,skip=0): return get("submissions",problem=p,status="AC",order="+time",limit=limit,skip=skip)
+          names=["inv_of_formal_power_series","log_of_formal_power_series","sqrt_of_formal_power_series","pow_of_formal_power_series","exp_of_formal_power_series","polynomial_taylor_shift","division_of_polynomials","product_of_polynomial_sequence"]
+
+          for p in names:
+              a=top(p,25)["submissions"]
+              print("TOP",p,[(ms(t),t['lang']) for t in a if t["is_latest"]][:8])
+              o=next(t for t in a if t['lang']=='cpp')
+              s=detail(o)['source'].lower()
+              print("STYLE",p,[(w,s.count(w)) for w in ["_mm256","_mm512","ifma","pclmul","avx512","avx2","fma","mmap","madvise","thread","radix8","radix4","block_size","transpose","split","montgomery","fft","ntt","karatsuba","schoolbook","butterfly"] if w in s])
+          PY
