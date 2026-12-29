@@ -521,40 +521,45 @@ class Ntt {
         }
     }
     // 各分割で X^(2h) - w² を X^h ± w に分け、逆順の合成で 2 倍になる。
-    template<bool Reuse>
-    CONVOLUTION_AVX2 static void chunks(U* a, U* b, int n, int k, const Factor* r) {
+    template<bool Reuse, bool Tree = false, bool Cached = false>
+    CONVOLUTION_AVX2 static void chunks(U* a, U* b, int n, int k, const Factor* r, U* save = nullptr) {
         if (n > 4096) {
             int h = n / 4;
-            if (k == 0) {
-                first(a, a, h, r[1]);
-                if (!Reuse && a != b) first(b, b, h, r[1]);
-            } else {
-                four<false>(a, h, k, r);
-                if (!Reuse && a != b) four<false>(b, h, k, r);
+            if constexpr (!Cached) {
+                if (k == 0) {
+                    first(a, a, h, r[1]);
+                    if (!Reuse && a != b) first(b, b, h, r[1]);
+                } else {
+                    four<false>(a, h, k, r);
+                    if (!Reuse && a != b) four<false>(b, h, k, r);
+                }
             }
-            for (int i = 0; i < 4; ++i) chunks<Reuse>(a + i * h, b + i * h, h, 4 * k + i, r);
+            for (int i = 0; i < 4; ++i)
+                chunks<Reuse, Tree, Cached>(a + i * h, b + i * h, h, 4 * k + i, r, Tree ? save + i * h : nullptr);
             if (k == 0) merge_zero<false>(a, h, r[1].negative());
             else four<true>(a, h, mirror(k), r);
             return;
         }
         // log2(n/8) が奇数なら 2 分割を 1 回だけ使う。
         const bool odd = (__builtin_ctz(n) & 1) == 0;
-        if (odd) {
-            layer<false>(a, n / 2, r[k]);
-            if (!Reuse && a != b) layer<false>(b, n / 2, r[k]);
-        }
-        for (int h = n / (odd ? 8 : 4); h > 8; h /= 4) {
-            int t = k * (n / (4 * h));
-            for (int i = 0; i < n; i += 4 * h, ++t) {
-                four<false>(a + i, h, t, r);
-                if (!Reuse && a != b) four<false>(b + i, h, t, r);
+        if constexpr (!Cached) {
+            if (odd) {
+                layer<false>(a, n / 2, r[k]);
+                if (!Reuse && a != b) layer<false>(b, n / 2, r[k]);
             }
-        }
-        // 最終段で係数を [0, P) に戻し、直接積でメモリから 1 項ずつブロードキャストする。
-        int p = k * (n / 32);
-        for (int i = 0; i < n; i += 32, ++p) {
-            if (a != b) four<false, true>(a + i, 8, p, r);
-            if constexpr (!Reuse) four<false, true>(b + i, 8, p, r);
+            for (int h = n / (odd ? 8 : 4); h > 8; h /= 4) {
+                int t = k * (n / (4 * h));
+                for (int i = 0; i < n; i += 4 * h, ++t) {
+                    four<false>(a + i, h, t, r);
+                    if (!Reuse && a != b) four<false>(b + i, h, t, r);
+                }
+            }
+            // 最終段で係数を [0, P) に戻し、直接積でメモリから 1 項ずつブロードキャストする。
+            int p = k * (n / 32);
+            for (int i = 0; i < n; i += 32, ++p) {
+                if (a != b) four<false, true>(a + i, 8, p, r);
+                if constexpr (!Reuse) four<false, true>(b + i, 8, p, r);
+            }
         }
         int t = k * (n / 16);
         for (int i = 0; i < n; i += 16, ++t) {
@@ -564,7 +569,15 @@ class Ntt {
             leaf(a + i + 8, b + i + 8, _mm256_sub_epi32(_mm256_set1_epi32(P), w),
                  _mm256_xor_si256(_mm256_set1_epi32(-1), q));
         }
-        p = k * (n / 32);
+        if constexpr (Tree) {
+            // 葉の積は 2^(-32) 倍のまま両経路に使い、倍率は全体で補正する。
+            const V p = _mm256_set1_epi32(P);
+            for (int i = 0; i < n; i += 8) {
+                V x = get(a + i);
+                put(save + i, _mm256_min_epu32(x, _mm256_sub_epi32(x, p)));
+            }
+        }
+        int p = k * (n / 32);
         for (int i = 0; i < n; i += 32, ++p) four<true>(a + i, 8, mirror(p), r);
         for (int h = 32; h <= n / 4; h *= 4) {
             int j = k * (n / (4 * h));
@@ -633,48 +646,86 @@ public:
         static thread_local std::vector<Factor> saved;
         return saved;
     }
+    static Factor* factors(int n, std::vector<Factor>& temp) {
+        // r[k] はブロック番号 k のビット反転順の根。
+        static constexpr auto base = [] {
+            std::array<U, 28> table{};
+            for (int i = 0; i < 28 && (P - 1) % (4u << i) == 0; ++i)
+                table[i] = power(G, (P - 1) / (4u << i), P);
+            return table;
+        }();
+        // 根の順序は変換長によらない。法・スレッドごとに約 512 KiB まで再利用。
+        auto& storage = n <= (1 << 20) ? factor_storage() : temp;
+        const int start = std::max(1, int(storage.size()) - 2);
+        if (start < n / 16) storage.resize(n / 16 + 2);
+        Factor* r = storage.data() + 2;
+        if (start == 1) r[0] = Factor(1);
+        for (int j = start, k = __builtin_ctz(start); j < n / 16; j *= 2, ++k) {
+            U z = base[k];
+            if (j >= 16) extend(r, j, z);
+            else {
+                for (int i = 0; i < j; ++i) r[i + j] = Factor(W(r[i].w) * z % P);
+            }
+        }
+        r[-1] = Factor(P - 1);
+        r[-2] = r[1];
+        return r;
+    }
+    // 次の段の前半は今回と同じ評価点。正変換を繰り返さないよう葉の積を残す。
+    CONVOLUTION_AVX2 static void join_tree(U* a, int d) {
+        const Factor s(P - (P - 1) / (d / 4));
+        V sw = _mm256_set1_epi32(s.w), sq = _mm256_set1_epi32(s.q);
+        for (int i = 0; i < d; i += 8)
+            finish(a + i, d, get(a + d + 1 + i), get(a + i), sw, sq);
+    }
 #endif
+    // a は 2*z+1 項、b は z+1 項以上で重ならない。z >= 128。
+    static void tree_product(U* a, U* b, int z, int n, int m, bool cached) {
+#ifdef CONVOLUTION_AVX2
+        const int d = z / 2;
+        std::vector<Factor> temp;
+        auto r = factors(z, temp);
+        constexpr U inv_r = power((W(1) << 32) % P, P - 2, P);
+        const U top = n + m - 1 > z ? W(a[d]) * b[d] % P * inv_r % P : 0;
+        // x^z - 1 を x^d - 1 と x^d + 1 に分け、最高次の符号だけを変える。
+        auto prepare = [&](U* v, int len) {
+            U hi = len > d ? v[d] : 0;
+            if (len < d) std::fill(v + len, v + d, 0u);
+            if (!cached) {
+                std::copy_n(v, d, v + d + 1);
+                U t = v[0] + hi;
+                v[d + 1] = t >= P ? t - P : t;
+            }
+            v[0] = (v[0] < hi ? v[0] + P : v[0]) - hi;
+        };
+        prepare(a, n);
+        prepare(b, m);
+        if (cached)
+            chunks<false, true, true>(a + d + 1, b + d + 1, d, 0, r, a + z + 1);
+        else
+            chunks<false, true>(a + d + 1, b + d + 1, d, 0, r, a + z + 1);
+        chunks<false, true>(a, b, d, 1, r, a + z + 1 + d);
+        join_tree(a, d);
+        a[z] = top;
+        a[0] = (a[0] < top ? a[0] + P : a[0]) - top;
+#else
+        (void)a;
+        (void)b;
+        (void)z;
+        (void)n;
+        (void)m;
+        (void)cached;
+#endif
+    }
     // b は積の後に正変換が残る。Reuse なら同じ長さの変換済みの b を渡す。
     // High なら上半分のみを a[0..n/2) に返す。
-    template<bool Reuse = false, bool High = false, bool Leading = false>
+    template<bool Reuse = false, bool High = false>
     static void fused(U* a, U* b, int n, int na, int nb,
                       const U* src_a = nullptr, const U* src_b = nullptr) {
 #ifdef CONVOLUTION_AVX2
         if constexpr (Simd && P < (1u << 30)) {
-            // r[k] はブロック番号 k のビット反転順の根。
-            static constexpr auto base = [] {
-                std::array<U, 28> table{};
-                for (int i = 0; i < 28 && (P - 1) % (4u << i) == 0; ++i)
-                    table[i] = power(G, (P - 1) / (4u << i), P);
-                return table;
-            }();
-            // 根の順序は変換長によらない。法・スレッドごとに約 512 KiB まで再利用。
             std::vector<Factor> temp;
-            auto& storage = n <= (1 << 20) ? factor_storage() : temp;
-            const int start = std::max(1, int(storage.size()) - 2);
-            if (start < n / 16) storage.resize(n / 16 + 2);
-            Factor* r = storage.data() + 2;
-            if (start == 1) r[0] = Factor(1);
-            for (int j = start, k = __builtin_ctz(start); j < n / 16; j *= 2, ++k) {
-                U z = base[k];
-                if (j >= 16) extend(r, j, z);
-                else {
-                    for (int i = 0; i < j; ++i) r[i + j] = Factor(W(r[i].w) * z % P);
-                }
-            }
-            r[-1] = Factor(P - 1);
-            r[-2] = r[1];
-            const U la = Leading ? a[n / 2] : 0, lb = Leading ? b[n / 2] : 0;
-            if constexpr (Leading) na = nb = n / 2;
-            // x^(n/2) は前半の点で 1、後半の点で -1。先頭の分割後に最高次だけ足す。
-            auto adjust = [&](U* x, U v, int step) {
-                for (int i = 0; i < n; i += step) {
-                    U w = x[i];
-                    if (w >= 2 * P) w -= 2 * P;
-                    w += i < n / 2 ? v : P - v;
-                    x[i] = w >= 2 * P ? w - 2 * P : w;
-                }
-            };
+            Factor* r = factors(n, temp);
             if (!High && eight(n, Reuse ? na : std::max(na, nb))) {
                 const int h = n / 8;
                 if (src_a) first_eight<true>(a, src_a, h, r);
@@ -682,10 +733,6 @@ public:
                 if (!Reuse && a != b) {
                     if (src_b) first_eight<true>(b, src_b, h, r);
                     else first_eight<false>(b, b, h, r);
-                }
-                if constexpr (Leading) {
-                    adjust(a, la, h);
-                    adjust(b, lb, h);
                 }
                 for (int i = 0; i < 8; ++i)
                     chunks<Reuse>(a + i * h, b + i * h, h, i, r);
@@ -701,10 +748,6 @@ public:
             };
             begin(a, src_a, na);
             if (!Reuse && a != b) begin(b, src_b, nb);
-            if constexpr (Leading) {
-                adjust(a, la, h);
-                adjust(b, lb, h);
-            }
             for (int i = 0; i < 4; ++i)
                 chunks<Reuse>(a + i * h, b + i * h, h, i, r);
             merge_zero<true, High>(a, h, r[1].negative());

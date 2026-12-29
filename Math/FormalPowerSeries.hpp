@@ -739,6 +739,7 @@ public:
         static constexpr U p = convolution_detail::FixedMod<M>::value;
         std::array<V, 32> bins;
         std::array<int, 32> sizes{};
+        std::array<bool, 32> cached{};
         V a;
         M scalar = 1;
         bool empty_factor = false;
@@ -798,6 +799,7 @@ public:
 
         // 次数が (2^(j-1), 2^j] の積 2 個を掛けると必ず次の段に移る。
         void carry(int n) {
+            int saved = 0;
             if constexpr (batch) n = complete(n);
             int j = n == 2 ? 0 : 32 - __builtin_clz(unsigned(n - 2));
             for (; sizes[j]; ++j) {
@@ -806,6 +808,8 @@ public:
                 constexpr U cap = convolution_detail::capacity<p>;
                 const int len = convolution_detail::length(n, m, std::max(1u << 24, cap));
                 sizes[j] = 0;
+                const bool reuse = saved && cached[j];
+                saved = 0;
                 if constexpr (p && p < (1u << 30)) {
                     if (j == 0) {
                         ensure(a, 3);
@@ -844,17 +848,22 @@ public:
                         using Ntt = convolution_detail::Ntt<p>;
                         const int z = 2 << j;
                         if (U(z) <= cap && Ntt::can_fuse(z)) {
+                            if (z <= (1 << 20)) {
+                                ensure(a, 2 * z + 1);
+                                ensure(b, z + 1);
+                                Ntt::tree_product(a.data(), b.data(), z, n, m, reuse);
+                                n = len;
+                                scalar *= M::raw((W(1) << 32) % p);
+                                saved = 2 * z + 1;
+                                continue;
+                            }
                             ensure(a, z + 1);
                             ensure(b, z);
                             // 次数和が z のとき、定数項に折り返す最高次係数を分離する。
                             const U high = len > z ? W(a[n - 1]) * b[m - 1] % p : 0;
-                            if (len > z) {
-                                Ntt::template fused<false, false, true>(a.data(), b.data(), z, n, m);
-                            } else {
-                                std::fill(a.data() + n, a.data() + (n <= z / 2 ? z / 2 : z), 0);
-                                std::fill(b.data() + m, b.data() + (m <= z / 2 ? z / 2 : z), 0);
-                                Ntt::fused(a.data(), b.data(), z, n, m);
-                            }
+                            std::fill(a.data() + n, a.data() + (n <= z / 2 ? z / 2 : z), 0);
+                            std::fill(b.data() + m, b.data() + (m <= z / 2 ? z / 2 : z), 0);
+                            Ntt::fused(a.data(), b.data(), z, n, m);
                             if (len > z) {
                                 a[z] = high;
                                 a[0] = (a[0] < high ? a[0] + p : a[0]) - high;
@@ -870,8 +879,10 @@ public:
                 else a = ::convolution_mod(a, b, M::mod());
                 n = len;
             }
-            ensure(bins[j], n);
-            std::copy_n(a.data(), n, bins[j].data());
+            cached[j] = saved != 0;
+            int words = saved ? saved : n;
+            ensure(bins[j], words);
+            std::copy_n(a.data(), words, bins[j].data());
             sizes[j] = n;
         }
 
