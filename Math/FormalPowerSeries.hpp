@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -57,9 +58,11 @@ class Products {
     }
 
     // 自前の固定法 ModInt なら連続した係数を NTT の初段で直接読める。
-    using Source = std::conditional_t<modular::detail::native<M> && mod, M, U>;
+    static constexpr bool direct = modular::detail::native<M> && mod &&
+        sizeof(M) == sizeof(U) && std::is_trivially_copyable_v<M>;
+    using Source = std::conditional_t<direct, M, U>;
     static const Source* input(U* dst, const V& src, int n) {
-        if constexpr (modular::detail::native<M> && mod) {
+        if constexpr (direct) {
             if (int(src.size()) >= n) return src.data();
         }
         load(dst, src, n);
@@ -135,6 +138,7 @@ class Products {
     }
 
 public:
+    static bool can_split(int m, int k) { return fast(m, k); }
     void prepare(int n, int lanes = 2) {
         if constexpr (cap) {
             if (n >= 4096 && unsigned(n) <= cap && Ntt::can_fuse(n)) {
@@ -164,18 +168,40 @@ public:
     }
 
     // 商の前半と後半で分母の逆数 h の変換を共用する。
-    bool quotient(const V& a, const V& b, const V& h, V& q, int m, int k) {
+    // Derivative では分子が Da = x*a'。係数を使う位置で作り、微分の配列を省く。
+    template<bool Derivative = false>
+    bool quotient(const V& a, const V& b, const V& h, V& q, int m, int k, M scale = M(1)) {
         if (!fast(m, k)) return false;
         reserve(2 * m, 3);
-        Ntt::template fused<false, false, true, Source>(x, y, 2 * m, m, m, input(x, a, m), input(y, h, m));
-        q.resize(m + k);
-        for (int i = 0; i < m; ++i) q[i] = M::raw(x[i]);
+        auto numerator = [&](int i) {
+            if (i >= int(a.size())) return M(0);
+            if constexpr (Derivative) return a[i] * M::raw(i);
+            else return a[i];
+        };
+        const Source* left = nullptr;
+        if constexpr (Derivative) {
+            for (int i = 0; i < m; ++i) x[i] = numerator(i).val();
+        } else left = input(x, a, m);
+        Ntt::template fused<false, false, true, Source>(x, y, 2 * m, m, m, left, input(y, h, m));
+        // log は逆数表に、pow は定数倍した結果を直接書き出す。
+        auto write = [&](int start, int len) {
+            for (int i = 0; i < len; ++i) {
+                M v = M::raw(x[i]);
+                if constexpr (Derivative) v *= scale == M(0) ? q[start + i] : scale;
+                q[start + i] = v;
+            }
+        };
+        if constexpr (Derivative) {
+            if (scale == M(0)) q = inverse_table<M>(m + k - 1);
+            else q.resize(m + k);
+        } else q.resize(m + k);
+        write(0, m);
         Ntt::template fused<false, true, false, Source>(x, tmp, 2 * m, m, 2 * m, nullptr, input(tmp, b, 2 * m));
         for (int i = 0; i < k; ++i)
-            x[i] = ((m + i < int(a.size()) ? a[m + i] : M(0)) - M::raw(x[i])).val();
+            x[i] = (numerator(m + i) - M::raw(x[i])).val();
         std::fill(x + k, x + m, 0u);
         Ntt::template fused<true, false, true>(x, y, 2 * m, m, m);
-        for (int i = 0; i < k; ++i) q[m + i] = M::raw(x[i]);
+        write(m, k);
         return true;
     }
 
@@ -353,6 +379,16 @@ class FormalPowerSeries : public std::vector<Mint> {
         auto t = work.part(r, h, n - m);
         q.insert(q.end(), t.begin(), t.end());
         return q;
+    }
+
+    // scale が 0 なら log、そうでなければ scale * D(log f) を求める。
+    bool dense_log(F& q, int n, Products& work, M scale) const {
+        int m = 1;
+        while (m < n - m) m *= 2;
+        if (!work.can_split(m, n - m)) return false;
+        work.prepare(n, 3);
+        F h = inverse(m, work);
+        return work.template quotient<true>(*this, *this, h, q, m, n - m, scale);
     }
 
     // D = x d/dx として、Dg = d*g, g[0] = c を解く。
@@ -565,6 +601,12 @@ public:
         assert(0 <= n && n <= M::mod());
         if (!n) return {};
         assert(coeff(0) == M(1));
+        Terms terms;
+        if (n >= 128 && !sparse(n, 32, terms)) {
+            Products work;
+            F q;
+            if (dense_log(q, n, work, M(0))) return q;
+        }
         F d(std::min(n, len()) - 1);
         for (int i = 1; i <= d.len(); ++i) d[i - 1] = (*this)[i] * M::raw(i);
         return d.div(*this, n - 1).integral();
@@ -630,10 +672,13 @@ public:
             return std::move(y) << shift;
         }
         Products work;
-        F d(std::min(size, a.len()));
+        F d;
         const M exponent = k;
-        for (int i = 1; i < d.len(); ++i) d[i] = (exponent * M::raw(i)) * a[i];
-        d = d.divide(a, size, work);
+        if (exponent == M(0) || !a.dense_log(d, size, work, exponent)) {
+            d.resize(std::min(size, a.len()));
+            for (int i = 1; i < d.len(); ++i) d[i] = (exponent * M::raw(i)) * a[i];
+            d = d.divide(a, size, work);
+        }
         return solve_dense(d, a[0].pow(k), size, work) << shift;
     }
     F pow(long long k) const { return pow(k, len()); }
@@ -772,7 +817,7 @@ public:
             for (int i = 0; i <= 2 * D; ++i) x[i] = t[i] % p;
         }
 
-        // 一次因子は 32 個ずつ平衡木でまとめる。余りは小さい積の次数をそろえるのに使う。
+        // 一次因子は平衡木でまとめる（通常 32 個、AVX2 では 64 個ずつ 4 組）。余りは小さい積の次数をそろえるのに使う。
         static constexpr bool batch = p && p <= 1000000007;
         std::array<U, 512> linears{};
         int count = 0;
@@ -850,6 +895,7 @@ public:
                     if (count < 256) return;
                     count = 0;
                     four_products(linears.data());
+                    // 64 個の積 4 組で計 252 回の Montgomery 還元を行った分を戻す。
                     constexpr U restore = convolution_detail::power((W(1) << 32) % p, 252, p);
                     scalar *= M::raw(restore);
                     for (int j = 0; j < 4; ++j) {

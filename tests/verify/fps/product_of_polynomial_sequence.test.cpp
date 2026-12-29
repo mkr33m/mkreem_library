@@ -2,12 +2,14 @@
 #include "../../../Math/FormalPowerSeries.hpp"
 #include "io.hpp"
 #include <cstdlib>
+#include <memory>
 
 int main() {
     SeriesIO io;
     int n;
     if (!io.stream.read(n)) return 1;
     Poly::Product acc;
+    // 各因子の次数と定数項に 2n 語、それ以外の係数は次数の総和（上限 500000）だけ必要。
     std::unique_ptr<std::uint32_t[]> raw(new std::uint32_t[2 * n + 500000]);
     int pos = 0, end = 0;
     // 未読の各多項式には次数と定数項が必ずあるので、その分まで一括で読む。
