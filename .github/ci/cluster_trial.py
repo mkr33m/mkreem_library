@@ -68,8 +68,8 @@ def time_all(exes,files,repeat=3):
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
 
 
-ids=[0,1]
-opts=["p2","pbranchless","p6","p7","p8","on4","on5"]
+ids=[2]
+opts=["f0","f2","f4","f5","f6"]
 fs={i:pool.submit(gen,i) for i in ids}
 basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
 for i in ids:
@@ -89,3 +89,11 @@ for i in ids:
     files=fs[i].result()
     for job in pending.values():job.result()
     time_all(exes,files,3)
+
+for src,dest in [('on5','LinkCutTree'),('pbranchless','OfflineDynamicTreePath'),('f6','OfflineDynamicForestSum')]:
+    Path('DataStructure/'+dest+'.hpp').write_text(Path(src+'.hpp').read_text())
+for name in ['link_cut_tree','offline_dynamic_tree']:
+    print(name)
+    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-O2','tests/'+name+'.cpp','-o',w/'test'],check=True)
+    subprocess.run([w/'test'],check=True)
+    print('ok')
