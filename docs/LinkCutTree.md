@@ -406,7 +406,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 ### 部分木と連結成分
 
 - `subtree_prod(r, v)` は、`r` を根としたとき、`v` と、`v` から見て `r` と反対側にある頂点の値の積です。頂点 `p` が `v` に隣り合うなら、`subtree_prod(p, v)` は、`p` と `v` を結ぶ辺を外したときの `v` 側の連結成分の積になります。`subtree_prod(v, v)` は `component_prod(v)` と同じです。
-- `edge_side_prod(p, v)` は、`p` と `v` を結ぶ辺を外したときの `v` 側の連結成分の積です。`subtree_prod(p, v)` と同じ値ですが、根を変えません。`p` と `v` が隣り合うことが必要で、`assert` で検査します（`NDEBUG` では結果が不定です）。`edge_side_prod(v, p)` は `p` 側の積で、2 つの和が `component_prod(v)` になります。
+- `edge_side_prod(p, v)` は、`p` と `v` を結ぶ辺を外したときの `v` 側の連結成分の積です。`subtree_prod(p, v)` と同じ値ですが、根を変えません。`p` と `v` が隣り合うことが必要で、`assert` で検査します（`NDEBUG` を定義すると検査されず、隣り合わない `p`, `v` を渡したときの結果は保証されません）。`edge_side_prod(v, p)` は `p` 側の積で、両側の 2 つの積を `op` で結合した値が `component_prod(v)` になります（一般の可換群で成り立つ関係で、加算に限りません）。
 - `component_prod(v)` は、`v` を含む木の全頂点の積です。引数は 1 つで、根にも向きにも依存しません。
 - 部分木・連結成分の積は、逆元のある可換群（`inverse` を指定した型）でだけ使えます。`inverse` を指定するには `Commutative = true` が必要です（`static_assert`）。
 - 部分木の全頂点への作用は扱えません。作用は経路だけです。作用つきの型に `inverse` を足すと、経路への作用の後でも、部分木・連結成分の積が正しく求まります。
