@@ -275,6 +275,16 @@ int main() {
         assert(unit.log(n) == unit.diff().div(unit, n - 1).integral());
         assert(unit.pow(31, n) == (unit.log(n) * 31).exp(n));
     }
+    // exp の逆数更新で次に必要な項数が m/2 をまたぐ位置。
+    for (int n : {447, 448, 449, 895, 896, 897, 1791, 1792, 1793, 3585}) {
+        F f(n);
+        for (auto& x : f) x = rng();
+        f[0] = 0;
+        auto y = f.exp();
+        assert(y[0] == 1 && y.diff() == f.diff().mul_trunc(y, n - 1));
+        f[0] = 5;
+        assert(f.pow(33) == f.pow(32).mul_trunc(f, n));
+    }
     F dense(16385);
     for (auto& x : dense) x = rng();
     dense[0] = 0;
