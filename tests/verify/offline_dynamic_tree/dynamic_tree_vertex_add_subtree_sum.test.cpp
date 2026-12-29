@@ -30,5 +30,6 @@ int main() {
             tree.query_subtree_sum(v, u);
         }
     }
-    for (auto x : tree.solve()) io.write(x);
+    auto ans = tree.solve();
+    if (!ans.empty()) io.write_range(ans, '\n');
 }
