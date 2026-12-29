@@ -1,0 +1,112 @@
+name: Check shared transform boundaries
+on:
+  push:
+    branches: [measure/fps-timings]
+    paths: ['.github/workflows/measure-series.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Run comparisons
+        run: |
+          lscpu | grep 'Model name'
+          set -eu
+          g++ -std=c++17 -O2 -Wall -Wextra -I. tests/formal_power_series.cpp -o check
+          ./check
+          clang++ -std=c++17 -O2 -I. -march=x86-64-v4 -fsyntax-only tests/formal_power_series.cpp
+          echo OK native
+          g++ -std=c++17 -I. -O2 -DCONVOLUTION_PORTABLE -DMODINT_PORTABLE tests/formal_power_series.cpp -o portable
+          ./portable
+          echo OK portable
+          clang++ -std=c++17 -I. -march=native -O1 -fsanitize=address,undefined -fno-sanitize-recover=all tests/formal_power_series.cpp -o sanitize
+          ./sanitize
+          echo OK sanitizer
+          cat > big.cpp <<'CPP'
+          #include "Math/FormalPowerSeries.hpp"
+          #include <cassert>
+          #include <random>
+          int main() {
+              using F = FPS<>;
+              const int d = 1 << 18;
+              F g(d+1);
+              g[0] = g[d] = 1;
+              F r = F::product(std::vector<F>(8,g));
+              int a[] = {1,8,28,56,70,56,28,8,1};
+              assert(r.size() == 8*d+1);
+              for(int i = 0; i <= 8*d; ++i) assert(r[i] == (i % d ? 0 : a[i/d]));
+              std::mt19937 rnd(127);
+              for(int n: {393215,393216,393217,429249,500000,524287,524288,524289,786433}) {
+                  F f(n);
+                  for (auto &x: f) x=rnd();
+                  f[0]=1;
+                  assert(f.log().exp() == f);
+                  assert(f.pow(33)==f.pow(32).mul_trunc(f,n));
+              }
+          }
+          CPP
+          g++ -std=c++17 -O2 -march=native -I. big.cpp -o big
+          ./big
+          echo OK large
+          set -eu
+          cat > mixed.cpp <<'CPP'
+          #include "Math/FormalPowerSeries.hpp"
+          #include <random>
+          #include <cassert>
+          #include <cstdio>
+          std::mt19937 rng(5353141);
+          template<int P>
+          void check() {
+              using M=StaticModInt<P>;
+              using F=FPS<M>;
+              for(int rep=0; rep<8; ++rep) {
+                  typename F::Product acc;
+                  int deg=0;
+                  M at[6]={1,1,1,1,1,1};
+                  for(int i=0;i<3500;++i) {
+                      int d=1;
+                      if(rep && rng()%10<2) d=1+(rng()%(rep<4?9:260));
+                      F t(d+1);
+                      for(auto& x:t) x=rng();
+                      if(rep==2 || rep==5) t.back()=-1;
+                      if(rep==0 || P<100) { t[0]=1; t.back()=1; }
+                      for(int j=0;j<6;++j) at[j]*=t.eval(j);
+                      deg+=d;
+                      acc.push(t);
+                      if(i%751==251 || i==3499) {
+                          auto a=acc.finish();
+                          assert(int(a.size())==deg+1);
+                          for(int j=0;j<6;++j) assert(a.eval(j)==at[j]);
+                      }
+                  }
+              }
+              if constexpr(P>5000) {
+                  for(int n=128;n<4096;n+=1+rng()%17) {
+                      F f(33+rng()%(n+20));
+                      for(auto& x:f)x=rng();
+                      f[0]=1;
+                      auto l=f.log(n);
+                      assert(l.diff().mul_trunc(f,n-1)==f.diff().pre(n-1));
+                      assert(l.exp(n)==f.pre(n));
+                      auto b=f.pow(19,n);
+                      auto a=f.pre(n);
+                      auto y=a.mul_trunc(a,n).mul_trunc(a,n);
+                      for(int i=0;i<4;++i)a=a.mul_trunc(a,n);
+                      assert(b==y.mul_trunc(a,n));
+                  }
+              }
+              printf("OK mod %d\n",P);
+          }
+          int main(){
+              check<2>();check<3>();check<257>();check<65537>();
+              check<469762049>();check<998244353>();check<1000000007>();check<1004535809>();
+          }
+          CPP
+          g++ -march=native -std=c++17 -O2 -I. mixed.cpp -o mixed
+          ./mixed
