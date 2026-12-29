@@ -26,47 +26,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -u - <<'PY'
-          import urllib.request, urllib.parse, time, json
-          host = "https://v3.api.judge.yosupo.jp"
-          name = "min_plus_convolution_convex_convex"
-          def get(path, **params):
-              url = host + path + ("?" + urllib.parse.urlencode(params) if params else "")
-              for tries in range(3):
-                  try:
-                      with urllib.request.urlopen(url, timeout=20) as f:
-                          return json.load(f)
-                  except Exception:
-                      if tries == 2: raise
-                      time.sleep(3)
-          def page(skip=0, limit=1000):
-              return get("/submissions", problem=name, status="AC", order="+time", limit=limit, skip=skip)
-          
-          p=page(limit=20)
-          print('TOP',p['count'],[(e['id'],e['time']) for e in p['submissions']])
-          for e in p['submissions'][:4]:
-              z=get('/submissions/'+str(e['id']))
-              print("PUBLIC",e['id'],z.keys(),[(c.get('case'),c.get('time')) for c in z.get('case_results',[]) if c['time']>=0.006])
-              if e['time']>=0.011: continue
-              src=z.get('source','')
-              import re
-              print("FEATURES",len(src),[k for k in ['mmap','fwrite','write(','read(','fread','avx512','AVX512','_mm512','_mm256','mulhi','madd','madvise','vmsplice','splice','writev','to_chars','#pragma','thread','merge','heap','Slope','_mm_stream'] if k in src])
-              print('PUBLIC SUMMARY',[(m.group(1)[:60],src.count(m.group(1)+'(')) for m in re.finditer(r'(?m)^[\w\s:<>*]+?\b(\w+)\([^;\n]*\)\s*\{',src)][:55])
-          PY
-          g++ -std=c++23 -march=native -O2 benchmarks/convex-check/solution.cpp -o "$RUNNER_TEMP/solve"
-          cd "$RUNNER_TEMP"
-          python3 -m venv v
-          source v/bin/activate
-          python -m pip install -q online-judge-tools 'setuptools>=78,<81'
-          oj download --system --silent https://judge.yosupo.jp/problem/min_plus_convolution_convex_convex
-          
-          python3 - <<'PY'
-          import subprocess,statistics as st
-          for key in ['max_random_00','max_random_02','monotone_03','small_slopes_00','near_power_of_2_08']:
-              times=[]
-              for i in range(9):
-                  with open('test/'+key+'.in','rb') as inp, open('output','wb') as out:
-                      p=subprocess.run(['./solve'],stdin=inp,stdout=out,stderr=subprocess.PIPE,check=True)
-                  times.append([float(i)/1e6 for i in p.stderr.split()])
-              print('TIMING',key,[round(st.median(t),3) for t in zip(*times)])
-          PY
+          for cc in g++ clang++; do
+            echo "BENCH $cc"
+            "$cc" -std=c++17 -O3 -DNDEBUG -march=native -I. benchmarks/convex-check/bench.cpp -o "$RUNNER_TEMP/bench"
+            "$RUNNER_TEMP/bench"
+          done
