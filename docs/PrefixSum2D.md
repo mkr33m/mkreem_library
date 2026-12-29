@@ -166,7 +166,7 @@ auto marks = PrefixSum2D<long long>::count(grid, '#');                 // total(
 - `cell` と `map` は、各マスにつき 1 回だけ、行優先（行の昇順、同じ行では列の昇順）で呼ばれます。
 - `rows` 版は全行の幅が等しいことが前提で、`rows` が空なら $0\times0$ の盤面になります。`rows` の 1 引数版は `std::vector<std::vector<U>>` 用なので、`std::vector<std::string>` からは `map` 付きか `count` で作ります。
 - `grid` 版は、`height()`、`width()` と、`const` から呼べる `grid(i, j)` を持つ型が対象です。
-- `read` は `T` の `operator>>` で $HW$ 個の値を読みます。標準入力（既定の `std::cin`）なら、`Input.hpp` の設定（`#define INPUT_FASTIO` など）に連動し、`INT(h, w);` の直後でも続けて読めます。他のストリームを渡したときは、従来どおりそのストリームから読みます。
+- `read` は `T` の `operator>>` で $HW$ 個の値を読みます。標準入力（既定の `std::cin`）なら、[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) の設定に連動し、`INT(h, w);` の直後でも続けて読めます。入出力の既定は `cin` / `cout` で、`FastIO.hpp` → `#define INPUT_FASTIO` → `Input.hpp` を先頭で include したときだけ高速になります（直接の `cin` / `cout` と混在させられないのは高速時）。高速時は、整数などは `Input` 経由で直接読み、`double` など直接読めない型も、同じバッファから 1 語を取り出して `operator>>` で変換します。したがって、`FastIO` 本体が直接扱えない型だから `read` で使えない、ということはありません。通常版や、`std::cin` 以外のストリームを渡したときは、従来どおりそのストリームの `operator>>` で読みます。
 - 寸法は非負の `int` に収めます。この条件と、`rows` 版の幅の一致、`read` の読み取り成功は `assert` で検出されますが、`NDEBUG` 下では検査されず、動作は保証されません。
 
 ## Imos2D と組み合わせる

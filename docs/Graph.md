@@ -231,8 +231,9 @@ template <class Reader> bool read_weighted_directed(Reader& io, int m, int paddi
 - 読み取り器を渡さない版は、[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) が決める標準入力から読み、戻り値がありません。設定がなければ `std::cin`、`FastIO.hpp` を include して `#define INPUT_FASTIO` してから `Input.hpp` を include すれば `FastIO` です（`INT(n, m);` の直後でも、先読みで食い違わずに続きを読めます）。`Graph.hpp` を先に include してもよいですが、使う前に設定し、全翻訳単位で同じにします。入力が尽きたら、そこで黙って止まります。それまでに読んだ辺は追加済みです。
 - 読み取り器を渡す版は、`m` 本全て読めたら `true` を返します。途中で読めなくなったら `false` を返し、読み切れなかった行の辺は追加しません。それ以前の辺は残ります。
 - 読み取り器は、`int` の変数二つを受ける `io.read(u, v)`（重み付きならさらに `T` の変数を受ける `io.read(w)`）で読み、成功を `bool` に変換できる値で返す型です。独自の読み取り器では、`io.read(int&)` の呼び出しも式として `bool` に変換できる必要があります。[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) をそのまま渡せます。`std::cin` などの `std::istream` は渡せません。
-- 名前付きの `read_undirected` / `read_directed` は重みを読まないので、`Graph<double>` や `Graph<__int128>` でも `FastIO` で読めます。汎用の `read(io, m, ...)` は、実行時に `weighted = false` でも重みを読む分岐までコンパイルします。そのため重み付きと同様に、`FastIO` で読むなら `T` は `bool` 以外の 64 bit 以下の整数型である必要があります。
-- 読み取り器を渡す版の仕様は従来どおりです。`FastIO` はバッファに先読みするので、同じ入力に `std::cin` や `scanf`、別の `FastIO` を混在させません。標準入出力を `Input` の設定に任せるなら、直接 `std::cin` / `std::cout` を併用しないでください。
+- `FastIO` を引数で明示的に渡す場合、重みを `io.read` で読むので、`T` は `bool` 以外の 64 bit 以下の整数型である必要があります。名前付きの `read_undirected` / `read_directed` は重みを読まないので、`Graph<double>` や `Graph<__int128>` でも `FastIO` を渡して読めます。汎用の `read(io, m, ...)` は、実行時に `weighted = false` でも重みを読む分岐までコンパイルするので、重み付きと同じ制約になります。
+- 読み取り器を省略した高速モード（`INPUT_FASTIO`）では、重みも `Input` を経由して読みます。そのため `Graph<double>` の `read_weighted_*` のように、整数以外の `T` も読めます。`double` や `__int128_t` は、同じバッファから空白区切りの 1 語を取り出して変換します。上の `FastIO` を明示的に渡す場合の制約は、この形には当てはまりません。
+- 明示的に渡す版の仕様は従来どおりです。`FastIO` はバッファに先読みするので、同じ入力に `std::cin` や `scanf`、別の `FastIO` を混在させません。通常時（`INPUT_FASTIO` なし）は `std::cin` / `std::cout` と併用できます。高速モードでは、標準入出力が共有の `FastIO` を使うので、直接 `std::cin` / `std::cout` を併用しないでください。
 
 コンテスト中は、読み取り器を渡さない書き方が短く済みます。
 

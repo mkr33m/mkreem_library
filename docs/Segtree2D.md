@@ -94,7 +94,7 @@ int main() {
 | `Segtree2D(rows)` | `std::vector<std::vector<T>>` の要素を値にする。全行の幅が等しいこと。`explicit` |
 | `Segtree2D(rows, map)` | `rows[i][j]` を `map` で変換した値にする。`std::vector<std::string>` の文字盤はこの形 |
 | `Segtree2D(grid)`、`Segtree2D(grid, map)` | `grid.height()`、`grid.width()`、`grid(i, j)` を持つ型から作る。[Grid](../String/Grid.hpp.html) や別の `Segtree2D` を渡せる。1 引数版は `explicit` |
-| `Segtree2D::read(h, w, in)` | `in`（省略時は `std::cin`）から `S` を $HW$ 個、行優先で読む。`static` 関数。標準入力は [Input](../Others/Input.hpp.html) の設定に連動し、`INPUT_FASTIO` なら `FastIO` で読む。他のストリームを渡したときは従来どおり `operator>>` |
+| `Segtree2D::read(h, w, in)` | `in`（省略時は `std::cin`）から `S` を $HW$ 個、行優先で読む。`static` 関数。標準入力は [Input](../Others/Input.hpp.html) の設定に連動し、`INPUT_FASTIO` なら Input 経由で読む（整数などは直接、`double` などは同じバッファから 1 語を取り出して `operator>>` で変換）。通常版や他のストリームを渡したときは従来どおり `operator>>` |
 
 ### 操作
 
@@ -134,7 +134,7 @@ int main() {
 - **寸法と領域**: $H,W\ge0$ の `int` です。負の値や、$4HW$ が `std::size_t` に収まらない値は `std::length_error` を送出します。確保する `S` は、$H,W\ge1$ なら $(2H-1)(2W-1)+1$ 個（約 $4HW$ 個）、$H=0$ または $W=0$ なら $0$ 個です。$H$、$W$ を 2 冪に切り上げないので、2 冪でない寸法でも領域は約 $4HW$ 個です。`S` が 8 バイトで $H=W=1000$ なら約 32 MB です。
 - **範囲**: 添字は $0\le i<H$、$0\le j<W$ です。矩形は $0\le top\le bottom\le H$、$0\le left\le right\le W$ を満たし、空の矩形も端点は盤面内に置きます。境界探索で固定する行（または列）の範囲も同じ条件を満たすこと。起点は盤面の端を含めて盤面内に置きます（`max_right` の `left` なら $0\le left\le W$）。違反は `assert` で検出しますが、`NDEBUG` 下では検査せず、動作は保証されません。
 - **空の盤面**: $H=0$ または $W=0$ のとき `empty()` は真で、`all_prod()` と空の矩形の `prod` は `e()` です。`height()` と `width()` は、指定した値のままです。
-- **`S`**: コピーでき、`op` と `e` の戻り値が `S` に変換できる型にします。`read` は `S x{}` に `operator>>` で読みます（標準入力では Input の設定に従い、`FastIO` 非対応の型は `INPUT_FASTIO` 下で読めません）。`S` の演算のオーバーフローは呼び出し側の責任です。和なら `long long` などの広い型を選びます。
+- **`S`**: コピーでき、`op` と `e` の戻り値が `S` に変換できる型にします。`read` は `S x{}` に `operator>>` で読みます（標準入力で `INPUT_FASTIO` のときは [Input](../Others/Input.hpp.html) 経由で、整数などは直接、`double` などは同じバッファから 1 語を取り出して `operator>>` で変換するため、`FastIO` が直接扱えない型も読めます。通常版や他のストリームでは従来どおり `operator>>` です）。`S` の演算のオーバーフローは呼び出し側の責任です。和なら `long long` などの広い型を選びます。
 - **時間**: `op`、`f`、`S` のコピーは $O(1)$ とします。構築は $O(HW)$ です。`prod` は行区間を $O(\log(H+1))$ 個、列区間を $O(\log(W+1))$ 個の節点に分け、組み合わせた分だけ `op` を呼びます。1 行や 1 列だけの矩形、全行や全列にまたがる矩形は、片方の次元の分解だけで済みます。境界探索で `f` を呼ぶ回数は、探索する向きの長さを $n$（`max_right`・`min_left` なら $W$、`max_bottom`・`min_top` なら $H$）として $O(\log(n+1))$ 回です。
 
 ## 仕組み

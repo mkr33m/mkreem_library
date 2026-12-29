@@ -393,10 +393,10 @@ bool ok3 = t.read_weighted_undirected(io);       // n - 1 本の辺 "u v w"
 
 - 頂点は既定（`padding = 1`）で 1 始まりとして読み、0 始まりで追加します。0 始まりの入力なら `0` を渡します。
 - 戻り値は `bool` で、全部読めたら `true` です。途中で EOF になると `false` で、`Graph` にはそこまでに読んだ辺が残ります。`Tree` は `false` のとき `build()` を呼びません。
-- 名前付きの `read_undirected`、`read_directed` は重みを読まないので、`Graph<double>` や `Tree<__int128>` でも辺を読めます。一方、汎用の `read(io, ...)` は、実行時の `weighted` が `false` でも重みを読む側と読まない側の両方をコンパイルします。そのため、重み付きの版と同じく、`FastIO` で読むなら `T` は `bool` 以外の 64 bit 以下の整数型である必要があります。
+- `io` を明示的に渡す形では、名前付きの `read_undirected`、`read_directed` は重みを読まないので、`Graph<double>` や `Tree<__int128>` でも辺を読めます。一方、汎用の `read(io, ...)` は、実行時の `weighted` が `false` でも重みを読む側と読まない側の両方をコンパイルします。そのため、重み付きの版と同じく、`FastIO` で読むなら `T` は `bool` 以外の 64 bit 以下の整数型である必要があります。
 - 重み付きの版も重みを `io.read` で読むので、同じく `T` は `bool` 以外の 64 bit 以下の整数型です。
 - `Graph` に `FastIO` 以外の独自の `Reader` を渡す場合は、`io.read(int&)` などの呼び出しの結果が式として `bool` に変換できる必要があります。
-- `io` を渡さない形（`g.read_undirected(m)` など）は、[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) の設定に従います。既定は `std::cin`、`INPUT_FASTIO` を定義していれば `input::io` で、`INT(n, m);` の直後でも続けて読めます。明示的に `io` を渡す形の仕様は従来どおりです。
+- `io` を渡さない形（`g.read_undirected(m)` など）は、[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) の設定に従います。既定は `std::cin`、`INPUT_FASTIO` を定義していれば `input::io` で、`INT(n, m);` の直後でも続けて読めます。この高速モードでは重みも `Input` 経由で読むので、`double` などの `T` でも読めます。明示的に `io` を渡す形の仕様と、重みの型の制約は従来どおりです。
 
 ## Input.hpp との併用
 
@@ -409,7 +409,7 @@ bool ok3 = t.read_weighted_undirected(io);       // n - 1 本の辺 "u v w"
 ```
 
 - 切り替えると、マクロ、`input::read`、`out`、`yesno` は共有インスタンス `input::io`（`FastIO` 1 個）で標準入出力を扱います。`Graph`、`Grid` なども先に include できますが、使う前に上の設定を済ませ、全翻訳単位で統一してください。対話式の問題では切り替えません。
-- `out` は整数を十進で書き、`bool` は `1`/`0`、文字は文字のまま出します。実数や 128 bit 整数などは `std::cout` の `flags` と `precision` を反映して書きます。`FastIO` を自分でも作る場合は、同じ `stdin` を読まないでください。`input::io` を直接使うなら混在できます。
+- `out` は整数を十進で書き、`bool` は `1`/`0`、文字は文字のまま出します。実数は `std::cout` の `flags` と `precision` を反映して書きます。符号付き 128 bit 整数 `__int128_t` は、これらに関係なく常に十進表記です。`FastIO` を自分でも作る場合は、同じ `stdin` を読まないでください。`input::io` を直接使うなら混在できます。
 - 整数と `std::string` は `FastIO` の高速な経路で読みます。`CHAR` は `read_char` で 1 文字読みます。浮動小数点数や `__int128_t` などは、同じバッファから空白区切りの 1 語を取り出し、ストリーム抽出で変換します。
 - 範囲内の正しい空白区切りの入力を前提とします。
 

@@ -7,15 +7,20 @@ documentation_of: //Others/Input.hpp
 
 入力を宣言と同時に読むマクロ集と、答えを 1 行で出す `out`・`yesno` です。`INT(n, m);` のように型名のマクロで変数を作って読み、`VI(a, n);` で長さ `n` の `std::vector<int>` を作って読みます。宣言済みの変数、`vector`、`pair`、`tuple` へ読むなら `input::read` を使います。`__int128_t` も読めます（内部で [INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) を include するため、別途の include は不要です）。
 
-出力は `out(ans)`、`out(a, b, c)`、`out(v)`、`yesno(ok)` でそのまま書けます。`Graph` などの標準入力を読む関数も同じ入出力を使うので、次のように続けて書けます。
+出力は `out(ans)`、`out(a, b, c)`、`out(v)`、`yesno(ok)` でそのまま書けます。`Graph` や `Tree` の `read_parents` などの標準入力を読む関数も同じ入出力を使うので、次のように続けて書けます。
 
 ```cpp
-INT(n, m);
-Graph<> g(n);
-g.read_undirected(m);   // 辺を読む。1 始まりの入力は 0 始まりに直る
-out(g.edge_count());
-out(n, m);              // "n m" を 1 行
-yesno(n == m);          // Yes / No
+#include "Graph/Graph.hpp"
+#include "Others/Input.hpp"
+
+int main() {
+    INT(n, m);
+    Graph<> g(n);
+    g.read_undirected(m);   // 辺を読む。1 始まりの入力は 0 始まりに直る
+    out(g.edge_count());
+    out(n, m);              // "n m" を 1 行
+    yesno(n == m);          // Yes / No
+}
 ```
 
 既定は `std::cin` と `std::cout` です。[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) に切り替えるには、`FastIO.hpp` を include し、`#define INPUT_FASTIO` を書いてから `Input.hpp`（または `default_includes.hpp`）を include します。解答本体は変えずに、読み書きがすべて `input::io` を共有します。詳しくは「[FastIO に切り替える](#fastio-に切り替える)」を参照してください。
@@ -227,7 +232,7 @@ yesno(v.size() == 3);                          // Yes
 
 - `INPUT_FASTIO` は `Input.hpp` を include する前に定義します。`default_includes.hpp` も内部で `Input.hpp` を include します。`FastIO.hpp` はそれより前に include します。
 - `Graph.hpp` や `Grid.hpp` など、標準入出力を使うライブラリは先に include しても構いません。ただし、使う前に上の設定を済ませ、プログラムを構成するすべての翻訳単位で同じ設定にします。
-- `input::io` が共有の `FastIO` で、すべてのマクロ、`input::read`、`out`、`yesno`、そして読み取り器を渡さない `Graph` / `Tree` の辺入力や `Grid`、`PrefixSum2D`、`Segtree2D`、`AhoCorasick` の `read`、`Grid` の `print` / `write`、`RangeSet` の `output` の標準入出力がこの 1 個を使います。他のストリームや、`Graph` に明示的に渡す読み取り器の仕様は従来どおりです。`input::io.write(x)` で直接出力もできます。`FastIO` の読み書きと注意は FastIO のページを参照してください。
+- `input::io` が共有の `FastIO` で、すべてのマクロ、`input::read`、`out`、`yesno`、そして読み取り器を渡さない `Graph` / `Tree` の辺入力、`Tree` の `read_parents` や `Grid`、`PrefixSum2D`、`Segtree2D`、`AhoCorasick` の `read`、`Grid` の `print` / `write`、`RangeSet` の `output` の標準入出力がこの 1 個を使います。他のストリームや、`Graph` に明示的に渡す読み取り器の仕様は従来どおりです。`input::io.write(x)` で直接出力もできます。`FastIO` の読み書きと注意は FastIO のページを参照してください。
 - 標準入力は先読みされるため、同じ入出力を `cin`、`cout`、`scanf`、`printf`、`getchar` や別の `FastIO` と混ぜないでください。`input::io` を直接呼ぶのは構いません。先読みがあっても、`INT` の直後に `Graph` の辺入力などで続きを読めます。
 - `CHAR` と `char` は文字を読みます。整数と `std::string` は高速な経路で、整数や文字列の配列は一括で読みます。`double` や `__int128_t` など、それ以外の型は同じバッファから 1 語を取り出し、ストリーム抽出で読みます。独自の `operator>>` には 1 語だけが渡されます。
 - 整数は、型の範囲内の正しい空白区切りの 10 進数であることを前提とします。範囲外や不正な入力の結果は保証しません。入力が足りないときは `std::cin` に `failbit` が立ちます。
