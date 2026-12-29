@@ -20,12 +20,9 @@ int main() {
         io.read(c, d);
         f = {Mint::raw(c), Mint::raw(d)};
     }
-    LinkCutTree<Affine, op, e> tree(a);
-    for (int i = 1; i < n; ++i) {
-        int u, v;
-        io.read(u, v);
-        tree.link_unchecked(u, v);
-    }
+    std::vector<std::pair<int, int>> edges(n - 1);
+    for (auto& [u, v] : edges) io.read(u, v);
+    LinkCutTree<Affine, op, e> tree(a, edges);
     while (q--) {
         int t, u, v, x;
         io.read(t, u, v, x);
@@ -37,7 +34,7 @@ int main() {
         } else if (t == 1) {
             tree.set(u, {Mint::raw(v), Mint::raw(x)});
         } else {
-            const auto f = tree.prod(u, v);
+            const auto f = tree.path_prod(u, v);
             io.write((f.a * Mint::raw(x) + f.b).val());
         }
     }
