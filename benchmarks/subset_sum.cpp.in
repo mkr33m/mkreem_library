@@ -131,4 +131,11 @@ int main() {
     bench("thirty", sample(30, 20000, 130000), 1400000);
     bench("irregular", sample(700, 1, 100000), 250000);
     bench("near-pairs", sample(360, 31000, 32000), 63244);
+    v = sample(20, 40000, 130000);
+    int miss = 800000;
+    auto reachable = bits<false>(v, 900000);
+    while (miss < 900000 && reachable.test(miss)) ++miss;
+    check(!reachable.test(miss));
+    bench("twenty-miss", v, miss);
+    bench("odd", sample(23, 30000, 90000), 690000);
 }

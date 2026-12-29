@@ -171,14 +171,24 @@ inline int meet(std::vector<Group>& groups, int goal, bool ceiling, int beyond) 
         for (int i = l; i < r; ++i) {
             const int len = 1 << (i - l);
             const Entry add = (Entry(groups[id[i]].x) << shift) | len;
-            // 正の add により、右列を使い切るまでは必ず 0 <= j <= k。
+            // 大きい側の半分だけマージする。正の add により各反復の先頭で 0 <= j <= k。
+            const Entry total = data[len - 1] + add;
             int k = len - 1, j = len - 1;
-            while (j >= 0) {
-                const Entry x = data[k], y = data[j] + add;
-                data[k + j + 1] = std::max(x, y);
-                k -= x > y;
-                j -= x <= y;
+            if (len <= 512) {
+                for (int p = 2 * len - 1; p >= len; --p) {
+                    if (data[k] > data[j] + add) data[p] = data[k--];
+                    else data[p] = data[j--] + add;
+                }
+            } else {
+                for (int p = 2 * len - 1; p >= len; --p) {
+                    const Entry x = data[k], y = data[j] + add;
+                    data[p] = std::max(x, y);
+                    k -= x > y;
+                    j -= x <= y;
+                }
             }
+            // 補集合を取ると順序が逆になる。和とマスクを同時に復元できる。
+            for (int p = 0; p < len; ++p) data[p] = total - data[2 * len - 1 - p];
         }
         return data;
     };

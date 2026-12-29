@@ -153,6 +153,12 @@ int main() {
     witness(big, 2000000005, true);
     witness(big, 2000000002, false);
     check(subset_sum_max(big, 2000000002) == 1800000008);
+    // 半分全列挙の上限 (片側 18 個)。途中の和が int を超える場合も調べる。
+    vector<int> boundary(36, 150000001);
+    boundary.back() = 150000002;
+    witness(boundary, 1950000012, false);
+    witness(boundary, 1950000013, true);
+    check(subset_sum_max(boundary, 1950000012) == 1800000013);
     const vector<int> many(100000, 3);
     witness(many, 299997, true);
     witness(many, 300003, false);
