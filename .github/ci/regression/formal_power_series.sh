@@ -3,12 +3,6 @@ g++ -std=c++17 -O2 -Wall -Wextra -I. tests/formal_power_series.cpp -o "$RUNNER_T
 clang++ -std=c++17 -O2 -DCONVOLUTION_PORTABLE -DMODINT_PORTABLE -I. tests/formal_power_series.cpp -o "$RUNNER_TEMP/portable"
 "$RUNNER_TEMP/portable"
 
-# AVX-512 を有効にしてビルドした場合の経路も対応ランナーで検査する。
-if grep -qw avx512f /proc/cpuinfo; then
-    g++ -std=c++17 -O2 -march=native -I. tests/formal_power_series.cpp -o "$RUNNER_TEMP/fps_native"
-    "$RUNNER_TEMP/fps_native"
-fi
-
 # Check the complete examples and their expected output from the reference.
 python3 - "$RUNNER_TEMP" <<'PY'
 import pathlib, re, subprocess, sys
