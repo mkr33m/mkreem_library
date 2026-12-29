@@ -67,17 +67,16 @@ def time_all(exes,files,repeat=3):
                 ms[k].append(elapsed)
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
 
-futs=[pool.submit(gen,i) for i in [2,0,1]]
+futs=[pool.submit(gen,i) for i in [0,1]]
 codes={}
-for i in [2,0,1]:
+for i in [0,1]:
     src=Path('tests/verify/offline_dynamic_tree')/(tasks[i]+'.test.cpp')
-    for k,subs in {"prefetch":[],"other":[["24 : 12","40 : 20"],["tolerance = 3","tolerance = 5"]],"balance":[["24 : 12","16 : 8"],["tolerance = 3","tolerance = 1"]]}.items():
-        if i==2 and k!="prefetch":continue
+    for k,subs in {"merge":[],"mid":[["24 : 12","40 : 20"],["tolerance = 3","tolerance = 5"]],"small":[["24 : 12","14 : 8"],["tolerance = 3","tolerance = 2"]]}.items():
         s=bundle(src)
         for old,new in subs:
             s=s.replace(old,new)
         codes[i,k]=pool.submit(compile_code,s,w/(k+str(i)))
-for i,f in zip([2,0,1],futs):
+for i,f in zip([0,1],futs):
     files=f.result()
     exes={}
     for (j,k),v in codes.items():

@@ -34,6 +34,22 @@ class OfflineDynamicTreePath {
         std::vector<int> order;
         std::vector<Node> tree;
         int spare = 0;
+        int recycled = -1;
+        int block() {
+            if (recycled == -1) {
+                int pos = int(a.size());
+                a.resize(a.size()+width, e());
+                order.resize(a.size());
+                return pos;
+            }
+            int pos = recycled;
+            recycled = order[pos];
+            return pos;
+        }
+        void recycle(int pos) {
+            order[pos] = recycled;
+            recycled = pos;
+        }
 
         int height(int ref) const { return tree[ref >> 1].h; }
         int child(int ref, int side) const {
@@ -93,24 +109,56 @@ class OfflineDynamicTreePath {
             refresh(i);
             return 2 * i;
         }
-        int build(int l, int r) {
-            if (r - l <= width) return leaf(l, r-1);
+        int build(const std::vector<int>& seq, const std::vector<S>& values, int l, int r) {
+            if (r-l <= width) {
+                int p = block();
+                for (int i = l; i < r; ++i) {
+                    order[p+i-l] = seq[i];
+                    a[p+i-l] = values[seq[i]];
+                }
+                return leaf(p, p+r-l-1);
+            }
             int m = l + (r-l)/2;
-            int a = build(l, m), b = build(m, r);
+            int a = build(seq, values, l, m), b = build(seq, values, m, r);
             return branch(a, b);
         }
-
+        int combine(int l, int r) {
+            int i = l >> 1, j = r >> 1;
+            if (tree[i].h | tree[j].h) return branch(l, r);
+            int nl = tree[i].c[1] - tree[i].c[0] + 1;
+            int nr = tree[j].c[1] - tree[j].c[0] + 1;
+            if (nl + nr > width) return branch(l, r);
+            // 長い側の領域を残し、短い側だけを後ろに移動させる。
+            if (nl < nr) return combine(r ^ 1, l ^ 1) ^ 1;
+            int start = tree[i].c[0], right = tree[j].c[0];
+            if (l & 1) {
+                std::reverse(order.begin()+start, order.begin()+start+nl);
+                std::reverse(a.begin()+start, a.begin()+start+nl);
+                for (int z = start; z < start+nl; ++z) place[order[z]].index = z;
+            }
+            for (int z = 0; z < nr; ++z) {
+                int p = right + ((r & 1) ? nr-1-z : z);
+                int q = start+nl+z;
+                a[q] = a[p];
+                place[order[q] = order[p]] = {i,q};
+            }
+            tree[i].c[1] += nr;
+            refresh(i);
+            recycle(right);
+            release(j);
+            return i*2;
+        }
         // 左が高い場合のみ実装し、右が高い場合は全体を反転して扱う。
         int concat(int l, int r) {
             int d = height(l) - height(r);
             if (d > tolerance) return append(l, r);
             if (d < -tolerance) return append(r ^ 1, l ^ 1) ^ 1;
-            return branch(l, r);
+            return combine(l, r);
         }
         int append(int l, int r) {
             int a = child(l, 0), b = child(l, 1);
             release(l >> 1);
-            int z = height(b) - height(r) > tolerance ? append(b, r) : branch(b, r);
+            int z = height(b) - height(r) > tolerance ? append(b, r) : combine(b, r);
             if (height(z) <= height(a) + tolerance) return branch(a, z);
             int u = child(z, 0), v = child(z, 1);
             release(z >> 1);
@@ -166,13 +214,13 @@ class OfflineDynamicTreePath {
         }
     public:
         Path(std::vector<int> seq, const std::vector<S>& values, int changes)
-            : place(values.size()), order(std::move(seq)) {
-            int n = int(order.size());
-            a.reserve(n);
-            for (int v : order) a.push_back(values[v]);
+            : place(values.size()) {
+            int n = int(seq.size());
+            a.reserve(std::size_t(n)*4);
+            order.reserve(std::size_t(n)*4);
             tree.reserve(2 * std::min<std::size_t>(n, 2*n/width + changes + 2) + 1);
             tree.emplace_back();
-            int root = build(0, n);
+            int root = build(seq, values, 0, n);
             tree[root >> 1].parent = 0;
         }
         void warm(int v) const {
@@ -214,8 +262,13 @@ class OfflineDynamicTreePath {
                 i = p.leaf;
                 int m = std::max(p.index, q.index);
                 int low = tree[i].c[0], high = tree[i].c[1];
+                int new_start = block();
+                for (int z = m; z <= high; ++z) {
+                    a[new_start+z-m] = a[z];
+                    order[new_start+z-m] = order[z];
+                }
                 l = leaf(low, m-1);
-                r = leaf(m, high);
+                r = leaf(new_start, new_start+high-m);
                 swap_ends = p.index > q.index;
             } else {
                 Trail a, b;
