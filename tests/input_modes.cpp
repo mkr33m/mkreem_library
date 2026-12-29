@@ -56,6 +56,8 @@ int main() {
     LD(y);
     READ(__int128_t, big);
     assert(x == 1.25 && y == -0.5L && big == (__int128_t(1) << 100));
+    VI2_(a_bits, b_bits, bool, 2);
+    assert(!a_bits[0] && !a_bits[1] && b_bits[0] && b_bits[1]);
     VVI(table, n, n);
     assert((table == Rows{{1, 2}, {3, 4}}));
 
@@ -74,4 +76,7 @@ int main() {
     int missing = 13;
     input::read(missing);
     assert(std::cin.fail() && missing == 13);
+    CHAR(no_char);
+    INTD(no_index);
+    assert(no_char == 0 && no_index == 0);
 }

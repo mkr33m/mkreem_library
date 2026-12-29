@@ -68,17 +68,21 @@ struct Reader {
         return std::apply([this](auto&... xs) { return many(xs...); }, t);
     }
 
+    template <class Bit>
+    bool read_bit(Bit bit) const {
+        bool x;
+        if (!one(x)) return false;
+        bit = x;
+        return true;
+    }
+
     template <class T, class Alloc>
     bool one(std::vector<T, Alloc>& v) const {
 #ifdef INPUT_FASTIO
         if constexpr (direct<T>) return io.read_n(v.data(), v.size());
 #endif
         if constexpr (std::is_same_v<T, bool>) {
-            for (auto bit : v) {
-                bool x;
-                if (!one(x)) return false;
-                bit = x;
-            }
+            for (auto bit : v) if (!read_bit(bit)) return false;
         } else {
             for (auto& x : v) if (!one(x)) return false;
         }
@@ -102,16 +106,26 @@ struct Reader {
     void zip(V& first, Vectors&... rest) const {
         if (!std::cin) return;
         for (std::size_t i = 0; i < first.size(); ++i) {
-            if (!many(first[i], rest[i]...)) {
-                std::cin.setstate(std::ios::failbit);
-                break;
+            if constexpr (std::is_same_v<typename V::value_type, bool>) {
+                if (read_bit(first[i]) && (read_bit(rest[i]) && ...)) continue;
+            } else if (many(first[i], rest[i]...)) {
+                continue;
             }
+            std::cin.setstate(std::ios::failbit);
+            break;
         }
     }
 };
 
 template <class Extract>
 Reader(Extract) -> Reader<Extract>;
+
+// 宣言マクロが作る数値に限り、入力が途中で終わっても未初期化にしない。
+template <class T>
+void initialize(T& x) {
+    if constexpr (std::is_arithmetic_v<T> || std::is_same_v<T, __int128_t> ||
+                  std::is_same_v<T, __uint128_t>) x = T{};
+}
 
 inline void decrement(int& x) {
     if (x == INT_MIN) std::cin.setstate(std::ios::failbit);
@@ -131,7 +145,9 @@ void to_zero_based(Args&... xs) {
 
 // 配列マクロでは呼び出し側で定義した operator>> も使えるようにする。
 #define CP_INPUT_READER \
-    ::input::detail::Reader{[](auto& in, auto& x) { return static_cast<bool>(in >> x); }}
+    ::input::detail::Reader{[](auto& cp_input_stream, auto& cp_input_value) { \
+        return static_cast<bool>(cp_input_stream >> cp_input_value); \
+    }}
 #define CP_INPUT_READ(...) CP_INPUT_READER.read(__VA_ARGS__)
 #define CP_INPUT_ZIP(...) CP_INPUT_READER.zip(__VA_ARGS__)
 
@@ -140,11 +156,19 @@ void read(T& x, Args&... xs) {
     CP_INPUT_READ(x, xs...);
 }
 
+namespace detail {
+template <class... Args>
+void read_new(Args&... xs) {
+    (initialize(xs), ...);
+    ::input::read(xs...);
+}
+} // namespace detail
+
 } // namespace input
 
 #define READ(type, ...) \
     type __VA_ARGS__; \
-    ::input::read(__VA_ARGS__)
+    ::input::detail::read_new(__VA_ARGS__)
 #define INT(...) READ(int, __VA_ARGS__)
 #define LL(...) READ(long long, __VA_ARGS__)
 #define DOUBLE(...) READ(double, __VA_ARGS__)

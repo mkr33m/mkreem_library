@@ -18,7 +18,15 @@ void sample(F test) {
 struct Value { int n; };
 std::istream& operator>>(std::istream& in, Value& x) { return in >> x.n; }
 
+template <int x, int in>
+void check_template() {
+    VI(a, x);
+    VI2_(b, c, in);
+    assert(a == V({1, 2}) && b == V({3}) && c == V({4}));
+}
+
 int main() {
+    sample(check_template<2, 1>);
     sample([] {
         VI(a, Value, 2);
         assert(a[0].n == 1 && a[1].n == 2);
