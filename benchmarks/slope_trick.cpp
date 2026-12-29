@@ -79,8 +79,11 @@ double run(const vector<T>& a, vector<T>& out) {
     f.reserve(a.size());
     using Clock = chrono::steady_clock;
     const auto start = Clock::now();
-    if constexpr (Mode == 4) {
-        for (T x : a) f.add_x_minus_a(x);
+    if constexpr (Mode == 4 || Mode == 5) {
+        for (T x : a) {
+            if constexpr (Mode == 4) f.add_x_minus_a(x);
+            else f.add_abs(x);
+        }
         for (size_t i = 0; i < a.size(); ++i) {
             f.add_a_minus_x(1000001);
             f.suffix_min();
@@ -93,6 +96,10 @@ double run(const vector<T>& a, vector<T>& out) {
             f.shift(-5, 5);
             if (a[i] % 2) f.add_a_minus_x(a[i]);
             else f.add_x_minus_a(a[i]);
+        } else if constexpr (Mode == 6) {
+            if (i % 8 == 3) f.add_a_minus_x(a[i]);
+            else if (i % 8 == 5) f.add_x_minus_a(a[i]);
+            else f.add_abs(a[i]);
         } else {
             f.add_abs(a[i]);
         }
@@ -131,6 +138,8 @@ int main() {
     bench<1>("shift_abs", a);
     bench<2>("prefix_abs", a);
     bench<3>("shift_hinge", a);
+    bench<5>("abs_then_extract", a);
+    bench<6>("mixed", a);
     sort(a.begin(), a.end());
     bench<0>("ascending", a);
     bench<4>("ordered_hinges", a);
