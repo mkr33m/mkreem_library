@@ -27,7 +27,9 @@ struct BitDP {
     int stride;
     Word pattern = ~Word(0);
 
-    BitDP(int limit, int covered) : bits(limit + 1), hi(covered), stride(covered ? 1 : 0) {
+    BitDP(int limit, int covered, int output = 0) : hi(covered), stride(covered ? 1 : 0) {
+        if (output > limit) bits.words.reserve((output >> 6) + 1);
+        bits.resize(limit + 1);
         bits.set(0, covered + 1);
         right = (covered + 1) >> 6;
         // 末尾の範囲外への初到達を抑止。左シフトなので有効ビットに混入しない。
@@ -128,10 +130,11 @@ struct BitDP {
         if (half < last) {
             for (int i = half >> 6; i >= 0; --i) {
                 const int j = int((sum - (i << 6)) >> 6);
+                if (j > int(bits.words.size())) break;
                 const int k = 63 - int(sum & 63);
                 const Word v = reverse_bits(bits.words[i]);
                 if (j < int(bits.words.size())) bits.words[j] |= v >> k;
-                if (k && j > 0 && j <= int(bits.words.size())) bits.words[j - 1] |= v << (64 - k);
+                if (k && j > 0) bits.words[j - 1] |= v << (64 - k);
             }
             bits.trim();
         }
@@ -156,42 +159,37 @@ struct BitDP {
 // 左右の部分和をそれぞれソート済みのまま倍増させ、両端から突き合わせる。
 // 各側は高々 18 個。目標と一致したときだけ選択したグループの個数を残す。
 inline int meet(std::vector<Group>& groups, int goal, bool ceiling, int beyond) {
-    struct Entry { int sum, mask; };
+    // 和は 18 * INT_MAX 以下。下位 18 ビットには選んだ要素を保存する。
+    using Entry = std::uint64_t;
+    constexpr int shift = 18;
     int id[36], n = 0;
     for (int i = 0; i < int(groups.size()); ++i)
         for (int j = 0; j < groups[i].count; ++j) id[n++] = i;
     auto build = [&](int l, int r) {
-        std::vector<Entry> src{{0, 0}}, dst;
-        src.reserve(1 << (r - l));
-        dst.reserve(1 << (r - l));
+        std::unique_ptr<Entry[]> data(new Entry[1 << (r - l)]);
+        data[0] = 0;
         for (int i = l; i < r; ++i) {
-            const int x = groups[id[i]].x, bit = 1 << (i - l);
-            dst.clear();
-            int j = 0;
-            for (Entry e : src) {
-                // x > 0 なので現在の e 自身には追いつかない。
-                while (src[j].sum <= e.sum - x) {
-                    dst.push_back({src[j].sum + x, src[j].mask | bit});
-                    ++j;
-                }
-                dst.push_back(e);
+            const int len = 1 << (i - l);
+            const Entry add = (Entry(groups[id[i]].x) << shift) | len;
+            // 正の add により、右列を使い切るまでは必ず 0 <= j <= k。
+            int k = len - 1, j = len - 1;
+            while (j >= 0) {
+                const Entry x = data[k], y = data[j] + add;
+                data[k + j + 1] = std::max(x, y);
+                k -= x > y;
+                j -= x <= y;
             }
-            while (j < int(src.size()) && src[j].sum <= INT_MAX - x) {
-                dst.push_back({src[j].sum + x, src[j].mask | bit});
-                ++j;
-            }
-            src.swap(dst);
         }
-        return src;
+        return data;
     };
     const int mid = n / 2;
     auto a = build(0, mid), b = build(mid, n);
     int best = ceiling ? beyond : 0;
-    for (int i = 0, j = int(b.size()) - 1; i < int(a.size()) && j >= 0; ) {
-        const long long s = 1LL * a[i].sum + b[j].sum;
+    for (int i = 0, j = (1 << (n - mid)) - 1; i < (1 << mid) && j >= 0; ) {
+        const long long s = (a[i] >> shift) + (b[j] >> shift);
         if (s == goal) {
             for (int k = 0; k < n; ++k)
-                if (k < mid ? a[i].mask >> k & 1 : b[j].mask >> (k - mid) & 1)
+                if (k < mid ? (a[i] >> k) & 1 : (b[j] >> (k - mid)) & 1)
                     ++groups[id[k]].used;
             return goal;
         }
@@ -317,27 +315,28 @@ auto solve(const std::vector<T>& a, int limit) {
     }
 
     auto value = [&](Weight x) { return x > Weight(largest) ? 0 : g == 1 ? int(x) : int(x) / g; };
-    const int top = std::min(cap, largest / g);
+    const int low = smallest / g, top = std::min(cap, largest / g);
+    const int width = std::max(0, top - low + 1);
     int beyond = INT_MAX;
     std::vector<Group> groups;
     std::vector<int> freq;
     // 値域が広ければソートで圧縮。どちらの経路でも同じ値を必ずまとめる。
     if (top == 1 && smallest == largest) {
         groups.push_back({1, n});
-    } else if (top <= 8LL * n) {
-        freq.resize(top + 1);
+    } else if (width <= 8LL * n) {
+        freq.resize(width);
         if (n == int(a.size()) && g == 1 && top == largest) {
-            for (Weight v : a) ++freq[int(v)];
+            for (Weight v : a) ++freq[int(v) - low];
         } else {
             for (Weight v : a) {
                 int x = value(v);
-                if (x <= top) ++freq[x];
-                else beyond = std::min(beyond, x);
+                if (x > top) beyond = std::min(beyond, x);
+                else if (x) ++freq[x - low];
             }
         }
-        groups.reserve(std::min(n, top));
-        for (int x = 1; x <= top; ++x)
-            if (freq[x]) groups.push_back({x, freq[x]});
+        groups.reserve(std::min(n, width));
+        for (int i = 0; i < width; ++i)
+            if (freq[i]) groups.push_back({i + low, freq[i]});
     } else {
         std::vector<int> vals;
         vals.reserve(n);
@@ -356,15 +355,14 @@ auto solve(const std::vector<T>& a, int limit) {
     auto indices = [&] {
         std::vector<int> ans;
         if (!freq.empty()) {
-            freq[0] = 0;
-            for (const auto& q : groups) freq[q.x] = q.used;
+            for (const auto& q : groups) freq[q.x - low] = q.used;
         }
         for (int i = 0; i < int(a.size()); ++i) {
             int x = value(a[i]);
             if (!x) continue;
             bool use = false;
             if (x <= top) {
-                int& rem = !freq.empty() ? freq[x] : std::lower_bound(groups.begin(), groups.end(),
+                int& rem = !freq.empty() ? freq[x - low] : std::lower_bound(groups.begin(), groups.end(),
                     x, [](const Group& q, int v) { return q.x < v; })->used;
                 if (rem) --rem, use = true;
             }
@@ -381,8 +379,8 @@ auto solve(const std::vector<T>& a, int limit) {
     // 選べるのが高々 2 個なら、大きなビット列を更新するより直接調べる。
     if (m == 0 || groups.front().x > cap / 3) {
         if constexpr (list) {
-            if (m <= (cap >> 6)) {
-                BitDP dp(cap, 0);
+            if (m <= (cap >> 6) && m <= (width >> 4) + 8) {
+                BitDP dp(cap, 0, target);
                 for (int i = 0; i < m; ++i) {
                     const int x = groups[i].x;
                     dp.bits.set(x);
@@ -455,7 +453,7 @@ auto solve(const std::vector<T>& a, int limit) {
         }
 
         // 個数が少なく値域が広い場合だけ、DP の容量以内で半分全列挙する。
-        if (n <= 36 && (1 << ((n + 1) / 2)) <= cap / 32) {
+        if (n <= 36 && (1 << ((n + 1) / 2)) <= cap / (restore ? 24 : 256)) {
             const bool ceiling = query == Query::Max && complement;
             const int best = meet(groups, goal, ceiling, beyond);
             if constexpr (query == Query::Max) return int((ceiling ? sum - best : best) * g);
@@ -488,7 +486,7 @@ auto solve(const std::vector<T>& a, int limit) {
             return out;
         }
     }
-    BitDP dp(cap, covered);
+    BitDP dp(cap, covered, list ? target : 0);
     std::unique_ptr<int[]> parent;
     if constexpr (restore)
         if (covered < cap) parent.reset(new int[cap + 1]);
