@@ -109,18 +109,18 @@ public:
     ReadResult<Reader> read_weighted_directed(Reader& io, int padding = 1) { return read(io, true, true, padding); }
 
     // 根を除く頂点番号順に親を読む。辺 ID は入力順で、既定では無向辺。
-    void read_parent(int padding = 1, bool directed = false) {
+    void read_parents(int padding = 1, bool directed = false) {
         read_parent_edges([](int, int& p) { return bool(std::cin >> p); }, padding, directed);
         build();
     }
     template<class Reader>
-    ReadResult<Reader> read_parent(Reader& io, int padding = 1, bool directed = false) {
+    ReadResult<Reader> read_parents(Reader& io, int padding = 1, bool directed = false) {
         if (!read_parent_edges([&](int, int& p) { return bool(io.read(p)); }, padding, directed)) return false;
         build();
         return true;
     }
     // 長さ N の場合は根の要素を読み飛ばす。長さ N-1 なら入力と同じ並び。
-    void read_parent(const std::vector<int>& parents, int padding = 1, bool directed = false) {
+    void read_parents(const std::vector<int>& parents, int padding = 1, bool directed = false) {
         const bool compact = parents.size() == static_cast<std::size_t>(N - 1);
         assert(compact || parents.size() == static_cast<std::size_t>(N));
         read_parent_edges([&](int v, int& p) {

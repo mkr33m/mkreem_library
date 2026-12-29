@@ -28,7 +28,7 @@ PAGES = [
     ("String/Manacher", "is_palindrome", "strings_basis/enumerate_palindromes"),
     ("String/Trie", "count_prefix", "strings_basis/abc353_e"),
     ("Graph/EulerTourIndex", "for_each_path", "tree_features/vertex_set_path_composite"),
-    ("Graph/Tree", "read_parent", "tree/vertex_add_subtree_sum"),
+    ("Graph/Tree", "read_parents", "tree/vertex_add_subtree_sum"),
     ("Graph/LCA", "is_ancestor", "tree_features/lca"),
     ("Graph/VirtualTree", "edge_weight", "tree_features/lca"),
     ("Graph/CentroidDecomposition", "for_each_ancestor", "tree_features/vertex_add_range_contour_sum_on_tree"),

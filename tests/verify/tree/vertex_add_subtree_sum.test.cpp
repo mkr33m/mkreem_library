@@ -16,7 +16,7 @@ int main() {
         std::cin >> value;
     }
     Tree<> tree(n);
-    tree.read_parent(0);
+    tree.read_parents(0);
     std::vector<long long> ordered(n);
     const auto& order = tree.get_order();
     for (int i = 0; i < n; ++i) {

@@ -7,7 +7,7 @@ int main() {
     int n, q;
     if (!io.read(n, q)) return 0;
     Tree<> tree(n);
-    if (!tree.read_parent(io, 0, true)) return 1;
+    if (!tree.read_parents(io, 0, true)) return 1;
     const StaticLCA index(tree);
     while (q--) {
         int u, v;

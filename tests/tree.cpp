@@ -69,8 +69,8 @@ void check_tree(int n, int root, const std::vector<InputEdge>& edges) {
     std::vector<int> compact;
     for (int p : parent) if (p != -1) compact.push_back(p + 1);
     Tree<> full(n, root), short_form(n, root);
-    full.read_parent(parent, 0, true);
-    short_form.read_parent(compact);
+    full.read_parents(parent, 0, true);
+    short_form.read_parents(compact);
     assert(full.get_order() == short_form.get_order());
     for (int v = 0; v < n; ++v) {
         assert(full.get_parent(v) == parent[v] && short_form.get_parent(v) == parent[v]);
@@ -186,16 +186,18 @@ int main() {
     assert(read_tree.get_parent_edge(0)->cost == -5);
     assert((read_tree.get_subtree_range(1) == std::pair<int, int>{2, 4}));
 
-    // 根 2 を飛ばし、頂点 0, 1, 3 の親を読む。後続のクエリは消費しない。
-    std::istringstream parents("3 1 3 42");
+    // 単頂点、通常の 1 始まり、根 2 を飛ばす入力を連続して読み、後続のクエリを残す。
+    std::istringstream parents("1 1 2 2\n3 1 3\n42");
     original = std::cin.rdbuf(parents.rdbuf());
-    Tree<> single(1), parsed(4, 2);
-    single.read_parent();
-    parsed.read_parent();
+    Tree<> single(1), t(5), parsed(4, 2);
+    single.read_parents();
+    t.read_parents();
+    parsed.read_parents();
     int next = -1;
     std::cin >> next;
     std::cin.rdbuf(original);
     assert(single.get_size(0) == 1 && next == 42);
+    assert(t.get_parent(4) == 1 && t.get_size(1) == 3);
     assert((parsed.get_order() == std::vector<int>{2, 0, 1, 3}));
     assert(parsed.get_size(0) == 2 && parsed.get_diameter_length() == 3);
 

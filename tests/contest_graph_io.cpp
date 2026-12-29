@@ -84,10 +84,10 @@ void test_io() {
     stream("3 1 3 0", "", [](FastIO& io) {
         Tree<> one(1), partial(3);
         Tree<__int128> tree(4, 2);
-        assert(one.read_parent(io) && one.get_size(0) == 1);
-        assert(tree.read_parent(io, 1, true) && tree.get_parent(1) == 0);
+        assert(one.read_parents(io) && one.get_size(0) == 1);
+        assert(tree.read_parents(io, 1, true) && tree.get_parent(1) == 0);
         assert(tree[1].empty() && tree.get_weighted_depth(1) == 2);
-        assert(!partial.read_parent(io, 0) && partial.edge_count() == 1);
+        assert(!partial.read_parents(io, 0) && partial.edge_count() == 1);
         partial.add_edge(1, 2);
         partial.build();
         assert(partial.get_depth(2) == 2);
