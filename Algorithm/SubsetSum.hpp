@@ -463,7 +463,7 @@ auto solve(const std::vector<T>& a, int limit) {
         }
 
         // 個数が少なく値域が広い場合だけ、DP の容量以内で半分全列挙する。
-        if (n <= 36 && (1 << ((n + 1) / 2)) <= cap / (restore ? 24 : 256)) {
+        if (n <= 36 && (1 << ((n + 1) / 2)) <= cap / (restore ? 24 : 128)) {
             const bool ceiling = query == Query::Max && complement;
             const int best = meet(groups, goal, ceiling, beyond);
             if constexpr (query == Query::Max) return int((ceiling ? sum - best : best) * g);
