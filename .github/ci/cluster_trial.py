@@ -68,24 +68,24 @@ def time_all(exes,files,repeat=3):
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
 
 
-fs=[pool.submit(gen,i) for i in range(3)]
-for i,task in enumerate(tasks):
-    board=query(task,limit=15)['submissions']
-    print('lead times',task,[(r["lang"],round(r['time']*1000)) for r in board[:10]])
-    for lang in ['cpp','rust']:
-        r=next(t for t in board if t['lang']==lang)
-        d=api("/submissions/"+str(r["id"]))
-        s=d['source']
-        # Only identify the data structures used by the fastest entries.
-        matches=re.findall(r'\b(?:fn|struct|class|int|void|bool|inline|impl|constexpr|auto)\s+(\w+)\s*(?:\(|\{|[<:=])',s)
-        hints=[m for m in matches if re.search("rout|rope|treap|path|core|link|tree|block|join|relink|forest|fold|access|term|parent|revers|walk|cut|blk|chunk|rebuild|branch|rot|chain|edge|spine|cluster|splay|split|balance|root|node|segment|part|seq|compress|leaf|sum|pend|merge",m,re.I)]
-        print(lang,list(dict.fromkeys(hints))[:75])
-        print('top cases',sorted([(c['time'],c['case']) for c in d['case_results']],reverse=True)[:3])
-        time.sleep(.4)
-    src=bundle(Path('tests/verify/offline_dynamic_tree')/(task+'.test.cpp'))
-    src='#include <ctime>\n#include <cstdio>\n'+src.replace('int main() {','int main() { auto stamp = [](){fprintf(stderr,"%d ",int(clock()));};stamp();').replace("    while (q--)","    stamp();while(q--)").replace(" : tree.solve())"," : answers)").replace("    for (auto x : answers)", "    stamp();auto answers=tree.solve();stamp();for (auto x : answers)").replace("    for (auto f : answers)", "    stamp();auto answers=tree.solve();stamp();for (auto f : answers)")
-    if i==2:
-        for target in ['std::vector<int> left(n)','dfs(dfs, 0, k, a, 0);','std::vector<T> a, out(k);']:
-            src=src.replace(target,'fprintf(stderr,"%d ",int(clock()));'+target)
-    compile_code(src,w/'diag',['-O3'])
-    time_all({'cumulative us':w/'diag'},fs[i].result(),2)
+ids=[0,1,2]
+opts=["on0","on1","on2","p0","p1","p2"]
+fs={i:pool.submit(gen,i) for i in ids}
+basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
+for i in ids:
+    pending={}
+    exes={}
+    for code in opts:
+        p=code[0]
+        if (p=='p' and i==2) or (p=='f' and i!=2):continue
+        header={'o':'LinkCutTree','p':'OfflineDynamicTreePath','f':'OfflineDynamicForestSum'}[p]
+        h=Path('DataStructure/'+header+'.hpp')
+        h.write_text(Path(code+'.hpp').read_text())
+        src=Path('tests/verify/'+('link_cut_tree' if p=='o' else 'offline_dynamic_tree'))/(tasks[i]+'.test.cpp')
+        s=bundle(src)
+        h.write_text(basefiles[header])
+        exes[code]=w/(str(i)+code)
+        pending[code]=pool.submit(compile_code,s,exes[code],['-O3'])
+    files=fs[i].result()
+    for job in pending.values():job.result()
+    time_all(exes,files,3)
