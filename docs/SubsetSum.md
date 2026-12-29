@@ -1,0 +1,130 @@
+---
+title: SubsetSum
+documentation_of: //Algorithm/SubsetSum.hpp
+---
+
+## 概要
+
+非負整数の列 `a` から、各要素を高々 1 回ずつ使って作れる和（0/1 部分和）を扱います。ビット並列の DP で求め、和を作る要素の元の添字も復元できます。何を求めたいかで関数を選んでください。
+
+- 和 `target` をちょうど作れるかだけなら `subset_sum_exists`。
+- `limit` 以下で作れる最大の和なら `subset_sum_max`。
+- 和 `target` を作る方法を 1 つ、つまり選ぶ要素の元の添字なら `subset_sum_indices`。
+- 0 以上 `limit` 以下のすべての和を一度に調べたい（目標が複数、作れる和の個数や列挙）なら `subset_sum`。返り値は [DynamicBitset](https://mkr33m.github.io/mkreem_library/DataStructure/DynamicBitset.hpp.html) です。
+
+`#include "Algorithm/SubsetSum.hpp"` で使えます（C++17 以上。DynamicBitset を使うので GCC または Clang）。引数 `a` は `const std::vector<T>&` で、変更されません。`T` は整数型です。添字は 0 始まりです。
+
+## 使用例
+
+`a = {3, 5, 7, 11}` で 20 以下の和として作れるのは 0、3、5、7、8、10、11、12、14、15、16、18、19 の 13 通りです。
+
+```cpp
+#include <cassert>
+#include <vector>
+#include "Algorithm/SubsetSum.hpp"
+
+int main() {
+    std::vector<int> a = {3, 5, 7, 11};
+
+    // 0 以上 20 以下の和の一覧。dp.test(s) が真なら和 s を作れる
+    auto dp = subset_sum(a, 20);
+    assert(dp.size() == 21);
+    assert(dp.test(0) && dp.test(10) && dp.test(19));
+    assert(!dp.test(1) && !dp.test(20));
+    assert(dp.count() == 13);
+
+    // 目標の和を作れるか、上限以下で作れる最大の和
+    assert(subset_sum_exists(a, 10));
+    assert(!subset_sum_exists(a, 20));
+    assert(subset_sum_max(a, 20) == 19);   // 3 + 5 + 11
+    assert(subset_sum_max(a, 2) == 0);     // 何も選ばない
+
+    // 添字の復元。10 = a[0] + a[2]
+    auto idx = subset_sum_indices(a, 10);
+    assert((idx == std::vector<int>{0, 2}));
+
+    // 作れない目標と、目標 0 は、どちらも空の vector
+    assert(subset_sum_indices(a, 20).empty());
+    assert(subset_sum_indices(a, 0).empty());
+    assert(subset_sum_exists(a, 0));       // 目標 0 は何も選ばずに作れる
+
+    // 入力は変わらない
+    assert((a == std::vector<int>{3, 5, 7, 11}));
+}
+```
+
+### 添字で 2 組に分ける
+
+全体の半分以下で最大の和 `best` を求め、その和を作る添字を `side` に記録します。ABC204 D と同じ分け方で、どの要素がどちらの側かまで求める書き方です。
+
+```cpp
+#include <iostream>
+#include <numeric>
+#include <vector>
+#include "Algorithm/SubsetSum.hpp"
+
+int main() {
+    const std::vector<int> a = {3, 5, 7, 11};
+    const int sum = std::accumulate(a.begin(), a.end(), 0);   // 26
+    const int best = subset_sum_max(a, sum / 2);               // 13 以下で最大の 12
+    std::vector<int> side(a.size());                           // 1: 選んだ側、0: 残りの側
+    for (int i : subset_sum_indices(a, best)) side[i] = 1;     // 12 = a[1] + a[2]
+    for (int s : side) std::cout << s << ' ';                  // 0 1 1 0
+    std::cout << '\n' << best << ' ' << sum - best << '\n';    // 12 14
+}
+```
+
+## 操作一覧
+
+$T$ は `limit` または `target` です。どの関数も同じ入力の要件と例外を持ちます（「制約・注意点」を参照）。
+
+| 関数 | 意味 | 返り値 | 作れない場合・特別な場合 |
+| --- | --- | --- | --- |
+| `subset_sum_exists(a, target)` | 和がちょうど `target` の部分集合があるか | `bool` | `target == 0` は `true` |
+| `subset_sum_max(a, limit)` | `limit` 以下で作れる最大の和 | `int` | 何も選べなくても、空集合の `0` を返す |
+| `subset_sum_indices(a, target)` | 和がちょうど `target` になる部分集合の添字を 1 つ。昇順 | `std::vector<int>` | 作れないときは空。`target == 0` も空（こちらは成功） |
+| `subset_sum(a, limit)` | 0 以上 `limit` 以下の各和を作れるか | `DynamicBitset`（長さ `limit + 1`） | 返り値を `dp` とすると、`dp.test(s)` が和 `s` を作れるか。`dp.test(0)` は常に真 |
+
+`subset_sum` で目標が複数あるときは、最大の目標で 1 回だけ求めて、各目標を `dp.test(t)` で調べます。目標ごとに関数を呼ぶ場合と違い、DP は 1 回で済みます。
+
+## 制約・注意点
+
+### 入力と例外
+
+- `a` は `std::vector<T>` で、`T` は整数型です。それ以外は `static_assert` でコンパイルエラーになります。`subset_sum_max({3, 5}, 8)` のように波括弧を直接渡すと `T` が決まらないので、`std::vector<int>` に入れて渡します。
+- 要素は 0 以上です。0 の要素は和に影響しないので無視します。`limit` より大きい要素も使えないので無視し、`long long` や `unsigned long long` で `int` に収まらない値が混ざっていてもかまいません。
+- `limit`、`target` は `int` で、0 以上 `INT_MAX` 未満です。
+
+| 入力 | 結果 |
+| --- | --- |
+| `limit`、`target` が負 | `std::invalid_argument` |
+| 要素が負（符号付きの `T`）。`limit` より大きい要素も検査する | `std::invalid_argument` |
+| `limit == INT_MAX`、または `a.size()` が `INT_MAX` より大きい | `std::length_error` |
+
+### 返る添字
+
+- `subset_sum_indices` が返す添字は 0 始まりの昇順で、その要素の和がちょうど `target` です。和を作る方法が複数あるとき、どれが返るかは決まっていません。0 の要素と `target` より大きい要素の添字は含まれません。
+- 空の返り値は、「作れない」と「`target == 0`」の 2 通りです。作れたかどうかは `target == 0 || !ids.empty()` で判定できます。`subset_sum_exists` を別に呼ぶと DP を 2 回行うことになります。
+
+### 計算量と空間
+
+- 時間は最悪 $O(N\lceil (T+1)/64\rceil + T)$、追加空間は $O(T+1)$（返り値を除く）です。$N$ は `a.size()` で、`subset_sum_indices` の復元を含めて同じ上界です。目安として $N=10^3$、$T=10^6$ なら、$N\lceil (T+1)/64\rceil$ は約 $1.6\times10^7$ です。
+- `subset_sum` 以外は、使う値の最大公約数 $g$ で割って $T/g$ に縮めてから計算します。$T$ が $g$ の倍数でなければ、`subset_sum_exists` は `false`、`subset_sum_indices` は空をすぐに返します。たとえば値がすべて $10^9$ の倍数なら、$2\times10^9$ の目標でも短いビット列で済みます。
+- `subset_sum_indices` は、和ごとの親の表と、値ごとの個数の表を持ちます。どちらも `int` で、長さは最大 $T+1$ です。$T$ が大きいときはメモリに注意してください。
+
+## 添字の復元の仕組み
+
+`dp[s]` は「和 $s$ を作れるか」を表すビット列で、値 $x$ を 1 個足す更新は `dp.shift_or(x)`（`dp |= dp << x`）です。
+
+1. ビット列は、これまでの要素の和の合計（$T$ で頭打ち）までの長さだけ持ちます。新しく伸ばすビットの総数は $T$ 以下で、初めて作れる和も全部で $T$ 個以下です。
+2. 同じ値 $x$ が $c$ 個あるとき（$c$ は個数と $\lfloor T/x\rfloor$ の小さい方）、$1,2,4,\dots$ と最後の余りの個数の束に分け、束ごとに `shift_or(x * 個数)` を 1 回ずつ行います。束は連続して処理します。各束を使うか使わないかで、$x$ を 0 個から $c$ 個まで、どの個数でも作れます。
+3. 和 $s$ を初めて作れた束の値 $x$ を、`parent[s]` に記録します。
+4. $x$ の処理中に初めて作れた $s$ は、$x$ の処理前に作れた和 $s_0$ に $x$ を $m$ 個（$1\le m\le c$）足したものです。上のとおり $x$ は 0 個から $c$ 個まで作れるので、$s-x$ は $x$ の処理後の集合に入ります。つまり、$s$ から $x$ を引き続けると、$x$ の処理前に作れた和へ $c$ 回以内で戻れます。
+5. そこで $s=T$ から $s\leftarrow s-\texttt{parent}[s]$ を $0$ になるまで繰り返し、値ごとに使う個数を数えます。各個数は元の個数以下です。最後に `a` を先頭から走査し、値が $x$ の要素を必要な個数だけ選んで、添字を昇順に返します。
+
+## Verify
+
+- AOJ [ALDS1_5_A](https://judge.u-aizu.ac.jp/onlinejudge/description.jsp?id=ALDS1_5_A): 最大の目標まで `subset_sum` を 1 回求め、各目標を `dp[t]` で答える（`tests/verify/subset_sum/ALDS1_5_A.test.cpp`）
+- AtCoder [ABC204 D](https://atcoder.jp/contests/abc204/tasks/abc204_d): 全体の半分以下で作れる最大の和を `subset_sum_max` で求める（`tests/verify/subset_sum/abc204_d.test.cpp`）
+- AtCoder [ABC240 C](https://atcoder.jp/contests/abc240/tasks/abc240_c): 各ジャンプの 2 つの値の差を重みにして `subset_sum_exists` で判定し、`subset_sum_indices` の添字の重みを引いて目標に一致することを確かめる（`tests/verify/subset_sum/abc240_c.test.cpp`）
+- 回帰テスト: `tests/subset_sum.cpp`。長さ 5 以下で値が 0 から 3 のすべての列と乱数列を、全部分集合の列挙と比べ、`subset_sum`、`subset_sum_exists`、`subset_sum_max`、`subset_sum_indices`（添字が昇順で、和が目標に一致するか）を検査します。上限が 62 から 65、127 から 129 などの語の境界、0 の要素、上限より大きい要素、`long long`、`unsigned long long`、`unsigned char`、同じ値が 100000 個、$10^9$ の倍数の値と $2\times10^9$ の目標、例外も含みます。
