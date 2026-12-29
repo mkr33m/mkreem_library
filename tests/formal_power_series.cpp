@@ -193,6 +193,23 @@ void batched_product() {
             i == 255 || i == 256 || i == 257 || i == 512 || i == 1024)
             assert(acc.finish() == ref);
     }
+    // 低次の因子をまとめる直前・直後と、途中の finish 後の追加を確かめる。
+    for (int d : {2, 4, 8}) {
+        typename F::Product batch;
+        F expected{1};
+        const int block = 256 / d;
+        for (int i = 1; i <= 2 * block + 1; ++i) {
+            F f(d + 1);
+            for (auto& x : f) x = i <= block ? M(-1) : M(rng());
+            if (i % 11 == 0) f[d] = 0;
+            batch.push(f);
+            expected = product(expected, f, int(expected.size()) + d);
+            if (i >= block - 1 && (i <= block + 1 || i >= 2 * block - 1)) {
+                assert(batch.finish() == expected);
+                assert(batch.finish() == expected);
+            }
+        }
+    }
     // 変換済みの片方だけがある場合、両方がある場合、最高次の折り返しを比べる。
     for (auto degrees : {std::vector<int>{64, 64, 64, 64}, {33, 34, 63, 64}, {128, 64, 64},
                          {64, 64, 128}, {1, 3, 1, 1, 7, 1, 6, 1, 1, 1, 5}}) {
@@ -284,6 +301,34 @@ int main() {
         assert(y[0] == 1 && y.diff() == f.diff().mul_trunc(y, n - 1));
         f[0] = 5;
         assert(f.pow(33) == f.pow(32).mul_trunc(f, n));
+    }
+    // 最後の区間だけ短い入力と、逆数表を上書きする指数関数。
+    for (int tail : {0, 1, 2, 3, 4, 5, 6, 7, 8, 255, 256, 510, 511}) {
+        F f(1536 + tail);
+        for (auto& x : f) x = rng();
+        f[0] = 1;
+        const int n = 2048;
+        assert(f.inv(n).mul_trunc(f, n) == F{1}.pre(n));
+        assert(f.log(n) == f.diff().div(f, n - 1).integral());
+        assert(f.pow(33, n) == f.pow(32, n).mul_trunc(f, n));
+        f[0] = 0;
+        auto y = f.exp(n);
+        assert(y[0] == 1 && y.diff() == f.diff().mul_trunc(y, n - 1));
+    }
+    for (int m : {33, 127, 128, 255, 256, 257, 511, 512, 513, 999}) {
+        for (int k : {512, 513, 521, 1023, 1024, 1025, 2049, 2411, 8193}) {
+            F b(m), q(k), r(m - 1);
+            for (auto& v : b) v = rng();
+            for (auto& v : q) v = rng();
+            for (auto& v : r) v = rng();
+            b.back() = 42;
+            q.back() = 5;
+            r.back() = 7;
+            F a = b * q + r;
+            a.resize(a.size() + 2);
+            b.resize(b.size() + 1);
+            assert(a.divmod(b) == std::make_pair(q, r));
+        }
     }
     F dense(16385);
     for (auto& x : dense) x = rng();
