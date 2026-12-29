@@ -69,7 +69,7 @@ def time_all(exes,files,repeat=3):
 
 
 ids=[0,1,2]
-opts=["on0","on1","on2","p0","p1","p2"]
+opts=["p0","p2","p3","p4","p5","on0","on3","on4"]
 fs={i:pool.submit(gen,i) for i in ids}
 basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
 for i in ids:
