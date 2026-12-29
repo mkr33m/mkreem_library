@@ -54,6 +54,9 @@ int main() {
     if (s.mul_trunc(s, int(f.size())) != f) return 1;
     measure("pow", [&] { return f.pow(1000000000000000000LL); });
     measure("taylor_shift", [&] { return f.taylor_shift(12345); });
+    measure("pow(8)", [&] { return f.pow(8); });
+    F border = f.pre(262145);
+    measure("inv near 2^k", [&] { return border.inv(); });
     F a(f.size());
     a[1] = 17;
     a[5] = 6;

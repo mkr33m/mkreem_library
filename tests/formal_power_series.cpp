@@ -165,14 +165,32 @@ int main() {
         check_series<D>(257, false);
     }
     using T = FPS<StaticModInt<17>>;
+    assert((T{4, 4, 1}.sqrt(3) == T{2, 1, 0}));
+    for (int v = 1; v < 17; ++v) {
+        T b{v, 2, 7};
+        auto rt = (b * b).sqrt();
+        assert(rt && rt->mul_trunc(*rt, 5) == b * b);
+    }
     T a{0, 1, 2, 3, 5, 7};
     assert(a.pow(11, 60) == T::product(std::vector<T>(11, a)).pre(60));
     auto root = (a * a).sqrt(60);
     assert(root && root->mul_trunc(*root, 60) == (a * a).pre(60));
     assert(a.exp(17).log() == a.pre(17));
+    assert((T{3, 2, 1}.pow(17, 17) == T{3}.pre(17)));
     using F = FPS<>;
     F dense(16385);
     for (auto& x : dense) x = rng();
     dense[0] = 0;
     assert(dense.exp().log() == dense);
+    dense[0] = 7;
+    F t = dense.pre(258), ref{1};
+    for (int k = 1; k <= 17; ++k) {
+        ref = product(ref, t, 258);
+        assert(t.pow(k) == ref);
+    }
+    for (int n : {128, 129, 138, 155, 256, 257, 500}) {
+        F b = t.inv(n);
+        assert(product(b, t, n) == F{1}.pre(n));
+        assert(t.div(t, n) == F{1}.pre(n));
+    }
 }

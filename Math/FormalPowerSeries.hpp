@@ -26,17 +26,17 @@ class Products {
         if (!na || !nb) return V(count);
         // x^z - 1 で折り返す部分が [0,start) に収まればよい。
         if constexpr (convolution_detail::capacity<P>) {
-            const auto need = std::max({na, nb, start + count, na + nb - 1 - start});
+            const auto need = std::max<long long>({na, nb, start + count, 1LL * na + nb - 1 - start});
             using Ntt = convolution_detail::Ntt<P>;
-            if (unsigned(need) <= convolution_detail::capacity<P> && std::min(na, nb) > 24) {
+            if (need <= convolution_detail::capacity<P> && std::min({na, nb, count}) > 24) {
                 int z = 1;
                 while (z < need) z *= 2;
                 if (capacity < z) {
-                    buf.reset(new U[2 * z]);
+                    buf.reset(new U[2 * z + 15]);
                     capacity = z;
                 }
                 const bool square = &a == &b && na == nb;
-                U* x = buf.get();
+                U* x = buf.get() + ((-reinterpret_cast<std::uintptr_t>(buf.get()) & 63) / sizeof(U));
                 U* y = square ? x : x + z;
                 const bool fuse = Ntt::can_fuse(z);
                 auto load = [&](U* dst, const V& src, int size) {
@@ -62,9 +62,9 @@ class Products {
                 return out;
             }
         }
-        if (std::min(na, nb) <= 24) {
+        if (std::min({na, nb, count}) <= 24) {
             V c(count);
-            for (int i = std::max(0, start + 1 - nb); i < na; ++i)
+            for (int i = std::max(0, start - nb + 1); i < na; ++i)
                 for (int j = std::max(0, start - i); j < std::min(nb, start + count - i); ++j)
                     c[i + j - start] += a[i] * b[j];
             return c;
@@ -168,8 +168,7 @@ class FormalPowerSeries : public std::vector<Mint> {
         if (sparse(n, 32, terms)) return solve_sparse(F{1}, terms, inv0, n);
         F g{inv0};
         g.reserve(n);
-        for (int m = 1; m < n; m *= 2)
-            work.extend_inverse(*this, g, std::min(m, n - m));
+        while (g.len() < n) work.extend_inverse(*this, g, std::min(g.len(), n - g.len()));
         return g;
     }
 
@@ -180,11 +179,12 @@ class FormalPowerSeries : public std::vector<Mint> {
         if (terms.empty()) return y;
         const auto iv = inverse_table<M>(n - 1);
         const M scale = a0.inv();
+        const M exponent = k + 1;
         for (int i = 1; i < n; ++i) {
             M s = 0;
             for (auto [j, c] : terms) {
                 if (j > i) break;
-                s += ((k + 1) * M::raw(j) - M::raw(i)) * c * y[i - j];
+                s += (exponent * M::raw(j) - M::raw(i)) * c * y[i - j];
             }
             y[i] = s * scale * iv[i];
         }
@@ -263,7 +263,22 @@ public:
     friend F operator*(F a, M c) { a *= c; return a; }
     friend F operator*(M c, F a) { a *= c; return a; }
     friend F operator/(F a, M c) { a /= c; return a; }
-    friend F operator*(const F& a, const F& b) { return ::convolution<M>(a, b); }
+    friend F operator*(const F& a, const F& b) {
+        // 多数の小さな多項式を掛ける際は一時配列の確保を省く。
+        constexpr auto p = convolution_detail::FixedMod<M>::value;
+        if constexpr (p && p <= (1u << 30)) {
+            if (a.size() + b.size() <= 32 && !a.empty() && !b.empty()) {
+                std::uint64_t t[31]{};
+                for (int i = 0; i < a.len(); ++i)
+                    for (int j = 0; j < b.len(); ++j)
+                        t[i + j] += std::uint64_t(a[i].val()) * b[j].val();
+                F c(a.size() + b.size() - 1);
+                for (int i = 0; i < c.len(); ++i) c[i] = M::raw(int(t[i] % p));
+                return c;
+            }
+        }
+        return ::convolution<M>(a, b);
+    }
     friend F operator<<(F a, int k) { a <<= k; return a; }
     friend F operator>>(F a, int k) { a >>= k; return a; }
 
@@ -334,8 +349,8 @@ public:
         for (int i = 1; i < d.len(); ++i) d[i] = (*this)[i] * M::raw(i);
         const auto iv = inverse_table<M>(n - 1);
         Products work;
-        for (int m = 1; m < n; m *= 2) {
-            const int k = std::min(m, n - m);
+        while (g.len() < n) {
+            const int m = g.len(), k = std::min(m, n - m);
             // D = x d/dx, h = 1/g mod x^m。
             // D(f - log g) = (g*Df - Dg)*h。分子の下位 m 項は 0。
             auto e = work.part(d, g, k, m);
@@ -363,21 +378,34 @@ public:
         while (s < std::min(n, len()) && (*this)[s] == M(0)) ++s;
         if (s == len() || s > (n - 1) / k) return F(n);
         const int shift = int(s * k), size = n - shift;
+        if (size <= M::mod() && k % M::mod() == 0 && convolution_detail::prime(M::mod())) {
+            // 素数体では f(x)^p = f(x^p)。
+            F y(n);
+            y[shift] = (*this)[s].pow(k);
+            return y;
+        }
         F a(this->begin() + s, this->begin() + s + std::min(size, len() - s));
-        // 標数以上の精度では積分が使えないので二進累乗する。
-        if (size > M::mod() || k <= 4) {
-            F y{1};
+        Terms terms;
+        if (size <= M::mod() && a.sparse(size, 32, terms))
+            return sparse_power(terms, a[0], a[0].pow(k), M(k), size) << shift;
+        // 積分が定義できないとき、または少数の積で済むときは二進累乗する。
+        int cost = 0;
+        for (auto t = k; t > 1; t >>= 1) cost += (t & 1) ? 5 : 2;
+        if (size > M::mod() || cost <= 9) {
+            Products work;
+            F y;
             while (k) {
-                if (k & 1) y = y.mul_trunc(a, size);
+                if (k & 1) {
+                    if (y.empty()) y = a;
+                    else y = work.part(y, a, int(std::min<long long>(size, 1LL * y.len() + a.len() - 1)));
+                }
                 k >>= 1;
-                if (k) a = a.mul_trunc(a, size);
+                if (k) a = work.part(a, a, int(std::min<long long>(size, 2LL * a.len() - 1)));
             }
+            y.resize(size);
             return std::move(y) << shift;
         }
         const M c = a[0].pow(k);
-        Terms terms;
-        if (a.sparse(size, 32, terms))
-            return sparse_power(terms, a[0], c, M(k), size) << shift;
         a /= a[0];
         F y = (a.log(size) * M(k)).exp(size);
         y *= c;
@@ -386,7 +414,9 @@ public:
     F pow(long long k) const { return pow(k, len()); }
 
     std::optional<F> sqrt(int n) const {
-        assert(n >= 0 && M::mod() % 2 == 1);
+        assert(n >= 0);
+        if (!n) return F{};
+        assert(M::mod() % 2 == 1);
         int s = 0;
         while (s < std::min(n, len()) && (*this)[s] == M(0)) ++s;
         if (s == n || s == len()) return F(n);
@@ -405,8 +435,8 @@ public:
             g.reserve(size);
             h.reserve(size / 2);
             Products work;
-            for (int m = 1; m < size; m *= 2) {
-                const int k = std::min(m, size - m);
+            while (g.len() < size) {
+                const int m = g.len(), k = std::min(m, size - m);
                 // g + (a - g^2)/(2g)。h は g の逆数の下位 m 項。
                 auto e = work.part(g, g, k, m);
                 for (int i = 0; i < k; ++i) e[i] = (a.coeff(m + i) - e[i]) * half;
