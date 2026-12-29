@@ -357,7 +357,8 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 
 | 操作 | 内容 | 必要な型 | 時間 |
 | --- | --- | --- | --- |
-| `LinkCutTree(n = 0)` | 頂点 $0, \ldots, n-1$、辺のない森を作る。値ありなら全頂点が `e()` | 全部 | $O(n)$ || `LinkCutTree(values)` | 頂点 `i` の値が `values[i]`、辺のない森を作る | 値あり | $O(n)$ |
+| `LinkCutTree(n = 0)` | 頂点 $0, \ldots, n-1$、辺のない森を作る。値ありなら全頂点が `e()` | 全部 | $O(n)$ |
+| `LinkCutTree(values)` | 頂点 `i` の値が `values[i]`、辺のない森を作る | 値あり | $O(n)$ |
 | `LinkCutTree(n, edges)` | 頂点 $0, \ldots, n-1$ と辺リスト `edges`（`std::vector<std::pair<int, int>>`）の森を作る。閉路があれば `std::invalid_argument`。値ありなら全頂点が `e()` | 全部 | $O(n + m)$（$m$ は辺の数） |
 | `LinkCutTree(values, edges)` | 値つきで、辺リストの森を作る。閉路があれば `std::invalid_argument` | 値あり | $O(n + m)$ |
 | `size()` | 頂点数（`const`） | 全部 | $O(1)$ |
@@ -457,7 +458,7 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
   - `make_root`, `root`: そのまま答えます。
   - `connected` は真、`link` は `false`（何も変えません）を返します。
   - `set`: 作用も逆元もない型ではそのまま行います。逆元つきの型では、親をたどる上限以内のときです。
-  - `prod`, `path_prod`, `edge_side_prod`, `component_prod`: 親をたどる上限以内のとき。`edge_side_prod`, `component_prod` は逆元つきの型です。
+  - `prod`, `path_prod`, `edge_side_prod`, `component_prod`: 親をたどる上限以内のとき。`edge_side_prod`, `component_prod` は逆元つきの型です。ただし例外として、逆元つきの型で経路を持つ木に `prod`, `path_prod` を呼ぶと、上限以内でも通常の補助木へ移ります（下の移行条件）。
   - `subtree_prod(r, v)`: `r == v`、または `r` と `v` が隣り合うとき。根を `r` に変えて答えます。
 
 **通常の補助木へ移る場合**
@@ -541,6 +542,6 @@ using LinkCutTreeSum = LinkCutTree<T, monoid::Sum<T>::op, monoid::Sum<T>::e,
 - 回帰テスト: `tests/link_cut_tree.cpp`（頂点数 31, 63, 64, 65, 129, 500 の鎖で、非可換な文字列連結と `LinkCutTreeSum` の `path_prod` を愚直な計算と照合。`make_root` と `set` を混ぜ、`path_prod` の直接集計と `expose` への切り替えの境界を跨ぐ。`prod` も一部で照合。頂点数 1, 2, 9, 31 の森に対するランダムな操作列を、隣接行列で持つ愚直な森と照合。`link` と `cut` の成否（`link_unchecked` は `void` で成否を返さないので、異なる成分の連結になることを確認）、`set`, `apply`, `prod`（非可換な文字列では両方向）、`path_prod`（実行の前後で根が変わらないことも確認）、`subtree_prod`, `edge_side_prod`（両方向、根が変わらないこと）、`component_prod`、`make_root` の後の `root`, `depth`, `parent`, `lca`、`connected`, `dist`, `jump`, `get` を確認。値なしの `LinkCutTree<>`、作用・逆元つきの可換な和、文字ごとのアフィン変換を作用に持つ非可換な文字列連結の 3 種類を使う。長さ $2 \times 10^5$ の鎖で、両向きの `apply`、`jump`、`subtree_prod`、`cut`、`component_prod`、および `LinkCutTreeSum` の `link` と `cut` の失敗時の挙動を確認。辺リストからの構築は、値なし・値ありで頂点 7 の小さな森を作り、`dist`, `connected`, `component_prod`, `make_root` 後の `apply`, `path_prod`, `edge_side_prod` を確認し、閉路を含む辺リストで `std::invalid_argument` が投げられることも確認）。
 - 回帰テスト（辺リストから作った 1 本の木の高速な処理）: `tests/link_cut_tree.cpp` の次の 4 つ。`changing_paths`, `changing_branches`, `stretch_ends` は、遅延作用つきの型が常に通常の補助木で処理されることを使い、それに同じ操作列を行った結果と照合します。`conversion_limits` は、固定の期待値と照合します。
   - `changing_paths`: 頂点数 127, 128, 261, 1025, 8193。長い 1 本の経路の両端に、頂点数 3 と 5 の枝がある木を、辺の順をシャッフルして作ります。経路の途中の辺を外し、2 つの部分の向きを選んでつなぎ直す操作を 512 回繰り返し、`set` の後の `get`, `root` と、`path_prod`, `prod`（`LinkCutTreeGroup` では `edge_side_prod` の両方向と `component_prod`）を照合します。最後に、経路の内部への接続、その後の `parent`, `connected`, `link`, `dist`、通常の補助木への移行後の挙動も確認します。型は `LinkCutTreeSum`、`LinkCutTreeGroup`、非可換な文字列連結（頂点数 1000 未満のみ）です。127 は高速な処理の条件（頂点数 128 以上）を満たさない場合、128 は境界です。
-  - `changing_branches`: 頂点 $v$ の親が $\lfloor (v-1)/2 \rfloor$ である頂点数 512 の木（直径が短い）。葉ではない頂点とその子（葉 2 つ）からなる小さな部分木を、別の頂点の下へ付け替えるたびに、`root`, `set`, `path_prod`, `edge_side_prod` の両方向を照合します。また、切断だけして連結せずに問い合わせる場合と、コピーした森の独立性、重複した辺（閉路）を含む辺リストで `std::invalid_argument` が投げられることも確認します。
+  - `changing_branches`: 頂点 $v$ の親が $\lfloor (v-1)/2 \rfloor$ である頂点数 512 の木（直径が短い）。葉ではない頂点とその子からなる小さな部分木を、別の頂点の下へ付け替えるたびに、`root`, `set`, `path_prod`, `edge_side_prod` の両方向を照合します。また、切断だけして連結せずに問い合わせる場合と、コピーした森の独立性、重複した辺（閉路）を含む辺リストで `std::invalid_argument` が投げられることも確認します。
   - `stretch_ends`: 頂点数 300。頂点 0 から 296 までの 297 頂点の経路と、頂点 4 につく 3 頂点の枝からなる木で、辺 150-151 を外して経路の端 296 と枝の先 299 をつなぎます。経路の端を縮めて、枝を取り込む操作になります。`LinkCutTreeSum` の `path_prod`、`LinkCutTreeGroup` の `edge_side_prod` の両方向、`root` を全頂点で照合し、最後に `cut(297, 4)` で非連結になることを確認します。
   - `conversion_limits`: 頂点数 128 の鎖（境界）。`LinkCutTreeSum` を `(n, edges)` で作り（値は単位元）、`set`、`path_prod`、`cut` の直後の `link_unchecked`、`root` を確認します。`LinkCutTreeGroup` は、`connected` が真で `link` が失敗すること、`subtree_prod` が `r == v` と隣接する組で根を変えて答えること、切断中のコピーを別々に操作しても元の森に影響しないことを確認します。さらに、端の枝を取り込む容量を超える付け替えで通常の補助木へ移った後も、`root`, `edge_side_prod`, `path_prod`, `dist`, `component_prod` が付け替え後の木と一致することを確認します。
