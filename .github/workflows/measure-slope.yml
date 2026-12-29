@@ -26,8 +26,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for cc in g++ clang++; do
-            echo "BENCH $cc"
-            "$cc" -std=c++17 -O3 -DNDEBUG -march=native -I. benchmarks/convex-check/bench.cpp -o "$RUNNER_TEMP/bench"
-            "$RUNNER_TEMP/bench"
+          wd="$PWD"
+          cd "$RUNNER_TEMP"
+          python3 -m venv v
+          source v/bin/activate
+          python -m pip install -q online-judge-tools 'setuptools>=78,<81'
+          oj download --system --silent https://judge.yosupo.jp/problem/min_plus_convolution_convex_convex
+          
+          for which in v0 v1 v2 v3; do
+              g++ -std=c++23 -O2 -march=native "$wd/benchmarks/convex-check/$which.cpp" -o "sol$which"
           done
+          python3 - <<'PY'
+          import subprocess,glob,sys,time,statistics as st,random,os
+          cases=sorted(glob.glob('test/*.in'))
+          assert len(cases)>=34
+          bins=sorted(glob.glob('./sol*'))
+          for key in cases:
+              for exe in bins:
+                  with open(key,'rb') as src, open('actual','wb') as dst:
+                      subprocess.run([exe],stdin=src,stdout=dst,check=True)
+                  subprocess.run(['diff','-wB',key[:-3]+'.out','actual'],check=True,stdout=subprocess.DEVNULL)
+          print("CASE_TOTAL",len(cases),bins)
+          for key in ['max_random_00','max_random_02','monotone_01','monotone_03','small_slopes_00','small_slopes_01','near_power_of_2_03']:
+              times={exe:[] for exe in bins}
+              for i in range(8):
+                  for exe in bins[i%len(bins):]+bins[:i%len(bins)]:
+                      with open('test/'+key+'.in','rb') as src,open('output','wb') as dst:
+                          stt=time.perf_counter_ns()
+                          subprocess.run([exe],stdin=src,stdout=dst,check=True)
+                          if i:times[exe].append((time.perf_counter_ns()-stt)*1e-6)
+              print('TIMING',key,[round(st.median(times[exe]),3) for exe in bins])
+          PY

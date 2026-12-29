@@ -1,0 +1,176 @@
+#pragma GCC optimize("O3,unroll-loops")
+#include "A.hpp"
+#include "../../Others/FastIO.hpp"
+
+using U = unsigned;
+using F = SlopeA<int, long long>;
+constexpr int stop = 1000000001;
+FastIO io;
+constexpr int block = 4096;
+alignas(64) U buf[block];
+alignas(64) char out[block * 11 + 32];
+
+#ifdef __AVX2__
+static inline __m256i hi(__m256i x, int b) {
+    auto k = _mm256_set1_epi32(b);
+    auto u = _mm256_mul_epu32(x, k);
+    auto v = _mm256_mul_epu32(_mm256_srli_epi64(x, 32), k);
+    return _mm256_blend_epi32(_mm256_shuffle_epi32(u, 0xb1), v, 0xaa);
+}
+
+static inline __m256i pairs(__m256i x) {
+    auto t = _mm256_mulhi_epu16(x, _mm256_set1_epi16(6554));
+    auto d = _mm256_sub_epi16(_mm256_slli_epi16(x, 8), _mm256_mullo_epi16(t, _mm256_set1_epi16(2559)));
+    auto z = _mm256_cmpeq_epi8(d, _mm256_setzero_si256());
+    auto lead = _mm256_xor_si256(z, _mm256_add_epi64(z, _mm256_set1_epi64x(1)));
+    return _mm256_sub_epi8(_mm256_or_si256(d, _mm256_set1_epi8('0')),
+                            _mm256_and_si256(lead, _mm256_set1_epi8(16)));
+}
+
+static inline void encode(char* dst, __m256i a) {
+    auto q = _mm256_srli_epi32(hi(a,1374389535),5);
+    auto h = _mm256_srli_epi32(hi(a,1125899907),18);
+    auto v = _mm256_add_epi32(_mm256_slli_epi32(q,16),
+                 _mm256_mullo_epi32(h,_mm256_set1_epi32(1 - 65536 * 10000)));
+    auto x = _mm256_srli_epi16(_mm256_mulhi_epu16(v,_mm256_set1_epi16(5243)),3);
+    auto y = _mm256_sub_epi16(v,_mm256_mullo_epi16(x,_mm256_set1_epi16(100)));
+    auto u = pairs(_mm256_unpacklo_epi16(x,y));
+    auto w = pairs(_mm256_unpackhi_epi16(x,y));
+    auto rem = _mm256_sub_epi32(a,_mm256_mullo_epi32(q,_mm256_set1_epi32(100)));
+    auto tens = _mm256_mulhi_epu16(rem,_mm256_set1_epi16(6554));
+    auto t = _mm256_add_epi32(_mm256_set1_epi32(0x203030),
+            _mm256_sub_epi32(_mm256_slli_epi32(rem,8),_mm256_mullo_epi16(tens,_mm256_set1_epi16(2559))));
+    t = _mm256_sub_epi32(t,_mm256_and_si256(_mm256_cmpgt_epi32(_mm256_set1_epi32(10),a),_mm256_set1_epi32(16)));
+    auto m = _mm256_alignr_epi8(w,u,13);
+    auto join = [&](auto data, __m128i a, __m128i b) {
+        return _mm256_or_si256(_mm256_shuffle_epi8(data,_mm256_broadcastsi128_si256(a)),
+                               _mm256_shuffle_epi8(t,_mm256_broadcastsi128_si256(b)));
+    };
+    auto l = join(u, _mm_setr_epi8(0,1,2,3,4,5,6,7,-1,-1,-1,8,9,10,11,12),
+                     _mm_setr_epi8(-1,-1,-1,-1,-1,-1,-1,-1,0,1,2,-1,-1,-1,-1,-1));
+    auto r = join(m, _mm_setr_epi8(0,1,2,-1,-1,-1,3,4,5,6,7,8,9,10,-1,-1),
+                     _mm_setr_epi8(-1,-1,-1,4,5,6,-1,-1,-1,-1,-1,-1,-1,-1,8,9));
+    auto e = join(w, _mm_setr_epi8(-1,8,9,10,11,12,13,14,15,-1,-1,-1,-1,-1,-1,-1),
+                     _mm_setr_epi8(10,-1,-1,-1,-1,-1,-1,-1,-1,12,13,14,-1,-1,-1,-1));
+    _mm_storeu_si128((__m128i*)dst,_mm256_castsi256_si128(l));
+    _mm_storeu_si128((__m128i*)(dst+16),_mm256_castsi256_si128(r));
+    _mm_storeu_si128((__m128i*)(dst+32),_mm256_castsi256_si128(e));
+    _mm_storeu_si128((__m128i*)(dst+44),_mm256_extracti128_si256(l,1));
+    _mm_storeu_si128((__m128i*)(dst+60),_mm256_extracti128_si256(r,1));
+    _mm_storeu_si128((__m128i*)(dst+76),_mm256_extracti128_si256(e,1));
+}
+static inline void put9(char* dst, __m256i a) {
+    // q = a / 10, h = a / 10^5。上の 8 桁を 4 桁ずつ、次に 2 桁ずつ分ける。
+    auto q = hi(a, 429496730);
+    auto h = _mm256_srli_epi32(hi(a, 1407374884), 15);
+    auto t = _mm256_sub_epi32(_mm256_add_epi32(a, _mm256_set1_epi32(0x2030)),
+                             _mm256_mullo_epi32(q, _mm256_set1_epi32(10)));
+    auto v = _mm256_add_epi32(_mm256_slli_epi32(q, 16),
+                             _mm256_mullo_epi32(h, _mm256_set1_epi32(1 - 65536 * 10000)));
+    auto x = _mm256_srli_epi16(_mm256_mulhi_epu16(v, _mm256_set1_epi16(5243)), 3);
+    auto y = _mm256_sub_epi16(v, _mm256_mullo_epi16(x, _mm256_set1_epi16(100)));
+    auto u = pairs(_mm256_unpacklo_epi16(x, y));
+    auto w = pairs(_mm256_unpackhi_epi16(x, y));
+    // 各 128 bit レーンで 4 個分の上位 8 桁と、末尾の 1 桁・空白を合成。
+    auto m = _mm256_alignr_epi8(w, u, 14);
+    auto l = _mm256_or_si256(
+        _mm256_shuffle_epi8(u, _mm256_broadcastsi128_si256(
+            _mm_setr_epi8(0,1,2,3,4,5,6,7,-1,-1,8,9,10,11,12,13))),
+        _mm256_shuffle_epi8(t, _mm256_broadcastsi128_si256(
+            _mm_setr_epi8(-1,-1,-1,-1,-1,-1,-1,-1,0,1,-1,-1,-1,-1,-1,-1))));
+    auto r = _mm256_or_si256(
+        _mm256_shuffle_epi8(m, _mm256_broadcastsi128_si256(
+            _mm_setr_epi8(0,1,-1,-1,2,3,4,5,6,7,8,9,-1,-1,10,11))),
+        _mm256_shuffle_epi8(t, _mm256_broadcastsi128_si256(
+            _mm_setr_epi8(-1,-1,4,5,-1,-1,-1,-1,-1,-1,-1,-1,8,9,-1,-1))));
+    auto e = _mm256_alignr_epi8(_mm256_shuffle_epi32(t, 0xff), w, 10);
+    _mm_storeu_si128((__m128i*)dst, _mm256_castsi256_si128(l));
+    _mm_storeu_si128((__m128i*)(dst + 16), _mm256_castsi256_si128(r));
+    _mm_storel_epi64((__m128i*)(dst + 32), _mm256_castsi256_si128(e));
+    _mm_storeu_si128((__m128i*)(dst + 40), _mm256_extracti128_si256(l, 1));
+    _mm_storeu_si128((__m128i*)(dst + 56), _mm256_extracti128_si256(r, 1));
+    _mm_storel_epi64((__m128i*)(dst + 72), _mm256_extracti128_si256(e, 1));
+}
+
+#endif
+static inline void emit(int n) {
+    int i=0;
+#ifdef __AVX2__
+    if(n && std::max(buf[0],buf[n-1])<1000000000u){
+        for(; i+8<=n; i+=8) put9(out+10*i,_mm256_load_si256((const __m256i*)(buf+i)));
+        if(i) std::fwrite(out,1,10u*i,stdout);
+    }else{
+        for(; i+8<=n; i+=8) encode(out+11*i,_mm256_load_si256((const __m256i*)(buf+i)));
+        if(i) std::fwrite(out,1,11u*i,stdout);
+    }
+#endif
+    for (;i<n;++i) io.write(buf[i],' ');
+}
+
+struct Stream {
+    F f;
+    int at = 0, used = 0;
+    int count[90000];
+    U init(int n) {
+        f.reserve(std::min(2*n,180000));
+        U start=0, prev=0, d=0;
+        int first=1;
+        for (int i=0; i<n; i+=block) {
+            int k=std::min(n-i,block);
+            io.read_n(buf,k);
+            if (i==0) prev=start=buf[0];
+            int j=(i==0);
+            while (j<k) {
+                const int delta=int(buf[j])-int(prev);
+                if (!used || delta!=int(d)) {
+                    if (used) count[used-1]=i+j-first;
+                    first=i+j;
+                    d=delta;
+                    f.add_x_minus_a(delta);
+                    ++used;
+                }
+                prev=buf[j++];
+                while (j+16<=k && int(buf[j+15])-int(prev)==16LL*delta) {
+                    prev=buf[j+15];
+                    j+=16;
+                }
+                while (j<k && buf[j]-prev==d) prev=buf[j++];
+            }
+        }
+        if (used) count[used-1]=n-first;
+        return start;
+    }
+    int next() const { return f.argmin().second.value_or(stop); }
+    int take() {
+        const auto before=f.min_value();
+        f.add_a_minus_x(stop);
+        f.suffix_min();
+        return int(stop-(f.min_value()-before));
+    }
+};
+Stream a,b;
+int main(){
+    io.try_map_input();
+    int n,m;
+    if (!io.read(n,m)) return 1;
+    U val=a.init(n);
+    val+=b.init(m);
+    int l=a.next(),r=b.next(),k=1;
+    buf[0]=val;
+    while (l<stop || r<stop) {
+        auto& s=l<=r?a:b;
+        int reps=s.count[s.at++];
+        U d=s.take();
+        (l<=r?l:r)=s.next();
+        while(reps){
+            int step=std::min(reps,block-k);
+            for(int j=0;j<step;++j) buf[k+j]=val+d*(j+1);
+            val+=d*step;
+            k+=step;
+            reps-=step;
+            if(k==block){emit(k);k=0;}
+        }
+    }
+    emit(k);
+    io.put('\n');
+}
