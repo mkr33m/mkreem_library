@@ -55,7 +55,7 @@ check_io() {
 }
 check_io g++
 check_io g++ -include Others/FastIO.hpp -DINPUT_FASTIO
-check_io clang++ -include Others/FastIO.hpp -DINPUT_FASTIO -DINPUT_FIRST
+check_io clang++ -include Others/FastInput.hpp -DINPUT_FIRST
 check_io clang++ -include Others/FastIO.hpp -DINPUT_FASTIO
 
 # 提出用に Graph.hpp が先に展開されても、INT と辺入力は同じバッファを読む。

@@ -9,6 +9,7 @@ import sys
 pages = {
     "Others/Input": ["out(ans)", "yesno(ok)", "read_undirected(m)", "Others/FastIO.hpp.html"],
     "Others/FastIO": ["write_int(x)", "input::io"],
+    "Others/FastInput": ["yesno", "out(sum)"],
     "Graph/Graph": ["INPUT_FASTIO", "read_undirected(m)"],
     "Graph/Tree": ["INPUT_FASTIO", "read_weighted_undirected"],
     "String/Grid": ["INPUT_FASTIO"],
