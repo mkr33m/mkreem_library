@@ -513,17 +513,18 @@ class Ntt {
         }
     }
     // 各分割で X^(2h) - w² を X^h ± w に分け、逆順の合成で 2 倍になる。
+    template<bool Reuse>
     CONVOLUTION_AVX2 static void chunks(U* a, U* b, int n, int k, const Factor* r) {
         if (n > 4096) {
             int h = n / 4;
             if (k == 0) {
                 first(a, a, h, r[1]);
-                if (a != b) first(b, b, h, r[1]);
+                if (!Reuse && a != b) first(b, b, h, r[1]);
             } else {
                 four<false>(a, h, k, r);
-                if (a != b) four<false>(b, h, k, r);
+                if (!Reuse && a != b) four<false>(b, h, k, r);
             }
-            for (int i = 0; i < 4; ++i) chunks(a + i * h, b + i * h, h, 4 * k + i, r);
+            for (int i = 0; i < 4; ++i) chunks<Reuse>(a + i * h, b + i * h, h, 4 * k + i, r);
             if (k == 0) merge_zero<false>(a, h, r[1].negative());
             else four<true>(a, h, mirror(k), r);
             return;
@@ -532,20 +533,20 @@ class Ntt {
         const bool odd = (__builtin_ctz(n) & 1) == 0;
         if (odd) {
             layer<false>(a, n / 2, r[k]);
-            if (a != b) layer<false>(b, n / 2, r[k]);
+            if (!Reuse && a != b) layer<false>(b, n / 2, r[k]);
         }
         for (int h = n / (odd ? 8 : 4); h > 8; h /= 4) {
             int t = k * (n / (4 * h));
             for (int i = 0; i < n; i += 4 * h, ++t) {
                 four<false>(a + i, h, t, r);
-                if (a != b) four<false>(b + i, h, t, r);
+                if (!Reuse && a != b) four<false>(b + i, h, t, r);
             }
         }
         // 最終段で係数を [0, P) に戻し、直接積でメモリから 1 項ずつブロードキャストする。
         int p = k * (n / 32);
         for (int i = 0; i < n; i += 32, ++p) {
             if (a != b) four<false, true>(a + i, 8, p, r);
-            four<false, true>(b + i, 8, p, r);
+            if constexpr (!Reuse) four<false, true>(b + i, 8, p, r);
         }
         int t = k * (n / 16);
         for (int i = 0; i < n; i += 16, ++t) {
@@ -619,6 +620,8 @@ public:
         (void)n;
         return false;
     }
+    // 直前の 4 分割の積で b に残った正変換を再利用する場合、同じ長さの別の a に掛ける。
+    template<bool Reuse = false, bool Keep = false>
     static void fused(U* a, U* b, int n, int na, int nb,
                       const U* src_a = nullptr, const U* src_b = nullptr) {
 #ifdef CONVOLUTION_AVX2
@@ -647,7 +650,7 @@ public:
             }
             r[-1] = Factor(P - 1);
             r[-2] = r[1];
-            if (eight(n, std::max(na, nb))) {
+            if (!Reuse && !Keep && eight(n, std::max(na, nb))) {
                 const int h = n / 8;
                 if (src_a) first_eight<true>(a, src_a, h, r);
                 else first_eight<false>(a, a, h, r);
@@ -656,7 +659,7 @@ public:
                     else first_eight<false>(b, b, h, r);
                 }
                 for (int i = 0; i < 8; ++i)
-                    chunks(a + i * h, b + i * h, h, i, r);
+                    chunks<Reuse>(a + i * h, b + i * h, h, i, r);
                 last_eight(a, h, r);
                 return;
             }
@@ -668,9 +671,9 @@ public:
                 else first(dst, dst, h, r[1]);
             };
             begin(a, src_a, na);
-            if (a != b) begin(b, src_b, nb);
+            if (!Reuse && a != b) begin(b, src_b, nb);
             for (int i = 0; i < 4; ++i)
-                chunks(a + i * h, b + i * h, h, i, r);
+                chunks<Reuse>(a + i * h, b + i * h, h, i, r);
             merge_zero<true>(a, h, r[1].negative());
         }
 #endif
