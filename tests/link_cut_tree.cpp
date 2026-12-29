@@ -372,7 +372,27 @@ void stretch_ends() {
     CHECK(sum.cut(297, 4) && group.cut(297, 4));
     CHECK(!sum.connected(0, 299) && !group.connected(0, 299));
 }
+void conversion_limits() {
+    std::vector<std::pair<int, int>> edges;
+    for (int i = 1; i < 128; ++i) edges.emplace_back(i-1, i);
+    LinkCutTreeGroup<I, add, zero, negate_value> tree(std::vector<I>(128, 1), edges);
+    CHECK(tree.connected(3, 127) && !tree.link(1, 121));
+    CHECK(tree.subtree_prod(0, 0) == 128 && tree.root(10) == 0);
+    CHECK(tree.subtree_prod(15, 16) == 112 && tree.root(10) == 15);
+    CHECK(tree.cut(2, 3));
+    auto split = tree;
+    CHECK(split.get(1) == 1);
+    split.set(1, 20);
+    CHECK(split.component_prod(1) == 22 && split.root(1) == 2 && split.root(8) == 3);
+    tree.link_unchecked(1, 3);
+    CHECK(tree.cut(63, 64));
+    tree.link_unchecked(0, 64); // 端の枝を再度取り込むための領域を超える
+    CHECK(tree.root(0) == 64 && tree.edge_side_prod(0, 64) == 64);
+    CHECK(tree.path_prod(63, 127) == 127 && tree.dist(63, 127) == 126);
+    CHECK(tree.component_prod(63) == 128);
+}
 int main() {
+    conversion_limits();
     stretch_ends();
     changing_branches();
     changing_paths();

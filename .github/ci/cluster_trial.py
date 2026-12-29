@@ -1,3 +1,11 @@
+import subprocess
+for name in ['link_cut_tree','offline_dynamic_tree']:
+    for opts in ['clang++ -std=c++20 -O3 -DNDEBUG','g++ -std=c++17 -O1 -fsanitize=address,undefined -fno-sanitize-recover=all']:
+        print(name,opts)
+        subprocess.run(opts.split()+['-Wall','-Wextra','-Werror','tests/'+name+'.cpp','-o','/tmp/x'],check=True)
+        subprocess.run(['/tmp/x'],check=True)
+        print('ok')
+
 import sys, re, json, tempfile, subprocess, time, os
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -75,7 +83,7 @@ def time_all(exes,files,repeat=3):
 
 
 ids=[0,1,2]
-opts=["oa3","oa7","oa9","oa10","oa11","oa12"]
+opts=["oa2","oa13","oa14","oa15","oa18"]
 fs={i:pool.submit(gen,i) for i in ids}
 basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
 for i in ids:
@@ -94,4 +102,4 @@ for i in ids:
         pending[code]=pool.submit(compile_code,s,exes[code],['-O3','-fpeel-loops','-fipa-cp-clone'] if not code.endswith('U') else ['-O3','-funroll-loops'])
     files=fs[i].result()
     for job in pending.values():job.result()
-    time_all(exes,files,4)
+    time_all(exes,files,5)
