@@ -461,6 +461,30 @@ void dirty_branches() {
         }
     }
 }
+void long_dirty_chain() {
+    constexpr int n = 20000;
+    std::vector<std::pair<int, int>> edges;
+    for (int i = 1; i < n; ++i) edges.emplace_back(0, i);
+    LinkCutTreeGroup<I, add, zero, negate_value> tree(std::vector<I>(n, 1), edges);
+    // 星から順に葉をつないで、未集計の辺が長く続く鎖にする。
+    for (int i = 2; i < n; ++i) {
+        tree.cut_unchecked(0, i);
+        tree.link_unchecked(i, i-1);
+    }
+    tree.set(n-1, 5);
+    CHECK(tree.edge_side_prod(0, 1) == n+3);
+    CHECK(tree.edge_side_prod(1, 0) == 1);
+    auto copy = tree;
+    // 集計が済んだ後の深い位置での更新は、親列の上限に達し、補助木へ移る。
+    tree.set(n-1, -2);
+    CHECK(tree.edge_side_prod(0, 1) == n-4);
+    CHECK(tree.get(n-1) == -2 && tree.component_prod(0) == n-3);
+    // 再連結中に上限に達した場合も、切断済みの状態から操作を完了する。
+    copy.cut_unchecked(0, 1);
+    copy.link_unchecked(0, n-1);
+    CHECK(copy.root(0) == 1 && copy.edge_side_prod(n-1, 0) == 1);
+    CHECK(copy.path_prod(0, 1) == n+4);
+}
 void double_trim(int d) {
     constexpr int n = 190;
     Forest f(n);
@@ -510,6 +534,7 @@ void double_trim(int d) {
 }
 int main() {
     dirty_branches();
+    long_dirty_chain();
     double_trim(16);
     double_trim(17);
     conversion_limits();
