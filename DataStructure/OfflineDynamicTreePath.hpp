@@ -41,7 +41,7 @@ class OfflineDynamicTreePath {
         struct Place { int leaf, index; };
         std::vector<Place> place;
         std::vector<S> a;
-        std::vector<int> order;
+        const std::vector<int>& order;
         std::vector<Node> tree;
 
         int height(int ref) const { return tree[ref >> 1].h; }
@@ -120,7 +120,8 @@ class OfflineDynamicTreePath {
         }
         // 高さが tolerance + 1 増えるごとに必要な葉数は少なくとも倍になる。
         struct Trail {
-            unsigned edge[(tolerance+1) * std::numeric_limits<unsigned>::digits];
+            static constexpr int capacity = (tolerance+1) * std::numeric_limits<unsigned>::digits;
+            unsigned edge[capacity];
             int n = 0;
         };
         template<bool Rev>
@@ -128,23 +129,37 @@ class OfflineDynamicTreePath {
             unsigned top = path.edge[path.n-1];
             int dir = (top ^ (top >> 1)) & 1;
             S s = e();
+            int keep[Commutative ? 1 : Trail::capacity];
+            int count = 0;
             for (int k = path.n-2; k >= 0; --k) {
                 unsigned u = path.edge[k];
                 int side = (u >> 1) & 1;
-                // 経路外の兄弟は単位元を持つ番兵 (参照 0) に置き換える。
                 int other = tree[u >> 2].c[side ^ 1] ^ dir ^ int(Rev);
-                other &= -int(side == dir);
-                if constexpr (Rev) s = op(s, prod(other));
-                else s = op(prod(other), s);
+                if constexpr (Commutative) {
+                    // 範囲外の兄弟は単位元を持つ番兵 (参照 0) に置き換える。
+                    other &= -int(side == dir);
+                    if constexpr (Rev) s = op(s, prod(other));
+                    else s = op(prod(other), s);
+                } else {
+                    // 非可換な積では区間内の兄弟だけを残し、積の回数を減らす。
+                    keep[count] = other;
+                    count += side == dir;
+                }
                 dir ^= u & 1;
+            }
+            if constexpr (!Commutative) {
+                for (int k = 0; k < count; ++k) {
+                    if constexpr (Rev) s = op(s, prod(keep[k]));
+                    else s = op(prod(keep[k]), s);
+                }
             }
             int tip = tree[p.leaf].c[dir ^ 1];
             if constexpr (Rev) return op(s, range(tip, p.index));
             else return op(range(p.index, tip), s);
         }
     public:
-        Path(std::vector<int> seq, const std::vector<S>& values, int changes)
-            : place(values.size()), order(std::move(seq)) {
+        Path(const std::vector<int>& seq, const std::vector<S>& values, int changes)
+            : place(values.size()), order(seq) {
             int n = int(order.size());
             a.reserve(n);
             for (int v : order) a.push_back(values[v]);
@@ -286,22 +301,23 @@ class OfflineDynamicTreePath {
                 t[p].near ^= v;
                 if (--t[p].degree == 1 && par[p] == -1) queue.push_back(p);
             }
-            int end = -1;
+            int l = -1, r = -1;
             for (int v = 0; v < int(t.size()); ++v) {
                 if (t[v].degree > 2) return;
-                if (t[v].degree == 1) end = v;
+                if (t[v].degree == 1) { r = l; l = v; }
             }
-            if (end == -1) return;
-            // XOR だけでは次数 2 の頂点の次は分からないので直前の頂点を使う。
-            int prev = 0;
-            line.reserve(t.size()-queue.size());
-            for (int v = end;;) {
-                line.push_back(v);
-                if (v != end && t[v].degree == 1) break;
-                int next = t[v].near ^ prev;
-                prev = v;
-                v = next;
+            if (r < 0) return;
+            // 両端から独立にたどり、次の頂点の読み出しを並行させる。
+            line.resize(t.size() - queue.size());
+            int i = 0, j = int(line.size()) - 1, pl = 0, pr = 0;
+            while (i < j) {
+                line[i++] = l;
+                line[j--] = r;
+                int nl = t[l].near ^ pl, nr = t[r].near ^ pr;
+                pl = l; pr = r;
+                l = nl; r = nr;
             }
+            if (i == j) line[i] = l;
             for (const auto& q : owner.events) if (q.w >= 0) {
                 --t[q.u].degree;
                 --t[q.v].degree;
@@ -318,8 +334,13 @@ class OfflineDynamicTreePath {
     };
     void check([[maybe_unused]] int v) const { assert(0 <= v && v < int(initial.size())); }
 
-    bool chain(const Layout& layout, std::vector<S>& values, std::vector<S>& out) const {
-        Path path(layout.line, values, layout.changes);
+    bool chain(Layout& layout, std::vector<S>& out) const {
+        Path path(layout.line, initial, layout.changes);
+        // 固定の枝では枝刈り後の次数は 0。以降は直近の更新番号 + 1 を記録する。
+        auto value = [&](int x) -> S {
+            int k = layout.t[x].degree;
+            return k ? updates[k-1] : initial[x];
+        };
         const auto& parent = layout.par;
         const auto& depth = layout.depth;
         std::int64_t budget = 32LL * (initial.size()+events.size());
@@ -339,24 +360,24 @@ class OfflineDynamicTreePath {
             if (q.w >= 0) path.replace(u, v, q.w, q.x);
             else if (q.w == -1) {
                 if (path.on_path(u)) path.set(u, updates[v]);
-                else values[u] = updates[v];
+                else layout.t[u].degree = v + 1;
             } else if (path.on_path(u) && path.on_path(v)) out.push_back(path.query(u, v));
             else {
                 int a = depth[u], b = depth[v];
                 budget -= a+b;
                 if (budget < 0) return false;
                 S left = e(), right = e();
-                while (a > b) { left = op(left, values[u]); u = parent[u]; --a; }
-                while (b > a) { right = op(values[v], right); v = parent[v]; --b; }
+                while (a > b) { left = op(left, value(u)); u = parent[u]; --a; }
+                while (b > a) { right = op(value(v), right); v = parent[v]; --b; }
                 while (a && u != v) {
-                    left = op(left, values[u]);
-                    right = op(values[v], right);
+                    left = op(left, value(u));
+                    right = op(value(v), right);
                     u = parent[u];
                     v = parent[v];
                     --a;
                 }
-                // 枝の中で合流した場合だけ values を参照する。核の値は path が持つ。
-                S mid = a ? values[u] : path.query(u, v);
+                // 枝の中で合流した場合だけ value を参照する。核の値は path が持つ。
+                S mid = a ? value(u) : path.query(u, v);
                 out.push_back(op(op(left, mid), right));
             }
         }
@@ -454,8 +475,12 @@ public:
         out.reserve(queries);
         {
             Layout layout(*this);
-            std::vector<S> a = initial;
-            if (!layout.line.empty() ? chain(layout, a, out) : direct(a, out)) return out;
+            if (!layout.line.empty()) {
+                if (chain(layout, out)) return out;
+            } else {
+                std::vector<S> a = initial;
+                if (direct(a, out)) return out;
+            }
         }
         out.clear();
         LinkCutTree<S, op, e, void, nullptr, nullptr, nullptr, Commutative> t(initial, edges);
