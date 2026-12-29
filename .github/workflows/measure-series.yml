@@ -1,4 +1,4 @@
-name: Series case comparison
+name: Series comparison
 on:
   push:
     branches: [measure/fps-kernels]
@@ -9,86 +9,66 @@ jobs:
   compare:
     if: github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          ref: 69ca0e8024caa8ea6c1c239dc03f375c7a4d8837
-          path: old
-          persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          repository: yosupo06/library-checker-problems
-          ref: 3fa0e478c1440b8cf2c0c119a49c3bca70b1cfb8
-          path: problems
-          persist-credentials: false
       - name: Run comparisons
         run: |
           set -eu
-          for repo in old .; do
-          (
-          cd "$repo"
-          PYTHONPATH=tools python3 - <<'PY'
-          from submission import bundle,logical_lines
-          import re
-          def clean(p):
-              raw=bundle("tests/verify/fps/"+p+".test.cpp")
-              assert not re.search(r"copyright|spdx|license|著作権|©",raw,re.I)
-              lines=["".join(" " if k=="comment" else v for k,v in line).strip() for line in logical_lines(raw)]
-              s="\n".join(l for l in lines if l)+"\n"
-              assert not re.search(r"mkreem|mkr33m|github|/home/|#line\b|https?://",s,re.I)
-              return s
-          from pathlib import Path
-          for p in ["inv_of_formal_power_series","log_of_formal_power_series","sqrt_of_formal_power_series","pow_of_formal_power_series","exp_of_formal_power_series","polynomial_taylor_shift","division_of_polynomials","product_of_polynomial_sequence"]:
-              Path(p+".cpp").write_text(clean(p))
-          PY
-          )
-          done
-          python3 - <<'PY'
-          import time, pathlib, statistics, subprocess, hashlib, tomllib, concurrent.futures, os
-          from pathlib import Path
-          names=["inv_of_formal_power_series","log_of_formal_power_series","sqrt_of_formal_power_series","pow_of_formal_power_series","exp_of_formal_power_series","polynomial_taylor_shift","division_of_polynomials","product_of_polynomial_sequence"]
-          cases=[["max_random_04","max_random_00"],["max_random_04","max_random_03","random_03"],["max_random_01","max_random_02","random_01"],["max_random_00","binary_exp_max_00","lower_deg_zero2_00"],["max_random_03","random_01","random_03"],["fft_killer_09","max_random_01"],["n_max_02","max_random_02","v_random_02","n_max_04"],["max_random_01","max_random_03","max_random_00","all_degree_one_04","all_degree_one_01"]]
-          tasks=[]
-          files=[]
-          for p,cs in zip(names,cases):
-              root=Path("problems/polynomial")/p
-              info=tomllib.loads((root/"info.toml").read_text())
-              (root/"params.h").write_text("".join(f"#define {k} {v}LL\n" for k,v in info["params"].items()))
-              for prefix in ["old/", ""]:
-                  tasks.append(["g++","-std=c++23","-O2","-march=native","-DONLINE_JUDGE","-DEVAL",prefix+p+".cpp","-o",prefix+p])
-              for case in cs:
-                  gen,no=case.rsplit("_",1)
-                  cmd=["g++","-std=c++20","-Iproblems/common",str(root/"gen"/(gen+".cpp")),"-O2","-o",p+"."+gen]
-                  if cmd not in tasks:tasks.append(cmd)
-                  files.append((p,case,"./"+p+"."+gen,str(int(no))))
-          def compile_one(cmd):
-              r=subprocess.run(cmd,stderr=subprocess.PIPE)
-              if r.returncode:
-                  print("ERROR",cmd[-1],r.stderr.decode()[:900])
-              return r.returncode
-          with concurrent.futures.ThreadPoolExecutor(3) as pool:
-              bad=sum(pool.map(compile_one,tasks))
-          print("COMPILED",len(tasks)-bad,len(tasks),flush=True)
-          for p,case,gen,no in files:
-              if not all(Path(i).is_file() for i in (p,"old/"+p,gen)):continue
-              with open("test.in","wb") as out:subprocess.run([gen,no],check=True,stdout=out)
-              h=None
-              t=[[],[]]
-              for i in range(7):
-                  for v in ([0,1] if i%2==0 else [1,0]):
-                      with open("test.in","rb") as inp, open("test.out","wb") as out:
-                          start=time.perf_counter_ns()
-                          subprocess.run(["./"+["old/",""][v]+p],stdin=inp,stdout=out,check=True)
-                          t[v].append((time.perf_counter_ns()-start)/1e6)
-                      dig=hashlib.sha256(Path("test.out").read_bytes()).digest()
-                      if h is None:h=dig
-                      assert dig==h,(p,case)
-              print("REPLAY",p,case,*[round(statistics.median(z),2) for z in t],flush=True)
-          assert bad==0
-          PY
-          g++ -std=c++23 -O2 -march=native -I. benchmarks/formal_power_series.cpp -o bench
-          ./bench
+          cat > mixed.cpp <<'CPP'
+          #include "Math/FormalPowerSeries.hpp"
+          #include <random>
+          #include <cassert>
+          #include <cstdio>
+          std::mt19937 rng(5353141);
+          template<int P>
+          void check() {
+              using M=StaticModInt<P>;
+              using F=FPS<M>;
+              for(int rep=0; rep<8; ++rep) {
+                  typename F::Product acc;
+                  int deg=0;
+                  M at[6]={1,1,1,1,1,1};
+                  for(int i=0;i<3500;++i) {
+                      int d=1;
+                      if(rep && rng()%10<2) d=1+(rng()%(rep<4?9:260));
+                      F t(d+1);
+                      for(auto& x:t) x=rng();
+                      if(rep==2 || rep==5) t.back()=-1;
+                      if(rep==0 || P<100) { t[0]=1; t.back()=1; }
+                      for(int j=0;j<6;++j) at[j]*=t.eval(j);
+                      deg+=d;
+                      acc.push(t);
+                      if(i%751==251 || i==3499) {
+                          auto a=acc.finish();
+                          assert(int(a.size())==deg+1);
+                          for(int j=0;j<6;++j) assert(a.eval(j)==at[j]);
+                      }
+                  }
+              }
+              if constexpr(P>5000) {
+                  for(int n=128;n<4096;n+=1+rng()%17) {
+                      F f(33+rng()%(n+20));
+                      for(auto& x:f)x=rng();
+                      f[0]=1;
+                      auto l=f.log(n);
+                      assert(l.diff().mul_trunc(f,n-1)==f.diff().pre(n-1));
+                      assert(l.exp(n)==f.pre(n));
+                      auto b=f.pow(19,n);
+                      auto a=f.pre(n);
+                      auto y=a.mul_trunc(a,n).mul_trunc(a,n);
+                      for(int i=0;i<4;++i)a=a.mul_trunc(a,n);
+                      assert(b==y.mul_trunc(a,n));
+                  }
+              }
+              printf("OK mod %d\n",P);
+          }
+          int main(){
+              check<2>();check<3>();check<257>();check<65537>();
+              check<469762049>();check<998244353>();check<1000000007>();check<1004535809>();
+          }
+          CPP
+          g++ -std=c++17 -O2 -I. mixed.cpp -o mixed
+          ./mixed
