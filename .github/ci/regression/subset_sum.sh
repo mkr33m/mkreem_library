@@ -14,4 +14,4 @@ for i in 1 2; do
     g++ -std=c++17 -I. "$exe$i.cpp" -o "$exe-example"
     "$exe-example" > "$exe$i.out"
 done
-test "$(xargs < "$exe2.out")" = "0 1 1 0 12 14"
+test "$(xargs < "${exe}2.out")" = "0 1 1 0 12 14"
