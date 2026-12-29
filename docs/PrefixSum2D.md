@@ -124,7 +124,7 @@ WBW
 | `PrefixSum2D<T>(rows, map)` | 各マスを `map(rows[i][j])` として構築。`rows` は `std::vector<std::string>` でもよい。 |
 | `PrefixSum2D<T>(grid)` / `PrefixSum2D<T>(grid, map)` | `Grid` や `LazyGrid` など、`height()`、`width()`、`grid(i, j)` を持つ型から構築。配列にコピーせず読む。 |
 | `PrefixSum2D<T>::count(board, x)` | `board`（`rows` または `grid`）の各マスを、`x` に等しければ 1、そうでなければ 0 として構築。 |
-| `PrefixSum2D<T>::read(h, w, in)` | `in`（省略時は `std::cin`）から `T` の値を行優先で $HW$ 個読んで構築。 |
+| `PrefixSum2D<T>::read(h, w, in)` | `in`（省略時は `std::cin`）から `T` の値を行優先で $HW$ 個読んで構築。`in` が `std::cin` のときは [Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) の設定に従う。 |
 
 ### 照会
 
@@ -166,7 +166,7 @@ auto marks = PrefixSum2D<long long>::count(grid, '#');                 // total(
 - `cell` と `map` は、各マスにつき 1 回だけ、行優先（行の昇順、同じ行では列の昇順）で呼ばれます。
 - `rows` 版は全行の幅が等しいことが前提で、`rows` が空なら $0\times0$ の盤面になります。`rows` の 1 引数版は `std::vector<std::vector<U>>` 用なので、`std::vector<std::string>` からは `map` 付きか `count` で作ります。
 - `grid` 版は、`height()`、`width()` と、`const` から呼べる `grid(i, j)` を持つ型が対象です。
-- `read` は `T` の `operator>>` で $HW$ 個の値を読みます。
+- `read` は `T` の `operator>>` で $HW$ 個の値を読みます。標準入力（既定の `std::cin`）なら、`Input.hpp` の設定（`#define INPUT_FASTIO` など）に連動し、`INT(h, w);` の直後でも続けて読めます。他のストリームを渡したときは、従来どおりそのストリームから読みます。
 - 寸法は非負の `int` に収めます。この条件と、`rows` 版の幅の一致、`read` の読み取り成功は `assert` で検出されますが、`NDEBUG` 下では検査されず、動作は保証されません。
 
 ## Imos2D と組み合わせる

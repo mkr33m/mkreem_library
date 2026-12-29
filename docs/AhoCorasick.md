@@ -106,6 +106,8 @@ int main() {
 }
 ```
 
+この例は既定の `cin` で動きます。`INPUT_FASTIO` を使う場合は、`n` と `length` も `INT(n, length);` のように [Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) のマクロで読み、`cin` と混ぜないでください。
+
 入力が次のとき、
 
 ```text
@@ -218,7 +220,7 @@ int main() {
 | `AhoCorasick(patterns, mapper = Mapper())` | `std::vector<S>` の各要素を ID $0,1,\dots$ で登録し `build` まで行う |
 | `add(s, id)` | ID `id` で `s` を登録する。$0\le id<$ `INT_MAX`。$M$ 以上なら枠を広げる |
 | `add(s)` | 最小の未使用 ID で登録し、その ID を返す |
-| `read()` | 標準入力から空白区切りで $M$ 個を読み、ID $0,1,\dots$ で登録して `build` まで行う |
+| `read()` | 標準入力から空白区切りで $M$ 個を読み、ID $0,1,\dots$ で登録して `build` まで行う。読み取りは [Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) の設定に連動し、既定は `cin`、`INPUT_FASTIO` なら `input::io` |
 | `build()` | 失敗リンクと遷移を完成させる。一度だけ |
 | `reserve_nodes(n)` | 状態数 $n$ 分の領域を確保 |
 

@@ -85,7 +85,8 @@ struct Tree : Graph<T>;
 Tree(int N, int root = 0);
 void build();
 
-// 標準入力（std::cin）から N-1 本を読んで build する。戻り値はない。
+// 標準入力から N-1 本を読んで build する。戻り値はない。
+// Input.hpp の設定（既定は std::cin、INPUT_FASTIO なら FastIO）に従う。
 void read(bool weighted = false, bool directed = false, int padding = 1);
 void read_undirected(int padding = 1);
 void read_directed(int padding = 1);
@@ -105,7 +106,7 @@ $N\ge1$、$0\le root<N$。コンストラクタは根を設定し、辺のない
 
 `Graph` と違い、辺の本数 `m` は引数に取りません。`read_undirected` と `read_directed` は重みなし（重み $1$）、`read_weighted_undirected` と `read_weighted_directed` は各行を `u v w` として読みます。`read(weighted, directed, padding)` は、この四つを引数で選ぶ書き方です。端点の入力値から `padding` を引きます。既定は $1$ で、$0$ 始まりの入力なら $0$ を渡します。
 
-- 読み取り器を渡さない版は `std::cin` から読み、入力が尽きても止まるだけで `build` します。それまでに読んだ辺だけの木になるので、入力が正しい前提で使います。
+- 読み取り器を渡さない版は、[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) の設定どおりの標準入力から読みます。既定は `std::cin` で、`FastIO.hpp` を include して `#define INPUT_FASTIO` した設定なら `FastIO` です。`INT(n);` の直後でも続きを読めます。`Tree` を先に include してもかまいませんが、使う前に設定を決め、全翻訳単位で統一します。この版と直接の `cin`・別の `FastIO` を混ぜてはいけません。入力が尽きても止まるだけで `build` します。それまでに読んだ辺だけの木になるので、入力が正しい前提で使います。
 - 読み取り器を渡す版は、`N-1` 本全て読めたときだけ `build` して `true` を返します。途中で読めなくなったら `false` を返し、`build` しません。それ以前に読んだ辺は残ります。
 - 読み取り器の条件は [Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) の「入力」の節と同じで、[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) をそのまま渡せます。名前付きの `read_undirected` と `read_directed` は重みを読まないので、`Tree<__int128>` なども `FastIO` で読めます。汎用の `read(io, ...)` は、実行時に `weighted = false` でも重み付きの分岐までコンパイルします。そのため `FastIO` で読むには、`weighted` の値によらず `T` が `bool` 以外の 64 bit 以下の整数型である必要があります。重み付きの `read_weighted_*` も同じ条件です。
 
@@ -146,4 +147,5 @@ $N\ge1$、$0\le root<N$。コンストラクタは根を設定し、辺のない
 - 各頂点の最遠距離: AOJ GRL_5_B（`tests/verify/tree/GRL_5_B.test.cpp`、`get_eccentricities`）
 - 部分木の区間: Library Checker Vertex Add Subtree Sum（`tests/verify/tree/vertex_add_subtree_sum.test.cpp`、`get_order` と `get_subtree_range`）
 - `FastIO` での入力と、任意の頂点からの距離: AtCoder ABC070 D（`tests/verify/contest_graph_io/abc070_d.test.cpp`）。`read_weighted_undirected(io)` で読み、小文字の `dijkstra(k - 1, false)` で距離を求めます。
+- 入出力の統一: `tests/unified_io.cpp`（`INT(n);` の直後に `Tree` の `read_weighted_undirected()` で読む）
 - 回帰テスト: `tests/tree.cpp`（各操作と、`read` の `padding`、負の重みを含む外向き木）と `tests/contest_graph_io.cpp`。後者は、`FastIO` を渡した `read_weighted_undirected` と `read_directed` で `Tree` を構築できること、重みなしの入力を `Tree<__int128>` で読めることを確認します。
