@@ -7,7 +7,7 @@ documentation_of: //Others/FastIO.hpp
 
 空白区切りの十進整数と文字列を大量に読み書きするための、バッファ付きの入出力クラスです。読み込みは `read` を使い、整数、`std::string`、それらの `std::vector`・`std::array`・配列をまとめて渡せます。1 文字ずつ読むなら `read_char` です。空白や NUL を含む生のバイト列は `read_bytes` で読み、`write_bytes` で区切りなしに書けます。出力は `write`（区切り文字を変えるなら第 2 引数、文字だけなら `put`）のほか、1 行に複数の値を出す `writeln`、配列を区切って出す `write_range` があります。ポインタと個数で配列の途中や他のライブラリの領域へ読むなら `read_n`、桁を空白でそろえた 1 行を出すなら `write_padded` を使います。入力が Linux の通常ファイルなら、読み始める前に `try_map_input` を呼ぶと、ファイルをメモリにマップして読めます。C++17 以降が必要です。
 
-`FastIO` 本体は [Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) とは独立しており、単体でも使えます。`Input.hpp` の読み込みマクロは、既定では `std::cin` を使います。`#include "Others/FastIO.hpp"` と `#define INPUT_FASTIO` を `Input.hpp`（または `default_includes.hpp`）より前に置くと、マクロの読み込みが `FastIO` に切り替わります（「Input.hpp との併用」を参照）。`FastIO` 自身は浮動小数点数を扱えません。[Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) と [Tree](https://mkr33m.github.io/mkreem_library/Graph/Tree.hpp.html) の辺の読み込み（`read_*`）には、`FastIO` を渡せます。
+`FastIO` 本体は [Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) とは独立しており、単体でも使えます。`Input.hpp` の読み込みマクロは、既定では `std::cin` を使います。`#include "Others/FastIO.hpp"` と `#define INPUT_FASTIO` を `Input.hpp`（または `default_includes.hpp`）より前に置くと、マクロの読み込みが `FastIO` に切り替わります（「Input.hpp との併用」を参照）。マクロの読み込みだけを高速にしたいなら、`#include "Others/FastInput.hpp"` の 1 行で切り替えられます（[FastInput](https://mkr33m.github.io/mkreem_library/Others/FastInput.hpp.html)）。`FastIO` 自身は浮動小数点数を扱えません。[Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) と [Tree](https://mkr33m.github.io/mkreem_library/Graph/Tree.hpp.html) の辺の読み込み（`read_*`）には、`FastIO` を渡せます。
 
 ## 使用例
 
@@ -397,7 +397,15 @@ bool ok3 = t.read_weighted_undirected(io);       // n - 1 本の辺 "u v w"
 
 ## Input.hpp との併用
 
-`Input.hpp` のマクロ（`VI` など）は既定で `std::cin` を使います。高速版に切り替えるには、次の順に書きます。
+`Input.hpp` のマクロ（`VI` など）は既定で `std::cin` を使います。高速版に切り替えるには、1 行で済む次の方法が簡単です。
+
+```cpp
+#include "Others/FastInput.hpp"   // default_includes.hpp を使うなら、その前に置く
+```
+
+`FastInput.hpp` が `FastIO.hpp`、`INPUT_FASTIO`、`Input.hpp` を順に読み込みます。通常版の `Input.hpp` を先に読み込んでいるとコンパイルエラーになります。詳しくは [FastInput](https://mkr33m.github.io/mkreem_library/Others/FastInput.hpp.html) を参照してください。
+
+従来の、次の順に書く方法も使えます。
 
 ```cpp
 #include "Others/FastIO.hpp"

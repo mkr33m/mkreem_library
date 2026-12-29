@@ -5,7 +5,7 @@ documentation_of: //Others/Input.hpp
 
 ## 概要
 
-入力を宣言と同時に読むためのマクロ集です。`INT(n, m);` のように型名のマクロで変数を作って読み、`VI(a, n);` で長さ `n` の `std::vector<int>` を作って読みます。宣言済みの変数、`vector`、`pair`、`tuple` へ読むなら `input::read` を使います。`__int128_t` も読めます（内部で [INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) を include するため、別途の include は不要です）。既定は `std::cin` で、`#define INPUT_FASTIO` で [FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) に切り替えられます。
+入力を宣言と同時に読むためのマクロ集です。`INT(n, m);` のように型名のマクロで変数を作って読み、`VI(a, n);` で長さ `n` の `std::vector<int>` を作って読みます。宣言済みの変数、`vector`、`pair`、`tuple` へ読むなら `input::read` を使います。`__int128_t` も読めます（内部で [INT128](https://mkr33m.github.io/mkreem_library/Others/INT128.hpp.html) を include するため、別途の include は不要です）。既定は `std::cin` です。高速入力にするなら、`#include "Others/FastInput.hpp"` の 1 行だけで [FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) に切り替わります（[FastInput](https://mkr33m.github.io/mkreem_library/Others/FastInput.hpp.html)）。従来の `#define INPUT_FASTIO` も使えます。
 
 複数の配列を読むマクロは、末尾の `_` の有無で入力順が変わります。
 
@@ -73,12 +73,10 @@ int main() {
 }
 ```
 
-[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) に切り替える例です。`FastIO.hpp` を先に include し、`INPUT_FASTIO` を `Input.hpp` より前に定義します。
+[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) に切り替える例です。`Others/FastInput.hpp` を include するだけで切り替わります。
 
 ```cpp
-#include "Others/FastIO.hpp"
-#define INPUT_FASTIO
-#include "Others/Input.hpp"
+#include "Others/FastInput.hpp"
 
 int main() {
     // 入力例
@@ -176,7 +174,13 @@ namespace input {
 
 ## FastIO に切り替える
 
-既定は `std::cin` です。大きな入力では [FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) を使えます。
+既定は `std::cin` です。大きな入力では [FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) を使えます。1 行で済む方法は [FastInput](https://mkr33m.github.io/mkreem_library/Others/FastInput.hpp.html) です。
+
+```cpp
+#include "Others/FastInput.hpp"  // default_includes.hpp を使うなら、その include の前に置く
+```
+
+従来の方法も使えます。
 
 ```cpp
 #include "Others/FastIO.hpp"
@@ -184,7 +188,8 @@ namespace input {
 #include "Others/Input.hpp"      // default_includes.hpp を使うなら、その include の前に置く
 ```
 
-- `INPUT_FASTIO` は、`Input.hpp` を最初に include するより前に定義します。`default_includes.hpp` も内部で `Input.hpp` を include します。
+- `FastInput.hpp` は `FastIO.hpp`、`INPUT_FASTIO`、`Input.hpp` を順に設定します。通常版の `Input.hpp`（`default_includes.hpp` 経由を含む）を先に読み込んだあとに `FastInput.hpp` を include すると、コンパイルエラーになります。
+- 従来の方法では、`INPUT_FASTIO` を `Input.hpp` を最初に include するより前に定義します。`default_includes.hpp` も内部で `Input.hpp` を include します。
 - `input::io` が共有の `FastIO` で、すべてのマクロと `input::read` がこの 1 個から読みます。`input::io.write(x)` で出力もできます。`FastIO` の読み書きと注意は FastIO のページを参照してください。
 - 標準入力は先読みされるため、同じ標準入力を `cin`、`scanf`、`getchar` や別の `FastIO` で読まないでください。`input::io` を直接呼ぶのは構いません。
 - `CHAR` と `char` は文字を読みます。整数と `std::string` は高速な経路で、整数や文字列の配列は一括で読みます。`double` や `__int128_t` など、それ以外の型は同じバッファから 1 語を取り出し、ストリーム抽出で読みます。独自の `operator>>` には 1 語だけが渡されます。
