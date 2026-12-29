@@ -862,7 +862,7 @@ public:
             int w = 256;
             while (w < m && w < k / 2) w *= 2;
             Terms terms;
-            if (w >= m && w <= k / 2 && work.can_split(w, w) && !y.sparse(m, 32, terms)) {
+            if (w >= m && w <= k / 2 && work.can_split(w, w) && !y.sparse(m, 8, terms)) {
                 work.prepare(2 * w, 3);
                 work.divide_blocks(*this, y, y.inverse(w, work), q, r, k, w);
             } else {
