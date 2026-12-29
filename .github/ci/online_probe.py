@@ -75,8 +75,8 @@ def time_all(exes,files,repeat=3):
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
 
 
-ids=[2]
-opts=["obase","oDelta","oP","oPD","oPD2"]
+ids=[1]
+opts=["obase","oRb","oRf","oRg","oRh","oF","oH"]
 fs={i:pool.submit(gen,i) for i in ids}
 basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
 for i in ids:
