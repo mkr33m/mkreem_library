@@ -59,6 +59,8 @@
 #include "DataStructure/LiChaoTree.hpp"
 #include "DataStructure/LinkCutTree.hpp"
 #include "DataStructure/NDArray.hpp"
+#include "DataStructure/OfflineDynamicForestSum.hpp"
+#include "DataStructure/OfflineDynamicTreePath.hpp"
 #include "DataStructure/PartiallyPersistentPotentializedUnionFind.hpp"
 #include "DataStructure/PartiallyPersistentUnionFind.hpp"
 #include "DataStructure/PersistentBinaryTrie.hpp"
