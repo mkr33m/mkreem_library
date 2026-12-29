@@ -584,7 +584,9 @@ public:
                         }
                         z = r;
                     }
-                    if (left) part = op(total(z), inverse(part));
+                    // 補助木が根まで届けば、仮想辺を上る必要はない。
+                    if (budget && !t[z].p) return u == x ? part : op(total(z), inverse(part));
+                    if (budget && left) part = op(total(z), inverse(part));
                 }
                 if (budget && ((u == x) != left)) return part;
                 while (budget && t[z].p) {

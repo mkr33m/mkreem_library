@@ -176,7 +176,25 @@ void compare_sums() {
 
 int main() {
     compare_sums();
+
+    // 次数の高い頂点で古い辺から切り、期限探索の上限を超えた場合を確認する。
+    OfflineDynamicForestSum<I> star(std::vector<I>(2048, -2));
+    for (int i = 1; i < 2048; ++i) star.link(0, i);
+    std::vector<I> answer;
+    for (int i = 1; i < 2048; ++i) {
+        star.cut(i, 0);
+        star.query_sum(0);
+        answer.push_back(-2LL * (2048 - i));
+    }
+    CHECK(star.solve() == answer);
+
     constexpr I lo = std::numeric_limits<I>::min(), hi = std::numeric_limits<I>::max();
+    OfflineDynamicForestSum<I> signed_values({lo, hi});
+    signed_values.link(0, 1);
+    signed_values.query_sum(0);
+    signed_values.query_subtree_sum(1, 0);
+    signed_values.query_subtree_sum(0, 1);
+    CHECK(signed_values.solve() == std::vector<I>({-1, lo, hi}));
     OfflineDynamicTreePath<I, monoid::Sum<I>::op, monoid::Sum<I>::e, true>
         extremes({lo, 0, 0}, {{0, 1}, {1, 2}});
     extremes.relink(1, 2, 0, 2);

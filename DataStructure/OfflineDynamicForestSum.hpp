@@ -67,8 +67,6 @@ class OfflineDynamicForestSum {
         };
         int n = int(init.size()), m = int(changes.size());
         std::vector<Node> a;
-        a.reserve(n);
-        for (T val : init) a.push_back({U(val), -1, -1, 1});
         // index は link なら対応する cut、cut なら現在その期限を持つ子。
         // 最後まで残る辺は期限 m とする。
         std::vector<int> index(changes.size() + 1, m);
@@ -77,6 +75,9 @@ class OfflineDynamicForestSum {
             std::vector<int> first(n, m);
             for (int i = 0; i < m; ++i) {
                 const auto& e = changes[i];
+#if defined(__GNUC__) || defined(__clang__)
+                if (i < m - 24) __builtin_prefetch(&first[changes[i+24].u]);
+#endif
                 if (e.stamp >= 0) {
                     index[i] = first[e.u];
                     first[e.u] = i;
@@ -157,6 +158,8 @@ class OfflineDynamicForestSum {
                 x = a[x].p;
             }
         };
+        a.reserve(n);
+        for (T val : init) a.push_back({U(val), -1, -1, 1});
         int i = 0, j = 0;
         // 初めからある辺を終了時刻の降順に連結する。
         {
@@ -189,13 +192,15 @@ class OfflineDynamicForestSum {
         for (int time = 0; time < int(asks.size()); ++time) {
             if (budget < 0) return {};
 #if defined(__GNUC__) || defined(__clang__)
-            if (time + 12 < int(asks.size())) __builtin_prefetch(&a[asks[time+12]]);
-            if (j+5 < int(adds.size())) __builtin_prefetch(&a[adds[j+5].v]);
+            if (time < int(asks.size()) - 12) __builtin_prefetch(&a[asks[time+12]]);
+            if (j < int(adds.size()) - 5) __builtin_prefetch(&a[adds[j+5].v]);
 #endif
             while (i < m) {
                 if (budget < 0) return {};
 #if defined(__GNUC__) || defined(__clang__)
-                if (i+16 < m) {
+                if (i < m - 6 && index[i+6] < n)
+                    __builtin_prefetch(&a[index[i+6]]);
+                if (i < m - 16) {
                     auto f = changes[i+16];
                     __builtin_prefetch(&a[f.u]);
                     __builtin_prefetch(&a[f.v]);
