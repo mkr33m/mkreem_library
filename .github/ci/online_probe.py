@@ -75,8 +75,8 @@ def time_all(exes,files,repeat=3):
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
 
 
-ids=[0,1,2]
-opts=["o0","on","on2","on3","oa"]
+ids=[1,0,2]
+opts=["on2","of","of2","oc","oc2","oc3"]
 fs={i:pool.submit(gen,i) for i in ids}
 basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
 for i in ids:
@@ -95,5 +95,5 @@ for i in ids:
         pending[code]=pool.submit(compile_code,s,exes[code],['-O3','-fpeel-loops','-fipa-cp-clone'] if not code.endswith('U') else ['-O3','-funroll-loops'])
     files=fs[i].result()
     for job in pending.values():job.result()
-    time_all(exes,files,5)
+    time_all(exes,files,4)
 
