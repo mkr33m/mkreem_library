@@ -1,0 +1,515 @@
+#ifndef FormalPowerSeries_HPP
+#define FormalPowerSeries_HPP
+
+#include "SparseFPSExp.hpp"
+#include "convolution.hpp"
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace fps_detail {
+
+// Newton 法の各段で必要な積の一部分だけを返す。作業領域は呼び出し中に使い回す。
+template<class M>
+class Products {
+    using V = std::vector<M>;
+    using U = std::uint32_t;
+    std::unique_ptr<U[]> buf;
+    int capacity = 0;
+
+    template<U P>
+    V range(const V& a, int na, const V& b, int nb, int start, int count) {
+        if (!na || !nb) return V(count);
+        // x^z - 1 で折り返す部分が [0,start) に収まればよい。
+        if constexpr (convolution_detail::capacity<P>) {
+            const auto need = std::max({na, nb, start + count, na + nb - 1 - start});
+            using Ntt = convolution_detail::Ntt<P>;
+            if (unsigned(need) <= convolution_detail::capacity<P> && std::min(na, nb) > 24) {
+                int z = 1;
+                while (z < need) z *= 2;
+                if (capacity < z) {
+                    buf.reset(new U[2 * z]);
+                    capacity = z;
+                }
+                const bool square = &a == &b && na == nb;
+                U* x = buf.get();
+                U* y = square ? x : x + z;
+                const bool fuse = Ntt::can_fuse(z);
+                auto load = [&](U* dst, const V& src, int size) {
+                    for (int i = 0; i < size; ++i) dst[i] = src[i].val();
+                    const int pad = fuse && size <= z / 2 ? z / 2 : z;
+                    std::fill(dst + size, dst + pad, 0);
+                };
+                load(x, a, na);
+                if (!square) load(y, b, nb);
+                if (fuse) {
+                    Ntt::fused(x, y, z, na, nb);
+                } else {
+                    Ntt::transform(x, z);
+                    if (!square) Ntt::transform(y, z);
+                    for (int i = 0; i < z; ++i) x[i] = std::uint64_t(x[i]) * y[i] % P;
+                    Ntt::template transform<true>(x, z);
+                    const U scale = P - (P - 1) / z;
+                    for (int i = start; i < start + count; ++i)
+                        x[i] = std::uint64_t(x[i]) * scale % P;
+                }
+                V out(count);
+                for (int i = 0; i < count; ++i) out[i] = M::raw(x[start + i]);
+                return out;
+            }
+        }
+        if (std::min(na, nb) <= 24) {
+            V c(count);
+            for (int i = std::max(0, start + 1 - nb); i < na; ++i)
+                for (int j = std::max(0, start - i); j < std::min(nb, start + count - i); ++j)
+                    c[i + j - start] += a[i] * b[j];
+            return c;
+        }
+        V u, v;
+        const V* x = &a;
+        const V* y = &b;
+        if (na < int(a.size())) u.assign(a.begin(), a.begin() + na), x = &u;
+        if (&a == &b && na == nb) y = x;
+        else if (nb < int(b.size())) v.assign(b.begin(), b.begin() + nb), y = &v;
+        auto c = ::convolution(*x, *y);
+        c.resize(start + count);
+        if (start) c.erase(c.begin(), c.begin() + start);
+        return c;
+    }
+
+public:
+    V part(const V& a, const V& b, int count, int start = 0) {
+        const int na = std::min(int(a.size()), start + count);
+        const int nb = std::min(int(b.size()), start + count);
+        constexpr U p = convolution_detail::FixedMod<M>::value;
+        if constexpr (!p) {
+            if (M::mod() == 998244353) return range<998244353>(a, na, b, nb, start, count);
+        }
+        return range<p>(a, na, b, nb, start, count);
+    }
+
+    // f*g = 1 mod x^m。上半分の誤差に -g を掛け、既知の係数はそのままにする。
+    void extend_inverse(const V& f, V& g, int k) {
+        auto delta = part(f, g, k, int(g.size()));
+        delta = part(delta, g, k);
+        for (M x : delta) g.push_back(-x);
+    }
+};
+
+// 奇素数体での Tonelli-Shanks。2 根のうち代表元の小さい方を返す。
+template<class M>
+std::optional<M> constant_root(M a) {
+    if (a == M(1)) return a;
+    const int p = M::mod();
+    if (a.pow((p - 1) / 2) != M(1)) return std::nullopt;
+    int q = p - 1, s = 0;
+    while (!(q & 1)) q >>= 1, ++s;
+    M r = a.pow((q + 1) / 2), t = a.pow(q);
+    if (t != M(1)) {
+        M c = M(convolution_detail::generator(p)).pow(q);
+        while (t != M(1)) {
+            int i = 1;
+            for (M u = t * t; u != M(1); u *= u) ++i;
+            M b = c;
+            for (int j = i + 1; j < s; ++j) b *= b;
+            r *= b;
+            c = b * b;
+            t *= c;
+            s = i;
+        }
+    }
+    return r.val() <= (-r).val() ? r : -r;
+}
+
+} // namespace fps_detail
+
+// a[i] は x^i の係数。精度 n を指定する演算では足りない項を 0 とみなす。
+template<class Mint = ModInt998244353>
+class FormalPowerSeries : public std::vector<Mint> {
+    using Base = std::vector<Mint>;
+    using F = FormalPowerSeries;
+    using M = Mint;
+    using Terms = std::vector<std::pair<int, M>>;
+    using Products = fps_detail::Products<M>;
+    int len() const { return int(this->size()); }
+
+    // 密な入力は先頭の少数項を見た時点で打ち切る。
+    bool sparse(int n, int limit, Terms& terms) const {
+        for (int i = 1; i < std::min(n, len()); ++i) {
+            if ((*this)[i] == M(0)) continue;
+            if (int(terms.size()) == limit) return false;
+            terms.emplace_back(i, (*this)[i]);
+        }
+        return true;
+    }
+
+    static F solve_sparse(const F& a, const Terms& terms, M inv0, int n) {
+        F g(n);
+        if (terms.empty()) {
+            for (int i = 0; i < std::min(n, a.len()); ++i) g[i] = a[i] * inv0;
+            return g;
+        }
+        int active = 0;
+        for (int i = 0; i < n; ++i) {
+            while (active < int(terms.size()) && terms[active].first <= i) ++active;
+            M s = sparse_fps_detail::dot(g.data() + i, terms.data(), active);
+            g[i] = (a.coeff(i) - s) * inv0;
+        }
+        return g;
+    }
+
+    F inverse(int n, Products& work) const {
+        M inv0 = (*this)[0].inv();
+        Terms terms;
+        if (sparse(n, 32, terms)) return solve_sparse(F{1}, terms, inv0, n);
+        F g{inv0};
+        g.reserve(n);
+        for (int m = 1; m < n; m *= 2)
+            work.extend_inverse(*this, g, std::min(m, n - m));
+        return g;
+    }
+
+    // f*y' = k*f'*y。疎な f の非零項だけで冪の係数を決める。
+    static F sparse_power(const Terms& terms, M a0, M y0, M k, int n) {
+        F y(n);
+        y[0] = y0;
+        if (terms.empty()) return y;
+        const auto iv = inverse_table<M>(n - 1);
+        const M scale = a0.inv();
+        for (int i = 1; i < n; ++i) {
+            M s = 0;
+            for (auto [j, c] : terms) {
+                if (j > i) break;
+                s += ((k + 1) * M::raw(j) - M::raw(i)) * c * y[i - j];
+            }
+            y[i] = s * scale * iv[i];
+        }
+        return y;
+    }
+
+public:
+    using Base::Base;
+    using Base::operator=;
+    FormalPowerSeries() = default;
+    FormalPowerSeries(const Base& a) : Base(a) {}
+    FormalPowerSeries(Base&& a) : Base(std::move(a)) {}
+
+    M coeff(int i) const { return 0 <= i && i < len() ? (*this)[i] : M(0); }
+    void shrink() {
+        while (!this->empty() && this->back() == M(0)) this->pop_back();
+    }
+    F pre(int n) const {
+        assert(n >= 0);
+        F a(n);
+        std::copy_n(this->begin(), std::min(n, len()), a.begin());
+        return a;
+    }
+    F rev() const { return F(this->rbegin(), this->rend()); }
+    M eval(M x) const {
+        M y = 0;
+        for (auto it = this->rbegin(); it != this->rend(); ++it) y = y * x + *it;
+        return y;
+    }
+
+    F& operator+=(const F& b) {
+        if (len() < b.len()) this->resize(b.size());
+        for (int i = 0; i < b.len(); ++i) (*this)[i] += b[i];
+        return *this;
+    }
+    F& operator-=(const F& b) {
+        if (len() < b.len()) this->resize(b.size());
+        for (int i = 0; i < b.len(); ++i) (*this)[i] -= b[i];
+        return *this;
+    }
+    F& operator+=(M c) {
+        if (this->empty()) this->push_back(c);
+        else (*this)[0] += c;
+        return *this;
+    }
+    F& operator-=(M c) { return *this += -c; }
+    F& operator*=(M c) {
+        for (M& x : *this) x *= c;
+        return *this;
+    }
+    F& operator/=(M c) { return *this *= c.inv(); }
+    F& operator*=(const F& b) { return *this = *this * b; }
+    F& operator/=(const F& b) { return *this = *this / b; }
+    F& operator%=(const F& b) { return *this = *this % b; }
+    F& operator<<=(int k) {
+        assert(k >= 0);
+        this->insert(this->begin(), k, M(0));
+        return *this;
+    }
+    F& operator>>=(int k) {
+        assert(k >= 0);
+        this->erase(this->begin(), this->begin() + std::min(k, len()));
+        return *this;
+    }
+    F operator-() const {
+        F a = *this;
+        for (M& x : a) x = -x;
+        return a;
+    }
+    friend F operator+(F a, const F& b) { a += b; return a; }
+    friend F operator-(F a, const F& b) { a -= b; return a; }
+    friend F operator+(F a, M c) { a += c; return a; }
+    friend F operator+(M c, F a) { a += c; return a; }
+    friend F operator-(F a, M c) { a -= c; return a; }
+    friend F operator-(M c, const F& a) { return -a + c; }
+    friend F operator*(F a, M c) { a *= c; return a; }
+    friend F operator*(M c, F a) { a *= c; return a; }
+    friend F operator/(F a, M c) { a /= c; return a; }
+    friend F operator*(const F& a, const F& b) { return ::convolution<M>(a, b); }
+    friend F operator<<(F a, int k) { a <<= k; return a; }
+    friend F operator>>(F a, int k) { a >>= k; return a; }
+
+    F mul_trunc(const F& b, int n) const {
+        assert(n >= 0);
+        return Products{}.part(*this, b, n);
+    }
+    F diff() const {
+        F a(std::max(0, len() - 1));
+        for (int i = 1; i < len(); ++i) a[i - 1] = (*this)[i] * M(i);
+        return a;
+    }
+    F integral() const {
+        F a = inverse_table<M>(len());
+        for (int i = 0; i < len(); ++i) a[i + 1] *= (*this)[i];
+        return a;
+    }
+
+    F inv(int n) const {
+        assert(n >= 0);
+        if (!n) return {};
+        assert(coeff(0) != M(0));
+        Products work;
+        return inverse(n, work);
+    }
+    F inv() const { return inv(len()); }
+
+    // 形式的な除算。分母の逆数を前半だけ計算し、残差から商の後半を補う。
+    F div(const F& b, int n) const {
+        assert(n >= 0);
+        if (!n) return {};
+        assert(b.coeff(0) != M(0));
+        Terms terms;
+        if (b.sparse(n, 32, terms)) return solve_sparse(*this, terms, b[0].inv(), n);
+        int m = 1;
+        while (m < n - m) m *= 2;
+        Products work;
+        F h = b.inverse(m, work);
+        F q = work.part(*this, h, m);
+        auto r = work.part(b, q, n - m, m);
+        for (int i = m; i < n; ++i) r[i - m] = coeff(i) - r[i - m];
+        auto t = work.part(r, h, n - m);
+        q.insert(q.end(), t.begin(), t.end());
+        return q;
+    }
+    F div(const F& b) const { return div(b, len()); }
+
+    F log(int n) const {
+        assert(0 <= n && n <= M::mod());
+        if (!n) return {};
+        assert(coeff(0) == M(1));
+        F d(std::min(n, len()) - 1);
+        for (int i = 1; i <= d.len(); ++i) d[i - 1] = (*this)[i] * M::raw(i);
+        return d.div(*this, n - 1).integral();
+    }
+    F log() const { return log(len()); }
+
+    F exp(int n) const {
+        assert(0 <= n && n <= M::mod());
+        if (!n) return {};
+        assert(coeff(0) == M(0));
+        Terms terms;
+        if (sparse(n, 48, terms)) return sparse_fps_exp(n, terms);
+
+        F g{1}, h{1}, d(std::min(n, len()));
+        g.reserve(n);
+        h.reserve(n / 2);
+        for (int i = 1; i < d.len(); ++i) d[i] = (*this)[i] * M::raw(i);
+        const auto iv = inverse_table<M>(n - 1);
+        Products work;
+        for (int m = 1; m < n; m *= 2) {
+            const int k = std::min(m, n - m);
+            // D = x d/dx, h = 1/g mod x^m。
+            // D(f - log g) = (g*Df - Dg)*h。分子の下位 m 項は 0。
+            auto e = work.part(d, g, k, m);
+            e = work.part(e, h, k);
+            for (int i = 0; i < k; ++i) e[i] *= iv[m + i];
+            auto t = work.part(g, e, k);
+            g.insert(g.end(), t.begin(), t.end());
+            if (m + k < n) work.extend_inverse(g, h, m);
+        }
+        return g;
+    }
+    F exp() const { return exp(len()); }
+
+    F pow(long long k, int n) const {
+        assert(k >= 0 && n >= 0);
+        if (!n) return {};
+        if (!k) {
+            F one(n);
+            one[0] = 1;
+            return one;
+        }
+        if (k == 1) return pre(n);
+        if (k == 2) return mul_trunc(*this, n);
+        int s = 0;
+        while (s < std::min(n, len()) && (*this)[s] == M(0)) ++s;
+        if (s == len() || s > (n - 1) / k) return F(n);
+        const int shift = int(s * k), size = n - shift;
+        F a(this->begin() + s, this->begin() + s + std::min(size, len() - s));
+        // 標数以上の精度では積分が使えないので二進累乗する。
+        if (size > M::mod() || k <= 4) {
+            F y{1};
+            while (k) {
+                if (k & 1) y = y.mul_trunc(a, size);
+                k >>= 1;
+                if (k) a = a.mul_trunc(a, size);
+            }
+            return std::move(y) << shift;
+        }
+        const M c = a[0].pow(k);
+        Terms terms;
+        if (a.sparse(size, 32, terms))
+            return sparse_power(terms, a[0], c, M(k), size) << shift;
+        a /= a[0];
+        F y = (a.log(size) * M(k)).exp(size);
+        y *= c;
+        return std::move(y) << shift;
+    }
+    F pow(long long k) const { return pow(k, len()); }
+
+    std::optional<F> sqrt(int n) const {
+        assert(n >= 0 && M::mod() % 2 == 1);
+        int s = 0;
+        while (s < std::min(n, len()) && (*this)[s] == M(0)) ++s;
+        if (s == n || s == len()) return F(n);
+        if (s & 1) return std::nullopt;
+        const auto r = fps_detail::constant_root((*this)[s]);
+        if (!r) return std::nullopt;
+        const int size = n - s;
+        const M half = M(2).inv();
+        F a(this->begin() + s, this->begin() + std::min(n, len()));
+        F g{*r};
+        Terms terms;
+        if (size <= M::mod() && a.sparse(size, 24, terms)) {
+            g = sparse_power(terms, a[0], *r, half, size);
+        } else {
+            F h{r->inv()};
+            g.reserve(size);
+            h.reserve(size / 2);
+            Products work;
+            for (int m = 1; m < size; m *= 2) {
+                const int k = std::min(m, size - m);
+                // g + (a - g^2)/(2g)。h は g の逆数の下位 m 項。
+                auto e = work.part(g, g, k, m);
+                for (int i = 0; i < k; ++i) e[i] = (a.coeff(m + i) - e[i]) * half;
+                auto t = work.part(e, h, k);
+                g.insert(g.end(), t.begin(), t.end());
+                if (m + k < size) work.extend_inverse(g, h, m);
+            }
+        }
+        if (s) {
+            g <<= s / 2;
+            g.resize(n);
+        }
+        return g;
+    }
+    std::optional<F> sqrt() const { return sqrt(len()); }
+
+    // 多項式除算は最高次側から行う。商と余りはどちらも末尾の 0 を除く。
+    std::pair<F, F> divmod(const F& b) const {
+        int n = len(), m = b.len();
+        while (n && (*this)[n - 1] == M(0)) --n;
+        while (m && b[m - 1] == M(0)) --m;
+        assert(m > 0);
+        if (n < m) return {F{}, pre(n)};
+        const int k = n - m + 1;
+        F q, r;
+        if (std::min(k, m) <= 32) {
+            q.resize(k);
+            r = pre(n);
+            const M scale = b[m - 1].inv();
+            for (int i = k - 1; i >= 0; --i) {
+                q[i] = r[i + m - 1] * scale;
+                for (int j = 0; j < m - 1; ++j) r[i + j] -= q[i] * b[j];
+            }
+            r.resize(m - 1);
+        } else {
+            F x(this->rend() - n, this->rend() - n + k);
+            F y(b.rend() - m, b.rend() - m + std::min(m, k));
+            q = x.div(y, k);
+            std::reverse(q.begin(), q.end());
+            r = pre(m - 1) - q.mul_trunc(b, m - 1);
+        }
+        r.shrink();
+        return {std::move(q), std::move(r)};
+    }
+    friend F operator/(const F& a, const F& b) { return a.divmod(b).first; }
+    friend F operator%(const F& a, const F& b) { return a.divmod(b).second; }
+
+    F taylor_shift(M c) const {
+        const int n = len();
+        assert(n <= M::mod());
+        if (n <= 1 || c == M(0)) return *this;
+        F a(n), b(n), ifact(n);
+        M fact = 1;
+        for (int i = 0; i < n; ++i) {
+            if (i) fact *= M::raw(i);
+            a[n - 1 - i] = (*this)[i] * fact;
+        }
+        ifact[n - 1] = fact.inv();
+        for (int i = n - 1; i; --i) ifact[i - 1] = ifact[i] * M::raw(i);
+        M p = 1;
+        for (int i = 0; i < n; ++i) {
+            b[i] = p * ifact[i];
+            p *= c;
+        }
+        a = a.mul_trunc(b, n);
+        for (int i = 0; i < n; ++i) ifact[i] *= a[n - 1 - i];
+        return ifact;
+    }
+
+    // 次数が [2^j, 2^(j+1)) にある積を各段に高々 1 個置く。
+    static F product(std::vector<F> polys) {
+        M scalar = 1;
+        std::vector<F> bins;
+        for (F& a : polys) {
+            if (a.empty()) return {};
+            if (a.size() == 1) {
+                scalar *= a[0];
+                continue;
+            }
+            for (;;) {
+                int j = 0;
+                for (auto d = a.size() - 1; d > 1; d >>= 1) ++j;
+                if (j >= int(bins.size())) bins.resize(j + 1);
+                if (bins[j].empty()) {
+                    bins[j] = std::move(a);
+                    break;
+                }
+                a *= bins[j];
+                bins[j] = F{};
+            }
+        }
+        F res;
+        for (F& a : bins) if (!a.empty()) {
+            if (res.empty()) res = std::move(a);
+            else res *= a;
+        }
+        if (res.empty()) return F{scalar};
+        if (scalar != M(1)) res *= scalar;
+        return res;
+    }
+};
+
+template<class Mint = ModInt998244353>
+using FPS = FormalPowerSeries<Mint>;
+
+#endif // FormalPowerSeries_HPP

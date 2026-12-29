@@ -124,6 +124,7 @@
 #include "Math/Binom.hpp"
 #include "Math/BinomAnyMod.hpp"
 #include "Math/BinomPrimeBatch.hpp"
+#include "Math/FormalPowerSeries.hpp"
 #include "Math/Fraction.hpp"
 #include "Math/FractionCompare.hpp"
 #include "Math/LinearAlgebra.hpp"

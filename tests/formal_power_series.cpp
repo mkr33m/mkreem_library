@@ -1,0 +1,178 @@
+#include "Math/FormalPowerSeries.hpp"
+#include <cassert>
+#include <climits>
+#include <random>
+#include <type_traits>
+
+static std::mt19937 rng(90821763);
+
+template<class F>
+F product(const F& a, const F& b, int n) {
+    F c(n);
+    for (int i = 0; i < std::min(n, int(a.size())); ++i)
+        for (int j = 0; j < std::min(n - i, int(b.size())); ++j)
+            c[i + j] += a[i] * b[j];
+    return c;
+}
+
+template<class M>
+void check_series(int n, bool sparse) {
+    using F = FormalPowerSeries<M>;
+    static_assert(std::is_same_v<F, FPS<M>>);
+    auto random_series = [&](int size) {
+        F f(size);
+        for (auto& a : f)
+            if (!sparse || rng() % 43 == 0) a = rng();
+        return f;
+    };
+    F f = random_series(n + 3), g = random_series(n);
+    g[0] = 7;
+    if (sparse && n > 4) g[3] = 11, g[n - 1] = 2;
+    F a = f;
+    a.resize(n);
+    assert(f.pre(n) == a);
+    assert(f.mul_trunc(g, n) == product(a, g, n));
+    F sq = g;
+    sq *= sq;
+    assert(sq == product(g, g, 2 * n - 1));
+
+    F q(n), one(n);
+    one[0] = 1;
+    const M inv0 = M(1) / g[0];
+    for (int i = 0; i < n; ++i) {
+        M z = a[i];
+        for (int j = 1; j <= i; ++j) z -= g[j] * q[i - j];
+        q[i] = z * inv0;
+    }
+    assert(f.div(g, n) == q);
+    const F ig = g.inv(n);
+    assert(int(ig.size()) == n && product(g, ig, n) == one);
+
+    // 微分方程式から各係数を独立に求める。
+    g[0] = 0;
+    F e(n), l(n);
+    e[0] = 1;
+    for (int i = 1; i < n; ++i) {
+        M x = 0, y = M(i) * g[i];
+        for (int j = 1; j <= i; ++j) {
+            x += M(j) * g[j] * e[i - j];
+            y -= M(j) * l[j] * g[i - j];
+        }
+        e[i] = x / M(i);
+        l[i] = y / M(i);
+    }
+    assert(g.exp() == e);
+    g[0] = 1;
+    assert(g.log() == l);
+    assert(g.integral().diff() == g);
+    F p = one;
+    for (int j = 0; j < 7; ++j) p = product(p, g, n);
+    assert(g.pow(7) == p);
+
+    const int shift = n >= 5 ? 2 : 0;
+    F b = g << shift;
+    auto root = product(b, b, n).sqrt();
+    assert(root && int(root->size()) == n);
+    b.resize(n - shift);
+    b.resize(n);
+    assert(*root == b || *root == b * M(-1));
+
+    // Horner 法で x + c を代入する。
+    const M c = rng();
+    F shifted(n);
+    for (int i = n - 1; i >= 0; --i) {
+        for (int j = n - 1; j > 0; --j)
+            shifted[j] = c * shifted[j] + shifted[j - 1];
+        shifted[0] = c * shifted[0] + g[i];
+    }
+    assert(g.taylor_shift(c) == shifted);
+    assert(g.eval(c) == shifted[0]);
+
+    F d = random_series(n / 2 + 1), r = random_series(n / 2);
+    d.back() = 3;
+    if (!r.empty()) r.back() = 4;
+    a.back() = 5;
+    F h = product(a, d, n + n / 2);
+    for (int i = 0; i < int(r.size()); ++i) h[i] += r[i];
+    h.resize(h.size() + 2);
+    d.push_back(0);
+    auto [quot, rem] = h.divmod(d);
+    assert(quot == a && rem == r);
+    auto [zero, small] = r.divmod(d);
+    assert(zero.empty() && small == r);
+}
+
+template<class M>
+void boundaries() {
+    using F = FPS<M>;
+    F zero, unit{1}, x{0, 1}, f{2, 3, 4};
+    assert(zero.pre(4) == F(4));
+    assert(unit.inv(0).empty() && unit.log(0).empty());
+    assert(zero.exp(0).empty() && f.pow(0, 0).empty());
+    assert(zero.mul_trunc(f, 5) == F(5));
+    assert((zero * f).empty() && (f >> 3).empty());
+    assert(((f << 4) >> 4) == f);
+    assert((f + unit - unit) == f && f * 3 / 3 == f);
+    assert((f.diff() == F{3, 8}));
+    assert((f.integral() == F{0, 2, M(3) / 2, M(4) / 3}));
+    assert((zero.pow(0, 3) == F{1, 0, 0}));
+    assert(zero.pow(2, 6) == F(6));
+    assert((x << 2).pow(LLONG_MAX, 35) == F(35));
+    assert(((x * 3).pow(3, 5) == F{0, 0, 0, 27, 0}));
+    F ref(17), base = f;
+    ref[0] = 1;
+    for (long long k = LLONG_MAX; k; k >>= 1) {
+        if (k & 1) ref = product(ref, base, 17);
+        base = product(base, base, 17);
+    }
+    assert(f.pow(LLONG_MAX, 17) == ref);
+    assert(!x.sqrt(8));
+    auto root = (x << 10).sqrt(8);
+    assert(root && *root == F(8));
+    M z = 2;
+    while (z.pow((M::mod() - 1) / 2) == 1) ++z;
+    assert(!F{z}.sqrt(7));
+    auto [q, r] = zero.divmod(f);
+    assert(q.empty() && r.empty());
+    assert(f / x == (F{3, 4}) && f % x == F{2});
+    assert((2 - f + 3).eval(2) == 5 - f.eval(2));
+    assert(F::product({}) == unit && F::product({f, zero}).empty());
+    assert(F::product({F{2}, x, f, F{0}}) == F(4));
+    std::vector<F> polys;
+    F many{1};
+    for (int i = 0; i < 100; ++i) {
+        F t(rng() % 12 + 1);
+        for (M& v : t) v = rng();
+        polys.push_back(t);
+        many = product(many, t, int(many.size() + t.size() - 1));
+    }
+    assert(F::product(std::move(polys)) == many);
+}
+
+int main() {
+    boundaries<ModInt998244353>();
+    boundaries<ModInt1000000007>();
+    for (int n : {1, 2, 3, 7, 16, 31, 64, 65, 127, 128, 129, 255, 513, 1025}) {
+        check_series<ModInt998244353>(n, false);
+        check_series<ModInt998244353>(n, true);
+        check_series<ModInt1000000007>(n, false);
+    }
+    for (int i = 0; i < 80; ++i)
+        check_series<ModInt998244353>(1 + rng() % 96, i % 3 == 0);
+    using D = DynamicModInt<187>;
+    for (int p : {998244353, 1000000007, 998244353}) {
+        D::set_mod(p);
+        check_series<D>(257, false);
+    }
+    using T = FPS<StaticModInt<17>>;
+    T a{0, 1, 2, 3, 5, 7};
+    assert(a.pow(11, 60) == T::product(std::vector<T>(11, a)).pre(60));
+    auto root = (a * a).sqrt(60);
+    assert(root && root->mul_trunc(*root, 60) == (a * a).pre(60));
+    assert(a.exp(17).log() == a.pre(17));
+    using F = FPS<>;
+    F dense(16385);
+    for (auto& x : dense) x = rng();
+    dense[0] = 0;
+    assert(dense.exp().log() == dense);
+}
