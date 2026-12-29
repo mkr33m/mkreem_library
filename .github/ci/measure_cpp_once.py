@@ -46,11 +46,95 @@ def build():
             sources[task] = s
     return sources
 
-build()
-print("C++23 checks passed")
-for task in tasks:
-    r = query(task, 0, 1)
-    assert r["count"] and r["submissions"][0]["problem_name"]==task
-print("Read-only checks passed")
-from cryptography.hazmat.primitives.asymmetric import x25519
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+# Do not print judge links or submission IDs into the public repository's log.
+def report(data):
+    recipient = X25519PublicKey.from_public_bytes(bytes.fromhex('b72541866bca5f15be2a55b3a2967c837ae099f02a53c769d1650bef776a2b03'))
+    ephemeral = X25519PrivateKey.generate()
+    public = ephemeral.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    nonce = bytes(8) + os.urandom(8)
+    writer = Cipher(algorithms.ChaCha20(ephemeral.exchange(recipient),nonce), mode=None).encryptor()
+    raw = json.dumps(data,separators=(',',':')).encode('ascii')
+    print('REPORT:',(public + nonce + writer.update(raw) + writer.finalize()).hex(),flush=True)
+
+def describe(ex):
+    return [type(ex).__name__,getattr(ex,'code',None),ex.__traceback__.tb_lineno]
+
+def ms(sub):
+    return round(1000 * sub['time'])
+
+def fetch_ranking(task, sid, mine):
+    by_id = {}
+    skip = 0
+    while True:
+        result = query(task,skip)
+        batch = result['submissions'] or []
+        for row in batch:
+            assert row['problem_name']==task and row['status']=='AC'
+            by_id[row['id']] = row
+        skip += len(batch)
+        if not batch or skip>=result['count']:
+            break
+        time.sleep(0.45)
+    assert sid in by_id and ms(by_id[sid])==ms(mine)
+    ranked = sorted(by_id.values(),key=lambda x:(ms(x),-x['id']))
+    def summary(rows):
+        best = rows[0]
+        return dict(count=len(rows),rank=1+sum(ms(x)<ms(mine) for x in rows),
+                    ties=sum(ms(x)==ms(mine) for x in rows),best=ms(best),
+                    best_id=best['id'],lang=best['lang'],
+                    thresholds=[ms(rows[j-1]) for j in [3,5,10,20,50,100] if j<=len(rows)])
+    current = [x for x in ranked if x.get('is_latest')]
+    cpp = lambda data: [x for x in data if x['lang'].startswith('cpp')]
+    return dict(all=summary(ranked),cpp=summary(cpp(ranked)),latest=summary(current),
+                latest_cpp=summary(cpp(current)),expected=result['count'])
+
+def examine(task, sid, src):
+    for _ in range(65):
+        time.sleep(3)
+        info = api('/submissions/'+str(sid))
+        overview = info['overview']
+        assert overview['problem_name']==task and overview['id']==sid
+        assert not overview.get('user_name') and overview['lang']=='cpp' and info['source']==src
+        if overview['status'] in ['AC','WA','RE','TLE','MLE','OLE','PE','Fail','IE','CE','ICE','RTE']:
+            break
+    cases = info.get('case_results') or []
+    report(dict(task=task,id=sid,result=overview,cases=len(cases),slowest=sorted(
+        [(ms(c),c['case']) for c in cases],reverse=True)[:4]))
+    if overview['status']=='AC':
+        for attempt in range(2):
+            try:
+                report(dict(task=task,id=sid,ranking=fetch_ranking(task,sid,overview)))
+                return
+            except Exception:
+                if attempt: raise
+                time.sleep(4)
+
+# This push only. No credentials, no retries, no calls from pull requests or reruns.
+if __name__ == '__main__':
+    assert os.environ.get("GITHUB_EVENT_NAME")=="push" and os.environ.get("GITHUB_RUN_ATTEMPT")=="1"
+    assert os.environ.get("GITHUB_REF")=="refs/heads/measure/cpp-series-20261229"
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    assert event["before"]=="9ef649e2db4aa9d27d4a26734b17a503d2986e5b" and event["after"]==os.environ["GITHUB_SHA"]
+    report(dict(ready=True))
+    sources = build()
+    for task in tasks:
+        assert query(task,limit=1)['count'] > 0
+    failed = False
+    for task in tasks:
+        sid = None
+        try:
+            src = sources[task]
+            ans = api('/submit',dict(problem=task,lang='cpp',source=src))
+            sid = int(ans['id'])
+            report(dict(task=task,id=sid))
+            examine(task,sid,src)
+        except Exception as exc:
+            report(dict(task=task,id=sid,error=describe(exc)))
+            failed = True
+        time.sleep(1)
+    if failed:
+        raise SystemExit(1)
