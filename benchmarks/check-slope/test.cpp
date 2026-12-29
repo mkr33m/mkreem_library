@@ -173,6 +173,25 @@ void paired_breakpoints(std::mt19937& rng) {
     }
 }
 
+// 同値の末尾を繰り返し補い、異なる値で中断してからマージする。
+void repeated_tail() {
+    SlopeTrick<> f;
+    for (int i = 0; i < 16; ++i) f.add_x_minus_a(i);
+    for (int a = 16; a < 65; ++a) {
+        for (int j = 0; j < 12; ++j) {
+            f.add_a_minus_x(a);
+            f.suffix_min();
+        }
+        f.add_x_minus_a(a + 1);
+    }
+    check(f.size() == 65);
+    auto g = f;
+    Table v{};
+    for (int i = -B; i <= B; ++i) v[i + B] = 2 * f.eval(i);
+    f.merge(g);
+    verify(f, v, 0);
+}
+
 void merge_boundaries() {
     for (int n : {127, 128, 129}) for (int d : {-3, 0, 3}) {
         SlopeTrick<> f, g;
@@ -252,6 +271,7 @@ int main() {
     ordered_hinges();
     paired_breakpoints(rng);
     merge_boundaries();
+    repeated_tail();
     for (int mode = 0; mode < 3; ++mode) large_merge(rng, mode);
 
     SlopeTrick<long long, __int128> wide;
