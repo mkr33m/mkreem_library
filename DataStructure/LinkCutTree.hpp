@@ -212,6 +212,47 @@ public:
         ends[(root & 1) ^ 1] = order.back();
         return true;
     }
+    // 葉の中での向き d にある隣接点。葉をまたぐ場合は最初の兄弟の近い端へ降りる。
+    int neighbor(int v, int d) const {
+        auto [i, index] = place[v];
+        if (index != tree[i].c[d]) return order[index+2*d-1];
+        while (unsigned edge = tree[i].parent) {
+            d ^= edge & 1;
+            i = edge >> 2;
+            if (d == int((edge >> 1) & 1)) continue;
+            int x = tree[i].c[d];
+            while (height(x)) x = child(x, d ^ 1);
+            return order[tree[x >> 1].c[d ^ 1 ^ (x & 1)]];
+        }
+        return -1;
+    }
+    bool adjacent(int u, int v) const {
+        auto p = place[u], q = place[v];
+        if (!p.leaf || !q.leaf) return false;
+        if (p.leaf == q.leaf) return p.index == q.index+1 || q.index == p.index+1;
+        return (tree[p.leaf].c[0] == p.index && neighbor(u, 0) == v)
+            || (tree[p.leaf].c[1] == p.index && neighbor(u, 1) == v);
+    }
+    // 通常の補助木へ移るときだけ経路上の全辺を復元する。
+    void append_edges(std::vector<std::pair<int, int>>& out, int start) const {
+        int i = place[start].leaf;
+        while (tree[i].parent) i = tree[i].parent >> 2;
+        int prev = -1;
+        auto visit = [&](auto&& self, int x) -> void {
+            if (height(x)) {
+                self(self, child(x, 0));
+                self(self, child(x, 1));
+                return;
+            }
+            const auto& c = tree[x >> 1].c;
+            for (int j = c[x & 1]; ; j += (x & 1) ? -1 : 1) {
+                if (prev >= 0) out.emplace_back(prev, order[j]);
+                prev = order[j];
+                if (j == c[1 ^ (x & 1)]) break;
+            }
+        };
+        visit(visit, 2*i);
+    }
     void drop(int v) { place[v].leaf = 0; }
     bool on_path(int v) const { return place[v].leaf != 0; }
     void warm(int v) const {
@@ -225,12 +266,13 @@ public:
 #if defined(__GNUC__) || defined(__clang__)
         auto x = place[v];
         __builtin_prefetch(&tree[x.leaf]);
-        __builtin_prefetch(&a[x.index]);
+        if constexpr (!std::is_same_v<S, bool>) __builtin_prefetch(std::addressof(a[x.index]));
 #else
         (void)v;
 #endif
     }
     void set(int v, const S& value) {
+        touch(v);
         auto [i, p] = place[v];
         if constexpr (Commutative && std::is_integral_v<S> && !std::is_same_v<S, bool>
                       && std::is_same_v<decltype(op), S(*)(S, S)>) {
@@ -255,6 +297,7 @@ public:
         while ((i = tree[i].parent >> 2)) pull(i);
     }
     S query(int u, int v) const {
+        touch(u); touch(v);
         auto x = place[u], y = place[v];
         if (x.leaf == y.leaf) return range(x.index, y.index);
         Trail l, r;
@@ -271,12 +314,20 @@ public:
         while (l.edge[l.n-1] == r.edge[r.n-1]) { --l.n; --r.n; }
         return op(fold<false>(x, l), fold<true>(y, r));
     }
+    S all_prod(int v) const {
+        static_assert(Commutative);
+        int i = place[v].leaf;
+        while (tree[i].parent) i = tree[i].parent >> 2;
+        return tree[i].agg[0];
+    }
     // 経路上で隣接する p, v の間を切ったときの v 側。可換な積専用。
     S side_prod(int p, int v) const {
         static_assert(Commutative);
+        touch(v); touch(p);
         auto x = place[v], y = place[p];
         int d = 0;
         if (x.leaf == y.leaf) d = x.index > y.index;
+        else if (tree[x.leaf].c[0] != tree[x.leaf].c[1]) d = x.index == tree[x.leaf].c[0];
         else {
             int a = x.leaf, b = y.leaf;
             for (;;) {
@@ -361,9 +412,8 @@ struct CompactTree {
     static constexpr bool group = !std::is_same_v<decltype(inverse), std::nullptr_t>;
     static constexpr int limit = 512;
     std::vector<S> value, part;
-    // parent は通常の親、-1 は根、-2 は平衡木上。next は経路上の隣接点。
+    // parent は通常の親、-1 は根、-2 は平衡木上。
     std::vector<int> parent;
-    std::vector<std::array<int, 2>> next;
     Path<S, op, e, Commutative> path;
     int ends[2] = {-1, -1};
     int root = -1, center = -1;
@@ -374,75 +424,74 @@ struct CompactTree {
     CompactTree(std::vector<S> values, const std::vector<std::pair<int, int>>& edges)
         : value(std::move(values)), parent(value.size(), -1) {
         int n = int(value.size());
-        struct Vertex { int degree = 0, near = 0, last = -1; };
+        struct Vertex { int degree = 0, near = 0; };
         std::vector<Vertex> a(n);
         for (auto [u, v] : edges) {
             assert(0 <= u && u < n && 0 <= v && v < n);
             ++a[u].degree; ++a[v].degree;
             a[u].near ^= v; a[v].near ^= u;
         }
-        std::vector<int> leaves;
+        // 削除順の添字で最後の子を記録して、直径を連続した配列から復元する。
+        struct Leaf { int v, last; };
+        std::vector<Leaf> leaves;
         leaves.reserve(n);
-        for (int i = 0; i < n; ++i) if (a[i].degree == 1) leaves.push_back(i);
+        for (int i = 0; i < n; ++i) if (a[i].degree == 1) leaves.push_back({i, -1});
         for (std::size_t i = 0; i < leaves.size(); ++i) {
-            int x = leaves[i];
+            int x = leaves[i].v;
             if (!a[x].degree) continue;
             int y = parent[x] = a[x].near;
-            if (i+2 < value.size()) a[y].last = x;
             a[y].near ^= x;
-            if (--a[y].degree == 1) leaves.push_back(y);
+            if (--a[y].degree == 1) leaves.push_back({y, int(i)});
         }
         if (int(leaves.size()) != n) throw std::invalid_argument("LinkCutTree: cycle");
-        root = center = leaves.back();
+        root = center = leaves.back().v;
         // 最後に残った辺の両側で、最後にはがれた子をたどると直径が得られる。
-        int l = leaves[n-2], r = center;
+        int l = n-2, r = n-1;
         std::vector<int> line;
         std::vector<int> other;
-        line.reserve(n / 2 + 1);
+        line.reserve(n);
         other.reserve(n / 2 + 1);
         while (l >= 0 && r >= 0) {
-            line.push_back(l);
-            other.push_back(r);
-            l = a[l].last;
-            r = a[r].last;
+            line.push_back(leaves[l].v);
+            other.push_back(leaves[r].v);
+            l = leaves[l].last;
+            r = leaves[r].last;
         }
-        for (; l >= 0; l = a[l].last) line.push_back(l);
-        for (; r >= 0; r = a[r].last) other.push_back(r);
+        for (; l >= 0; l = leaves[l].last) line.push_back(leaves[l].v);
+        for (; r >= 0; r = leaves[r].last) other.push_back(leaves[r].v);
         std::reverse(line.begin(), line.end());
-        line.reserve(n);
         line.insert(line.end(), other.begin(), other.end());
         if (line.size() >= value.size()/2) {
             ends[0] = line.front();
             ends[1] = line.back();
-            next.resize(n);
-            for (int i = 0; i < int(line.size()); ++i) {
-                int x = line[i];
-                parent[x] = -2;
-                next[x] = {i ? line[i-1] : -1, i+1 < int(line.size()) ? line[i+1] : -1};
-            }
+            for (int x : line) parent[x] = -2;
         }
         if constexpr (group) {
+            part.reserve(value.size()+1);
             part = value;
-            for (int x : leaves) {
+            for (auto [x, last] : leaves) {
                 int p = parent[x];
                 if (p >= 0) part[p] = op(part[p], part[x]);
+            }
+            if (!spine()) {
+                dirty.resize(n);
+                part.push_back(part[center]);
             }
         }
         if (spine()) path = Path<S, op, e, Commutative>(std::move(line), group ? part : value, n);
     }
-    bool spine_edge(int u, int v) const {
-        const auto& neighbors = next[u];
-        return path.on_path(u) && (neighbors[0] == v || neighbors[1] == v);
-    }
     bool adjacent(int u, int v) const {
-        return parent[u] == v || parent[v] == u || (spine() && spine_edge(u, v));
+        return parent[u] == v || parent[v] == u || (spine() && path.adjacent(u, v));
     }
     // 切断は即時に論理状態へ反映する。次が再連結なら 2 操作の構造変更をまとめる。
+    template<bool Known = false>
     bool cut(int u, int v) {
         if (pending()) return false;
         if (spine()) {
             path.warm(v);
-            if (!spine_edge(u, v)) return false;
+            if constexpr (Known) {
+                if (!path.on_path(u) || !path.on_path(v)) return false;
+            } else if (!path.adjacent(u, v)) return false;
             path.touch(u);
             path.touch(v);
         } else if (parent[u] != v && parent[v] != u) return false;
@@ -455,20 +504,18 @@ struct CompactTree {
     bool trim(int v) {
         if (v == cut_u || v == cut_v || v == ends[0] || v == ends[1]) return true;
         for (int start : ends) {
-            int x = start, prev = -1;
+            int x = start, prev = -1, branch[16];
             for (int i = 0; i < 16 && x >= 0 && x != cut_u && x != cut_v; ++i) {
-                int y = next[x][next[x][0] == prev];
+                branch[i] = x;
+                int y = path.neighbor(x, 0);
+                if (y == prev) y = path.neighbor(x, 1);
                 if (y == v) {
                     path.replace(x, y, -1, -1, ends);
-                    prev = -1;
-                    for (int z = start; z != v; ) {
-                        int w = parent[z] = next[z][next[z][0] == prev];
+                    for (int j = 0; j <= i; ++j) {
+                        int z = branch[j], w = parent[z] = j == i ? v : branch[j+1];
                         if constexpr (group) part[w] = op(part[w], part[z]);
                         path.drop(z);
-                        prev = z;
-                        z = w;
                     }
-                    next[v][next[v][1] == prev] = -1;
                     if constexpr (group) path.set(v, part[v]);
                     return true;
                 }
@@ -503,29 +550,67 @@ struct CompactTree {
         while (k) {
             int y = branch[--k];
             parent[y] = -2;
-            next[y] = {v, -1};
-            add(v, y);
-            v = y;
         }
         return true;
     }
-    void remove(int u, int v) { next[u][next[u][1] == v] = -1; }
-    void add(int u, int v) { next[u][next[u][0] != -1] = v; }
-    void warm_part(int v) const {
-#if defined(__GNUC__) || defined(__clang__)
-        if constexpr (std::is_arithmetic_v<S> && !std::is_same_v<S, bool>)
-            __builtin_prefetch(&part[v], 1);
-#else
-        (void)v;
-#endif
+    // 直径が短い木の群演算用。part[x] は x 自身と、下のリストにない子の部分木の積。
+    // リストの先頭の prev は親。未集計の辺は必ず中心まで連続し、全体の積は part.back()。
+    struct Changes { int first = -1, prev = -1, next = -1; };
+    std::vector<Changes> dirty;
+    void insert(int x, int p) {
+        int y = dirty[p].first;
+        dirty[x].prev = p;
+        dirty[x].next = y;
+        if (y != -1) dirty[y].prev = x;
+        dirty[p].first = x;
+    }
+    void erase(int x) {
+        int p = dirty[x].prev, y = dirty[x].next;
+        if (p == parent[x]) dirty[p].first = y;
+        else dirty[p].next = y;
+        if (y != -1) dirty[y].prev = p;
+        dirty[x].prev = -1;
+    }
+    // 更新前の寄与を親から外す。既に外した辺に達したら、それより上には触れない。
+    bool mark(int x) {
+        if (x == center || dirty[x].prev != -1) return true;
+        int p = parent[x];
+        S child = part[x];
+        insert(x, p);
+        for (int k = 1; p != center && dirty[p].prev == -1; ++k) {
+            if (k == limit) return false;
+            S s = part[p];
+            part[p] = op(s, inverse(child));
+            child = s;
+            x = p;
+            p = parent[x];
+            insert(x, p);
+        }
+        part[p] = op(part[p], inverse(child));
+        return true;
+    }
+    // x 以下の未集計の辺を全て戻す。1 辺につき、外してから戻すまでに 1 回だけ訪れる。
+    S collect(int x) {
+        int y = x;
+        for (;;) {
+            if (dirty[y].first != -1) {
+                y = dirty[y].first;
+            } else {
+                if (y == x) return part[x];
+                int p = parent[y];
+                // 兄弟は全てこの呼び出しで外すため、途中では次の兄弟の prev は使わない。
+                dirty[p].first = dirty[y].next;
+                dirty[y].prev = -1;
+                part[p] = op(part[p], part[y]);
+                y = p;
+            }
+        }
     }
     bool join(int x, int y) {
         int u = cut_u, v = cut_v;
         if (spine()) {
             if (!prepare_end(x) || !prepare_end(y)) return false;
             root = path.replace(u, v, x, y, ends);
-            remove(u, v); remove(v, u);
-            add(x, y); add(y, x);
         } else {
             // u を切り離した部分木の根、x をその中の新しい端点にそろえる。
             if (parent[v] == u) std::swap(u, v);
@@ -542,30 +627,18 @@ struct CompactTree {
                 route[k++] = z;
             }
             if constexpr (group) {
-                int old[limit], fresh[limit], m = 0, n = 0;
-                int z = v, w = y;
-                while (z != w) {
-                    if (m == limit || n == limit) return false;
-                    if (z >= 0) { warm_part(z); old[m++] = z; z = parent[z]; }
-                    if (w >= 0) { warm_part(w); fresh[n++] = w; w = parent[w]; }
-                }
-                while (m && n && old[m-1] == fresh[n-1]) { --m; --n; }
-                S whole = part[u], neg = inverse(whole);
-                while (m) { int z = old[--m]; part[z] = op(part[z], neg); }
-                while (n) { int z = fresh[--n]; part[z] = op(part[z], whole); }
-                for (int z = u, h = k; h; ) {
-                    int child = route[--h];
-                    part[z] = op(whole, inverse(part[child]));
-                    z = child;
-                }
-                part[x] = whole;
+                if (!mark(x) || !mark(y)) return false;
             }
             root = swap ? u : v;
-            for (int h = 0; h < k; ++h) {
-                parent[route[h]] = y;
-                y = route[h];
+            for (int h = 0; h <= k; ++h) {
+                int z = h == k ? u : route[h];
+                if constexpr (group) {
+                    erase(z);
+                    insert(z, y);
+                }
+                parent[z] = y;
+                y = z;
             }
-            parent[u] = y;
         }
         cut_u = -1;
         return true;
@@ -573,6 +646,14 @@ struct CompactTree {
     bool set(int x, const S& s) {
         if (pending()) return false;
         if constexpr (group) {
+            if (!spine()) {
+                if (!mark(x)) return false;
+                S neg = inverse(value[x]);
+                part[x] = op(op(part[x], neg), s);
+                part.back() = op(op(part.back(), neg), s);
+                value[x] = s;
+                return true;
+            }
             int v = x;
             S neg = inverse(value[x]);
             for (int k = 0; parent[v] >= 0; ++k) {
@@ -581,7 +662,7 @@ struct CompactTree {
                 v = parent[v];
             }
             part[v] = op(op(part[v], neg), s);
-            if (spine()) path.set(v, part[v]);
+            path.set(v, part[v]);
         } else if (spine() && path.on_path(x)) path.set(x, s);
         value[x] = s;
         return true;
@@ -610,25 +691,24 @@ struct CompactTree {
         return true;
     }
     S component() const {
-        return spine() ? path.query(ends[0], ends[1]) : part[center];
+        return spine() ? path.all_prod(ends[0]) : part.back();
     }
-    S side(int p, int v) const {
+    S side(int p, int v) {
         if (spine() && path.on_path(p) && path.on_path(v)) {
-            assert(next[p][0] == v || next[p][1] == v);
+            assert(path.adjacent(p, v));
             return path.side_prod(p, v);
         }
-        if (parent[v] == p) return part[v];
+        if (parent[v] == p) return spine() ? part[v] : collect(v);
         assert(parent[p] == v);
-        return op(component(), inverse(part[p]));
+        return op(component(), inverse(spine() ? part[p] : collect(p)));
     }
     std::vector<std::pair<int, int>> edges() const {
         std::vector<std::pair<int, int>> result;
         result.reserve(value.size()-1);
         for (int i = 0; i < int(value.size()); ++i) {
             if (parent[i] >= 0) result.emplace_back(i, parent[i]);
-            else if (parent[i] == -2)
-                for (int j : next[i]) if (i < j) result.emplace_back(i, j);
         }
+        if (spine()) path.append_edges(result, ends[0]);
         return result;
     }
 };
@@ -943,6 +1023,19 @@ class LinkCutTree {
         splay(x);
         return x - 1;
     }
+    template<class Values>
+    void init_tree(Values&& values, const std::vector<std::pair<int, int>>& edges) {
+        static_assert(weighted);
+        if constexpr (adaptive) {
+            if (can_start_compact(values.size(), edges.size())) {
+                compact.emplace_back(std::forward<Values>(values), edges);
+                return;
+            }
+        }
+        LinkCutTree normal(values);
+        t.swap(normal.t);
+        build_forest(edges);
+    }
 
 public:
     explicit LinkCutTree(int n = 0) : t(storage(n), Node(identity())) { t[0].len = 0; }
@@ -955,16 +1048,10 @@ public:
     }
     // 値付きの初期木では、作用がなければ短い親列と直径の管理から始める。
     LinkCutTree(const std::vector<Value>& values, const std::vector<std::pair<int, int>>& edges) {
-        static_assert(weighted);
-        if constexpr (adaptive) {
-            if (can_start_compact(values.size(), edges.size())) {
-                compact.emplace_back(values, edges);
-                return;
-            }
-        }
-        LinkCutTree normal(values);
-        t.swap(normal.t);
-        build_forest(edges);
+        init_tree(values, edges);
+    }
+    LinkCutTree(std::vector<Value>&& values, const std::vector<std::pair<int, int>>& edges) {
+        init_tree(std::move(values), edges);
     }
     LinkCutTree(int n, const std::vector<std::pair<int, int>>& edges) {
         if constexpr (adaptive) {
@@ -1051,6 +1138,17 @@ public:
         reroot(x);
         if constexpr (group) expose(y);
         attach(x, y);
+    }
+    // u, v が隣接していることが既知の場合のみ。切断後の根は cut と同じ。
+    void cut_unchecked(int u, int v) {
+        if constexpr (adaptive) if (!compact.empty()) {
+            assert(0 <= u && u < size() && 0 <= v && v < size() && u != v);
+            auto& a = compact.front();
+            assert(a.pending() || a.adjacent(u, v));
+            if (a.template cut<true>(u, v)) return;
+        }
+        [[maybe_unused]] bool ok = cut(u, v);
+        assert(ok);
     }
     // 辺がなければ false。成功時は u, v が各成分の根になる。
     bool cut(int u, int v) {

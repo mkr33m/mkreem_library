@@ -2,6 +2,7 @@
 #include "../../../DataStructure/LinkCutTree.hpp"
 #include "../../../Math/ModInt.hpp"
 #include "../offline_dynamic_tree/io.hpp"
+#include <utility>
 #include <vector>
 
 using Mint = ModInt998244353;
@@ -25,13 +26,13 @@ int main() {
     }
     std::vector<std::pair<int, int>> edges(n - 1);
     for (auto& [u, v] : edges) { u = input.next(); v = input.next(); }
-    LinkCutTree<Affine, op, e> tree(a, edges);
+    LinkCutTree<Affine, op, e> tree(std::move(a), edges);
     while (q--) {
         int t = input.next(), u = input.next(), v = input.next(), x = input.next();
         if (t == 0) {
             input.extend(1);
             int y = input.next();
-            tree.cut(u, v);
+            tree.cut_unchecked(u, v);
             tree.link_unchecked(x, y);
         } else if (t == 1) {
             tree.set(u, {Mint::raw(v), Mint::raw(x)});
