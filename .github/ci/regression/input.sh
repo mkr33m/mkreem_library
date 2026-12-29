@@ -81,6 +81,7 @@ doc = "\n".join(Path(path).read_text(encoding="utf-8")
                 for path in ("docs/Input.md", "docs/FastInput.md"))
 examples = [s for s in re.findall(r"```cpp\n(.*?)\n```", doc, re.S) if "int main()" in s]
 cases = [
+    ("3 2\n1 2\n2 3\n", "2\n3 2\nNo\n"),
     ("3 2\n7 8 9\n1 2\n2 3\n", "24\n0 1\n1 2\n"),
     ("abc 170141183460469231731687303715884105727\n", "abc 170141183460469231731687303715884105727\n"),
     ("2\n3 ab\n-7 cd\n", "-7 cd\n"),

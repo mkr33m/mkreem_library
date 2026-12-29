@@ -179,7 +179,7 @@ $m$ は区間の数、$k$ は操作の範囲に接触する（重なるか隣り
 | `begin()`、`end()` | 区間を左端の昇順にたどる双方向イテレータ。`*it` は区間 $[l,r)$ を表す組です。 | 全体で $O(m)$ | 全体で $O(m)$ |
 | `to_vector()` | 全区間を昇順の `std::vector<std::pair<T, T>>` で返します。 | $O(m)$ | $O(m)$ |
 | `get_intervals()` | 全区間を `std::set<std::pair<T, T>>` で返します。 | $O(m)$ | $O(m)$ |
-| `output()` | 区間を `[l, r)` の形で 1 行ずつ標準出力に書きます。 | $O(m)$ | $O(m)$ |
+| `output()` | 区間を `[l, r)` の形で 1 行ずつ標準出力に書きます。出力先は [Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) の設定に連動します（既定は `std::cout`、`INPUT_FASTIO` なら `FastIO`）。 | $O(m)$ | $O(m)$ |
 | `intersection(l, r)` | $[l,r)$ に含まれる登録済みの区間を、$[l,r)$ で切って昇順の `std::vector` で返します。 | $O(\log(m+2)+k)$ | $O(\log(m+2)+k)$ |
 | `gaps(l, r)` | $[l,r)$ 内の未登録の区間を昇順の `std::vector` で返します。 | $O(\log(m+2)+k)$ | $O(\log(m+2)+k)$ |
 | `complement(l, r)` | `gaps(l, r)` の区間でできた、同じ型の集合を返します。 | $O(\log(m+2)+k)$ | $O(\log(m+2)+k)$ |

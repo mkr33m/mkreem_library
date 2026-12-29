@@ -24,7 +24,7 @@ documentation_of: //Graph/Graph.hpp
 
 `BFS`、`BFS01`、`Dijkstra`、小文字の `bfs`、`bfs01`、`dijkstra`、`count_shortest_paths` などは、始点を複数まとめて渡す多始点にも対応します。大文字の `BFS`、`BFS01`、`Dijkstra` は `std::pair`（距離と直前の辺）、小文字は `SearchResult` を返し、`trace = false` で直前の辺の配列を省けます。
 
-入力は、従来の標準入力版（`read(M, ...)` と `std::cin`）に加えて、名前付きの `read_undirected`、`read_weighted_directed` などと、[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) を渡す版があります。詳しくは「入力」の節にあります。
+入力は、読み取り器を渡さない版（`read(M, ...)`、名前付きの `read_undirected`、`read_weighted_directed` など）と、[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) などの読み取り器を渡す版があります。渡さない版は [Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) の設定に従い、既定は `std::cin`、`#define INPUT_FASTIO` なら `FastIO` で読みます。`INT(n, m); Graph<> g(n); g.read_undirected(m);` とそのまま書けます。詳しくは「入力」の節にあります。
 
 ## 使用例
 
@@ -124,7 +124,7 @@ $N$ は頂点数、$M$ は `add_edge` と `add_directed_edge` で追加した辺
 | --- | --- | --- |
 | `Graph(N)` | 頂点数 $N$、辺なしのグラフを作る | $O(N+1)$ |
 | `add_edge(u, v, w)` / `add_directed_edge(u, v, w)` | 無向辺 / 有向辺を追加する（既定の重みは $1$） | 償却 $O(1)$ |
-| `read(M, weighted, directed, padding)` | 標準入力から $M$ 本の辺を読む | 償却 $O(M+1)$ |
+| `read(M, weighted, directed, padding)` | 標準入力（`Input.hpp` の設定に従う）から $M$ 本の辺を読む | 償却 $O(M+1)$ |
 | `read_undirected` / `read_directed` / `read_weighted_undirected` / `read_weighted_directed` | 向きと重みを名前で選んで $M$ 本読む。`FastIO` などを渡す版は読めたかを返す | 償却 $O(M+1)$ |
 | `size()` / `edge_count()` | 頂点数 / 辺数 | $O(1)$ |
 | `operator[](v)` | 頂点 `v` から出る辺の列 | $O(1)$ |
@@ -200,7 +200,7 @@ Graph reversed() const;
 - `Graph(N)` は $N\ge0$ 頂点で辺のないグラフを作ります。時間・空間 $O(N+1)$。デフォルト構築では頂点数 $0$ のグラフを作ります。
 - `add_edge` は無向辺、`add_directed_edge` は有向辺を追加します。追加は償却 $O(1)$ 時間です。無向辺は両端の隣接リストに同じ ID で入ります。自己ループを `add_edge` で追加すると、同じ頂点の隣接リストに二本入ります。
 - `add_edge` の引数に、隣接リストの要素（`g[v][i].to` など）を渡しても安全です。端点は、隣接リストが再確保される前に読み取ります。ただし、追加すると `g[v]` への参照やイテレータは使えなくなることがあります。
-- `read` は標準入力から `M` 本の辺を追加します。各行を `u v` または `weighted` が真なら `u v w` として読み、両端から `padding` を引きます。`directed` が真なら有向辺として追加します。償却 $O(M+1)$ 時間です。名前付きの版と読み取り器を渡す版は、次の「入力」の節にあります。
+- `read` は標準入力（[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) の設定に従います）から `M` 本の辺を追加します。各行を `u v` または `weighted` が真なら `u v w` として読み、両端から `padding` を引きます。`directed` が真なら有向辺として追加します。償却 $O(M+1)$ 時間です。名前付きの版と読み取り器を渡す版は、次の「入力」の節にあります。
 - `size` は頂点数、`edge_count` は辺数、`operator[]` は隣接リストへの参照を $O(1)$ 時間で返します。直接変更する場合は端点と辺 ID の整合性を保つ必要があります。
 - `edges` は辺 ID 順に一辺につき一要素を返します。無向辺では端点の大きい方から出る向きが残ります。全隣接リストを走査するため時間 $O(N+M+1)$、返り値の空間 $O(M+1)$ です。
 - `reversed` は全ての辺の向きを逆にしたグラフを返します。辺 ID、重み、`is_weighted` は保たれます。無向辺は両方向とも残るので、向きの入れ替えで形は変わりません。
@@ -210,7 +210,7 @@ Graph reversed() const;
 ## 入力
 
 ```cpp
-// 標準入力（std::cin）から読む。戻り値はない。
+// 標準入力から読む（既定は std::cin、INPUT_FASTIO なら FastIO）。戻り値はない。
 void read(const int& M, bool weighted = false, bool directed = false, int padding = 1);
 void read_undirected(int m, int padding = 1);
 void read_directed(int m, int padding = 1);
@@ -228,11 +228,29 @@ template <class Reader> bool read_weighted_directed(Reader& io, int m, int paddi
 
 `read_*` は `read(m, weighted, directed, padding)` の短い書き方です。名前の `undirected` / `directed` が辺の向き、`weighted` が重み付き（各行 `u v w`）です。重みなしの辺は重み $1$ で追加します。どの版も、各行の両端から `padding` を引きます。既定は $1$（頂点が $1$ 始まりの入力）で、$0$ 始まりなら $0$ を渡します。
 
-- 読み取り器を渡さない版は `std::cin` から読み、戻り値がありません。入力が尽きたら、そこで黙って止まります。それまでに読んだ辺は追加済みです。
+- 読み取り器を渡さない版は、[Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) が決める標準入力から読み、戻り値がありません。設定がなければ `std::cin`、`FastIO.hpp` を include して `#define INPUT_FASTIO` してから `Input.hpp` を include すれば `FastIO` です（`INT(n, m);` の直後でも、先読みで食い違わずに続きを読めます）。`Graph.hpp` を先に include してもよいですが、使う前に設定し、全翻訳単位で同じにします。入力が尽きたら、そこで黙って止まります。それまでに読んだ辺は追加済みです。
 - 読み取り器を渡す版は、`m` 本全て読めたら `true` を返します。途中で読めなくなったら `false` を返し、読み切れなかった行の辺は追加しません。それ以前の辺は残ります。
 - 読み取り器は、`int` の変数二つを受ける `io.read(u, v)`（重み付きならさらに `T` の変数を受ける `io.read(w)`）で読み、成功を `bool` に変換できる値で返す型です。独自の読み取り器では、`io.read(int&)` の呼び出しも式として `bool` に変換できる必要があります。[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) をそのまま渡せます。`std::cin` などの `std::istream` は渡せません。
-- 名前付きの `read_undirected` / `read_directed` は重みを読まないので、`Graph<double>` や `Graph<__int128>` でも `FastIO` で読めます。汎用の `read(io, m, ...)` は、実行時に `weighted = false` でも重みを読む分岐までコンパイルします。そのため重み付きと同様に、`FastIO` で読むなら `T` は `bool` 以外の 64 bit 以下の整数型である必要があります。
-- `FastIO` はバッファに先読みするので、同じ入力に `std::cin` や `scanf` を混在させません。
+- `FastIO` を引数で明示的に渡す場合、重みを `io.read` で読むので、`T` は `bool` 以外の 64 bit 以下の整数型である必要があります。名前付きの `read_undirected` / `read_directed` は重みを読まないので、`Graph<double>` や `Graph<__int128>` でも `FastIO` を渡して読めます。汎用の `read(io, m, ...)` は、実行時に `weighted = false` でも重みを読む分岐までコンパイルするので、重み付きと同じ制約になります。
+- 読み取り器を省略した高速モード（`INPUT_FASTIO`）では、重みも `Input` を経由して読みます。そのため `Graph<double>` の `read_weighted_*` のように、整数以外の `T` も読めます。`double` や `__int128_t` は、同じバッファから空白区切りの 1 語を取り出して変換します。上の `FastIO` を明示的に渡す場合の制約は、この形には当てはまりません。
+- 明示的に渡す版の仕様は従来どおりです。`FastIO` はバッファに先読みするので、同じ入力に `std::cin` や `scanf`、別の `FastIO` を混在させません。通常時（`INPUT_FASTIO` なし）は `std::cin` / `std::cout` と併用できます。高速モードでは、標準入出力が共有の `FastIO` を使うので、直接 `std::cin` / `std::cout` を併用しないでください。
+
+コンテスト中は、読み取り器を渡さない書き方が短く済みます。
+
+```cpp
+#include "Graph/Graph.hpp"
+#include "Others/FastIO.hpp"
+#define INPUT_FASTIO
+#include "Others/Input.hpp"
+
+// 以下は main の中身
+INT(n, m);
+Graph<> g(n);
+g.read_undirected(m);   // 頂点は 1 始まり
+out(g.edge_count());
+```
+
+入力 `3 2`、`1 2`、`2 3` では `2` を出力します。読み取り器を明示する版は、次のとおりです。
 
 ```cpp
 #include "Graph/Graph.hpp"
@@ -248,7 +266,7 @@ int main() {
 }
 ```
 
-入力 `3 2`、`1 2`、`2 3` では `2` を出力します。
+入力は同じで、出力も `2` です。
 
 ## 最短路と経路復元
 
@@ -643,11 +661,12 @@ int main() {
 - `connected_components` と `minimum_spanning_forest` は内部で [UnionFind](https://mkr33m.github.io/mkreem_library/DataStructure/UnionFind.hpp.html) を使うため、`Graph/Graph.hpp` は `DataStructure/UnionFind.hpp` を include します。
 - 橋、関節点、二重辺連結成分は [Lowlink](https://mkr33m.github.io/mkreem_library/Graph/Lowlink.hpp.html)、二部グラフの最大マッチングと最小点被覆は [BipartiteMatching](https://mkr33m.github.io/mkreem_library/Graph/BipartiteMatching.hpp.html) を使います。
 - 実装の確認は `tests/graph_extensions.cpp` で、全探索などの別実装と比較しています。強連結成分分解は `tests/connectivity_geometry.cpp` で、乱数で作った有向グラフの到達可能性と、`scc`、`scc_ids`、`can_reach_cycle` の結果を比べます。成分番号の向き、自己ループ、多重辺、隣接リストの要素を渡した `add_edge` も確認します。頂点数 $2\times10^5$ の一本道とその閉路でも動きます。
+- 読み取り器を渡さない辺入力が `Input` の設定に従うことは `tests/unified_io.cpp` で確認しています。
 - 名前付きの入力、小文字の最短路、正の整数重みの経路数と最短路 DAG は `tests/contest_graph_io.cpp` で確認しています。小さな有向・無向混在グラフを乱数で $1500$ 個作り、単純路を全て列挙した結果と、各 API の距離・経路・本数・DAG を比べます。`FastIO` での入力が途中で尽きる場合、`LLONG_MAX` に近い重み、重み $0$ の辺、本数の桁あふれ、`Graph<double>` も確認します。
 
 ## Verify
 
-- 強連結成分分解: Library Checker Strongly Connected Components（`tests/verify/connectivity_geometry/scc.test.cpp`）。`read(m, false, true, 0)` で有向辺を読み、`scc()` の成分数と `groups` をそのまま出力します。
+- 強連結成分分解: Library Checker Strongly Connected Components（`tests/verify/connectivity_geometry/scc.test.cpp`）。`FastIO` と `INPUT_FASTIO` を設定した `Input.hpp` を使い、`INT(n, m)` の直後に `read(m, false, true, 0)` で有向辺を読みます。`scc()` の成分数と `groups` を `out` でそのまま出力します。
 - 最短路: Library Checker Shortest Path（`tests/verify/graph_extensions/shortest_path.test.cpp`）
 - 最短路と `FastIO`: 同じ問題を `read_weighted_directed(io, m, 0)` と `dijkstra_to` で解きます（`tests/verify/contest_graph_io/shortest_path.test.cpp`）。
 - 重み付きの経路数: AtCoder ABC021 C（`tests/verify/contest_graph_io/abc021_c.test.cpp`）。`count_weighted_shortest_paths<ModInt1000000007>` で本数を求めます。

@@ -110,7 +110,8 @@ public:
 
     // 根を除く頂点番号順に親を読む。辺 ID は入力順で、既定では無向辺。
     void read_parents(int padding = 1, bool directed = false) {
-        read_parent_edges([](int, int& p) { return bool(std::cin >> p); }, padding, directed);
+        typename Graph<T>::DefaultReader io;
+        read_parent_edges([&](int, int& p) { return io.read(p); }, padding, directed);
         build();
     }
     template<class Reader>

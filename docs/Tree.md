@@ -123,9 +123,9 @@ $N\ge1$、$0\le root<N$。コンストラクタは根を設定し、辺のない
 
 `Graph` と違い、辺の本数 `m` は引数に取りません。`read_undirected` と `read_directed` は重みなし（重み $1$）、`read_weighted_undirected` と `read_weighted_directed` は各行を `u v w` として読みます。`read(weighted, directed, padding)` は、この四つを引数で選ぶ書き方です。端点の入力値から `padding` を引きます。既定は $1$ で、$0$ 始まりの入力なら $0$ を渡します。
 
-- 読み取り器を渡さない版は `std::cin` から読み、入力が尽きても止まるだけで `build` します。それまでに読んだ辺だけの木になるので、入力が正しい前提で使います。
+- 読み取り器を渡さない版は標準入力から読み、入力が尽きても止まるだけで `build` します。それまでに読んだ辺だけの木になるので、入力が正しい前提で使います。既定は `std::cin` です。`FastIO.hpp` を include して `#define INPUT_FASTIO` を書いてから `Input.hpp` を最初に include すると、辺入力の全種と `read_parents()` が [Input](https://mkr33m.github.io/mkreem_library/Others/Input.hpp.html) の共有する `FastIO` で読みます。`INT(n);` の直後にそのまま `tree.read_parents();` を呼べます。戻り値と EOF 時の挙動は変わりません。通常時は `cin` / `cout` と併用できます。高速時だけ、同じ入出力への `cin` や `cout` の直接の混在を避けます。
 - 読み取り器を渡す版は、`N-1` 本全て読めたときだけ `build` して `true` を返します。途中で読めなくなったら `false` を返し、`build` しません。それ以前に読んだ辺は残ります。
-- 読み取り器の条件は [Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) の「入力」の節と同じで、[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) をそのまま渡せます。名前付きの `read_undirected` と `read_directed` は重みを読まないので、`Tree<__int128>` なども `FastIO` で読めます。汎用の `read(io, ...)` は、実行時に `weighted = false` でも重み付きの分岐までコンパイルします。そのため `FastIO` で読むには、`weighted` の値によらず `T` が `bool` 以外の 64 bit 以下の整数型である必要があります。重み付きの `read_weighted_*` も同じ条件です。
+- 読み取り器の条件は [Graph](https://mkr33m.github.io/mkreem_library/Graph/Graph.hpp.html) の「入力」の節と同じで、[FastIO](https://mkr33m.github.io/mkreem_library/Others/FastIO.hpp.html) をそのまま渡せます。名前付きの `read_undirected` と `read_directed` は重みを読まないので、`Tree<__int128>` なども `FastIO` で読めます。汎用の `read(io, ...)` は、実行時に `weighted = false` でも重み付きの分岐までコンパイルします。そのため `FastIO` で読むには、`weighted` の値によらず `T` が `bool` 以外の 64 bit 以下の整数型である必要があります。重み付きの `read_weighted_*` も同じ条件です。この制約は `FastIO` を引数で明示的に渡す場合のものです。読み取り器を省略した高速モードは `Input` を経由して同じバッファから 1 語ずつ読むので、`Tree<double>` のような重み型も読めます。
 
 `build` は無向木と、設定した根から全頂点に到達できる外向き有向木に対応します。有向木を入力する場合は `read_directed` または `directed` を真にした `read` を使い、各行を親 子の順に与えます。隣接リスト順の DFS を反復で行い、行きがけ順の逆順に部分木サイズを集計します。構築には $O(N)$ 時間・空間がかかります。最初の構築だけが有効なので、辺は構築前に確定させます。
 
@@ -177,3 +177,4 @@ $N\ge1$、$0\le root<N$。コンストラクタは根を設定し、辺のない
 - 親配列の入力: Library Checker Lowest Common Ancestor（`tests/verify/tree_features/lca.test.cpp` と `tests/verify/tree_features/static_lca.test.cpp`）。前者は `read_parents(0, true)`、後者は `FastIO` を渡した `read_parents(io, 0, true)` で、親から子への有向木として読みます。
 - `FastIO` での入力と、任意の頂点からの距離: AtCoder ABC070 D（`tests/verify/contest_graph_io/abc070_d.test.cpp`）。`read_weighted_undirected(io)` で読み、小文字の `dijkstra(k - 1, false)` で距離を求めます。
 - 回帰テスト: `tests/tree.cpp`（各操作と、`read` の `padding`、負の重みを含む外向き木、`read_parents` の各版）と `tests/contest_graph_io.cpp`。後者は、`FastIO` を渡した `read_parents` のほか、`FastIO` を渡した `read_weighted_undirected` と `read_directed` で `Tree` を構築できること、重みなしの入力を `Tree<__int128>` で読めることを確認します。
+- 標準入力の共有: `tests/unified_io.cpp`。`INT(n, m)` の後に `Graph` の辺入力を 2 件、続けて `Tree` の辺入力と `read_parents()` を読み、通常版と `INPUT_FASTIO` 版で同じ結果になることを確認します。

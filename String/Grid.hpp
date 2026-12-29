@@ -18,6 +18,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "../Others/detail/default_io.hpp"
 
 #include "../Others/GridRect.hpp"
 #include "detail/grid_transform.hpp"
@@ -229,7 +230,8 @@ public:
         for (auto& row : grid_) {
             for (int j = 0; j < width(); ++j) {
                 T value{};
-                if (!(in >> value)) return in;
+                if (!contest_io_detail::read_fast(in, value)) in >> value;
+                if (!in) return in;
                 row[j] = value;
             }
         }
@@ -237,12 +239,15 @@ public:
     }
 
     std::ostream& write(std::ostream& out, bool space = false) const {
+        auto put = [&](const auto& x) {
+            if (!contest_io_detail::write_fast(out, x)) out << x;
+        };
         for (const auto& row : grid_) {
             for (int j = 0; j < width(); ++j) {
-                if (space && j > 0) out << ' ';
-                out << row[j];
+                if (space && j > 0) put(' ');
+                put(row[j]);
             }
-            out << '\n';
+            put('\n');
         }
         return out;
     }

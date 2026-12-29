@@ -778,8 +778,9 @@ public:
         if (used >= capacity) drain();
         output[used++] = c;
     }
+    // 区切りを付けずに整数部分だけを書く。末尾の区切り 1 文字分も確保する。
     template<class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
-    void write(T x, char sep = '\n') {
+    void write_int(T x) {
         static_assert(std::is_integral_v<T> && sizeof(T) <= 8 && !std::is_same_v<T, bool>);
         if (capacity - used < 22) drain();
         char* p;
@@ -788,8 +789,12 @@ public:
 #else
         p = std::to_chars(output + used, output + capacity, x).ptr;
 #endif
-        *p++ = sep;
         used = int(p - output);
+    }
+    template<class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
+    void write(T x, char sep = '\n') {
+        write_int(x);
+        output[used++] = sep;
     }
 
     // 区切りなし。大きな文字列は出力バッファを経由せずに書く。
