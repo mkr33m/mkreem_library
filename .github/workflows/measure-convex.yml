@@ -1,0 +1,45 @@
+name: Convex convolution measurement
+on:
+  push:
+    branches: [measure/convex-min-1229]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /DataStructure/SlopeTrick.hpp
+            /Others/FastIO.hpp
+            /tools/submission.py
+            /benchmarks/convex-check/
+      - name: Check performance
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, time, json
+          host = "https://v3.api.judge.yosupo.jp"
+          name = "min_plus_convolution_convex_convex"
+          def get(path, **params):
+              url = host + path + ("?" + urllib.parse.urlencode(params) if params else "")
+              for tries in range(3):
+                  try:
+                      with urllib.request.urlopen(url, timeout=20) as f:
+                          return json.load(f)
+                  except Exception:
+                      if tries == 2: raise
+                      time.sleep(3)
+          def page(skip=0, limit=1000):
+              return get("/submissions", problem=name, status="AC", order="+time", limit=limit, skip=skip)
+          
+          p=page(limit=40)
+          print("AC_COUNT",p["count"])
+          print("FASTEST",[(v["time"],v["lang"],v["id"]) for v in p["submissions"][:15]])
+          print("FIELDS",p["submissions"][0].keys())
+          PY
