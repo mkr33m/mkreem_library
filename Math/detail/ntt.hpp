@@ -621,6 +621,12 @@ public:
         return false;
     }
     // 直前の 4 分割の積で b に残った正変換を再利用する場合、同じ長さの別の a に掛ける。
+#ifdef CONVOLUTION_AVX2
+    static std::vector<Factor>& factor_storage() {
+        static thread_local std::vector<Factor> saved;
+        return saved;
+    }
+#endif
     template<bool Reuse = false, bool Keep = false>
     static void fused(U* a, U* b, int n, int na, int nb,
                       const U* src_a = nullptr, const U* src_b = nullptr) {
@@ -634,9 +640,8 @@ public:
                 return table;
             }();
             // 根の順序は変換長によらない。法・スレッドごとに約 512 KiB まで再利用。
-            static thread_local std::vector<Factor> saved;
             std::vector<Factor> temp;
-            auto& storage = n <= (1 << 20) ? saved : temp;
+            auto& storage = n <= (1 << 20) ? factor_storage() : temp;
             const int start = std::max(1, int(storage.size()) - 2);
             if (start < n / 16) storage.resize(n / 16 + 2);
             Factor* r = storage.data() + 2;

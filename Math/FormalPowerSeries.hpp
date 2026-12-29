@@ -4,6 +4,7 @@
 #include "SparseFPSExp.hpp"
 #include "convolution.hpp"
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <memory>
@@ -305,6 +306,66 @@ class FormalPowerSeries : public std::vector<Mint> {
             y[i] = s * scale * iv[i];
         }
         return y;
+    }
+
+    // 各区間で階乗の部分積を独立に計算し、区間の境界だけで倍率を伝播させる。
+    F shift_dense(M c) const {
+        constexpr auto mod = convolution_detail::FixedMod<M>::value;
+        constexpr int lanes = 8;
+        const int n = len(), w = (n - 1) / lanes;
+        ConvolutionWorkspace<mod> work(n, n);
+        auto a = work.a().data(), b = work.b().data();
+        F inv(n);
+        M f[lanes], q[lanes], p[lanes];
+        for (M& x : f) x = 1;
+        for (int i = 1; i <= w; ++i) {
+            for (int j = 0; j < lanes; ++j) {
+                int k = j * w + i;
+                f[j] *= M::raw(k);
+                a[n - 1 - k] = ((*this)[k] * f[j]).val();
+            }
+        }
+        a[n - 1] = (*this)[0].val();
+        M fact = f[0];
+        for (int j = 1; j < lanes; ++j) {
+            for (int i = n - 1 - (j + 1) * w; i < n - 1 - j * w; ++i)
+                a[i] = (M::raw(a[i]) * fact).val();
+            fact *= f[j];
+        }
+        for (int i = lanes * w + 1; i < n; ++i) {
+            fact *= M::raw(i);
+            a[n - 1 - i] = ((*this)[i] * fact).val();
+        }
+        M cur = fact.inv();
+        for (int i = n - 1; i > lanes * w; --i) {
+            inv[i] = cur;
+            cur *= M::raw(i);
+        }
+        for (int j = lanes - 1; j >= 0; --j) {
+            q[j] = cur;
+            cur *= f[j];
+        }
+        inv[0] = 1;
+        for (int i = w; i; --i) {
+            for (int j = 0; j < lanes; ++j) {
+                int k = j * w + i;
+                inv[k] = q[j];
+                q[j] *= M::raw(k);
+            }
+        }
+        p[0] = 1;
+        for (int j = 1; j < lanes; ++j) p[j] = p[j - 1] * c;
+        M step = p[lanes - 1] * c;
+        for (int i = 0; i < lanes * w; i += lanes) {
+            for (int j = 0; j < lanes; ++j) {
+                b[i + j] = (p[j] * inv[i + j]).val();
+                p[j] *= step;
+            }
+        }
+        for (int i = lanes * w; i < n; ++i) b[i] = (p[i - lanes * w] * inv[i]).val();
+        work.multiply_reduced();
+        for (int i = 0; i < n; ++i) inv[i] *= M::raw(a[n - 1 - i]);
+        return inv;
     }
 
 public:
@@ -612,6 +673,11 @@ public:
         const int n = len();
         assert(n <= M::mod());
         if (n <= 1 || c == M(0)) return *this;
+        constexpr auto mod = convolution_detail::FixedMod<M>::value;
+        if constexpr (convolution_detail::capacity<mod>) {
+            if (n >= 1024 && unsigned(n) <= convolution_detail::capacity<mod> / 2)
+                return shift_dense(c);
+        }
         F a(n), b(n), ifact(n);
         M fact = 1;
         for (int i = 0; i < n; ++i) {
@@ -630,36 +696,147 @@ public:
         return ifact;
     }
 
-    // 次数が [2^j, 2^(j+1)) にある積を各段に高々 1 個置く。
-    static F product(std::vector<F> polys) {
+    // 因子を受け取るごとに、次数が近い積をまとめる。
+    class Product {
+        using U = std::uint32_t;
+        using W = std::uint64_t;
+        using V = std::vector<U>;
+        static constexpr U p = convolution_detail::FixedMod<M>::value;
+        std::array<V, 32> bins;
+        std::array<int, 32> sizes{};
+        V a;
         M scalar = 1;
-        std::vector<F> bins;
-        for (F& a : polys) {
-            if (a.empty()) return {};
-            if (a.size() == 1) {
-                scalar *= a[0];
-                continue;
+        bool empty_factor = false;
+
+        static void ensure(V& v, int n) {
+            if (int(v.size()) < n) v.resize(n);
+        }
+
+        // p <= 10^9+7 なら 17 項までの積和は 64 bit に収まる。
+        template<int D>
+        static void equal_small(U* x, const U* y) {
+            alignas(64) W t[2 * D + 1]{};
+            for (int i = 0; i <= D; ++i) {
+                if constexpr (D == 32)
+                    if (i == 16) for (int k = 16; k < 48; ++k) t[k] %= p;
+                for (int k = 0; k < D; ++k) t[i + k] += W(x[i]) * y[k];
+                t[i + D] = W(x[i]) * y[D];
             }
-            for (;;) {
-                int j = 0;
-                for (auto d = a.size() - 1; d > 1; d >>= 1) ++j;
-                if (j >= int(bins.size())) bins.resize(j + 1);
-                if (bins[j].empty()) {
-                    bins[j] = std::move(a);
-                    break;
+            for (int i = 0; i <= 2 * D; ++i) x[i] = t[i] % p;
+        }
+
+        // 次数が (2^(j-1), 2^j] の積 2 個を掛けると必ず次の段に移る。
+        void carry(int n) {
+            int j = n == 2 ? 0 : 32 - __builtin_clz(unsigned(n - 2));
+            for (; sizes[j]; ++j) {
+                V& b = bins[j];
+                const int m = sizes[j];
+                constexpr U cap = convolution_detail::capacity<p>;
+                const int len = convolution_detail::length(n, m, std::max(1u << 24, cap));
+                sizes[j] = 0;
+                if constexpr (p && p < (1u << 30)) {
+                    if (j == 0) {
+                        ensure(a, 3);
+                        a[2] = W(a[1]) * b[1] % p;
+                        a[1] = (W(a[0]) * b[1] + W(a[1]) * b[0]) % p;
+                        a[0] = W(a[0]) * b[0] % p;
+                        n = 3;
+                        continue;
+                    }
+                    if (j <= 5) {
+                        ensure(a, len);
+                        if constexpr (p <= 1000000007) {
+                            if (n == m && n == (1 << j) + 1) {
+                                switch (j) {
+                                    case 1: equal_small<2>(a.data(), b.data()); break;
+                                    case 2: equal_small<4>(a.data(), b.data()); break;
+                                    case 3: equal_small<8>(a.data(), b.data()); break;
+                                    case 4: equal_small<16>(a.data(), b.data()); break;
+                                    case 5: equal_small<32>(a.data(), b.data()); break;
+                                }
+                                n = len;
+                                continue;
+                            }
+                        }
+                        W t[65]{};
+                        for (int i = 0; i < n; ++i) {
+                            for (int k = 0; k < m; ++k) t[i + k] += W(a[i]) * b[k];
+                            if ((i & 15) == 15 && i + 1 < n)
+                                for (int k = i + 1; k < i + m; ++k) t[k] %= p;
+                        }
+                        for (int i = 0; i < len; ++i) a[i] = t[i] % p;
+                        n = len;
+                        continue;
+                    }
+                    if constexpr (cap) {
+                        using Ntt = convolution_detail::Ntt<p>;
+                        const int z = 2 << j;
+                        if (U(z) <= cap && Ntt::can_fuse(z)) {
+                            ensure(a, z + 1);
+                            ensure(b, z);
+                            // 次数和が z のとき、定数項に折り返す最高次係数を分離する。
+                            const U high = len > z ? W(a[n - 1]) * b[m - 1] % p : 0;
+                            std::fill(a.data() + n, a.data() + (n <= z / 2 ? z / 2 : z), 0);
+                            std::fill(b.data() + m, b.data() + (m <= z / 2 ? z / 2 : z), 0);
+                            Ntt::fused(a.data(), b.data(), z, n, m);
+                            if (len > z) {
+                                a[z] = high;
+                                a[0] = (a[0] < high ? a[0] + p : a[0]) - high;
+                            }
+                            n = len;
+                            continue;
+                        }
+                    }
                 }
-                a *= bins[j];
-                bins[j] = F{};
+                a.resize(n);
+                b.resize(m);
+                if constexpr (p) a = ::convolution<p>(a, b);
+                else a = ::convolution_mod(a, b, M::mod());
+                n = len;
             }
+            ensure(bins[j], n);
+            std::copy_n(a.data(), n, bins[j].data());
+            sizes[j] = n;
         }
-        F res;
-        for (F& a : bins) if (!a.empty()) {
-            if (res.empty()) res = std::move(a);
-            else res *= a;
+
+    public:
+        // src[0..n) はすべて [0, M::mod()) に正規化済み。
+        void push_reduced(const U* src, int n) {
+            assert(n >= 0);
+            if (!n) empty_factor = true;
+            if (empty_factor) return;
+            if (n == 1) { scalar *= M::raw(src[0]); return; }
+            ensure(a, n);
+            std::copy_n(src, n, a.data());
+            carry(n);
         }
-        if (res.empty()) return F{scalar};
-        if (scalar != M(1)) res *= scalar;
-        return res;
+        void push(const F& f) {
+            if (f.empty()) empty_factor = true;
+            if (empty_factor) return;
+            if (f.size() == 1) { scalar *= f[0]; return; }
+            ensure(a, f.len());
+            for (int i = 0; i < f.len(); ++i) a[i] = f[i].val();
+            carry(f.len());
+        }
+        F finish() const {
+            if (empty_factor) return {};
+            F result;
+            for (int j = 0; j < 32; ++j) if (sizes[j]) {
+                F b(sizes[j]);
+                for (int i = 0; i < sizes[j]; ++i) b[i] = M::raw(bins[j][i]);
+                if (result.empty()) result = std::move(b);
+                else result *= b;
+            }
+            if (result.empty()) return F{scalar};
+            if (scalar != M(1)) result *= scalar;
+            return result;
+        }
+    };
+
+    static F product(std::vector<F> polys) {
+        Product acc;
+        for (const F& f : polys) acc.push(f);
+        return acc.finish();
     }
 };
 

@@ -11,10 +11,14 @@ struct SeriesIO {
     SeriesIO() { stream.try_map_input(); }
 
     Poly read(int n) {
-        buf.resize(n);
-        stream.read(buf);
         Poly a(n);
-        for (int i = 0; i < n; ++i) a[i] = ModInt998244353::raw(buf[i]);
+        constexpr int block = 4096;
+        alignas(64) std::uint32_t tmp[block];
+        for (int i = 0; i < n; i += block) {
+            int k = std::min(n - i, block);
+            stream.read_n(tmp, k);
+            for (int j = 0; j < k; ++j) a[i + j] = ModInt998244353::raw(tmp[j]);
+        }
         return a;
     }
     void write(const Poly& a) {

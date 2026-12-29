@@ -22,7 +22,7 @@ jobs:
       - name: Run comparisons
         run: |
           set -eu
-          echo v1
+          echo v2
 
           cat > old/driver.cpp <<'CPP'
           #include "Math/FormalPowerSeries.hpp"
@@ -89,11 +89,25 @@ jobs:
               int n;
               io.stream.read(n);
               std::string mode=argv[1];
-              F a,b,y,r;std::vector<F> p;
+              F a,b,y,r;F::Product acc;
               bool prod=mode=="prod"; int m=0;
               if (prod) {
-                  p.reserve(n);
-                  for(int i=0;i<n;++i){int d;io.stream.read(d);p.push_back(io.read(d+1));}
+              std::vector<std::uint32_t> raw;
+              int pos = 0;
+              // 未読の各多項式には次数と定数項が必ずあるので、その分まで一括で読む。
+              auto ensure = [&](int count, int rest) {
+                  int old = int(raw.size());
+                  if (pos + count <= old) return;
+                  raw.resize(pos + count + 2 * rest);
+                  if (!io.stream.read_n(raw.data() + old, raw.size() - old)) std::abort();
+              };
+              for (int i = 0; i < n; ++i) {
+                  ensure(2, n - i - 1);
+                  int d = raw[pos++];
+                  ensure(d + 1, n - i - 1);
+                  acc.push_reduced(raw.data() + pos, d + 1);
+                  pos += d + 1;
+              }
               } else {
                   if(mode=="div")io.stream.read(m);
                   a=io.read(n);
@@ -107,7 +121,7 @@ jobs:
               if(mode=="inv")y=a.inv();
               if(mode=="div")std::tie(y,r)=a.divmod(b);
               if(mode=="shift")y=a.taylor_shift(123412);
-              if(prod)y=F::product(std::move(p));
+              if(prod)y=acc.finish();
               auto stop=Clock::now();
               io.write(y);
               if(!r.empty())io.write(r);
