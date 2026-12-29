@@ -1,0 +1,42 @@
+name: Check live input examples and links
+on:
+  push:
+    branches: [feature/input-vector-shorthand]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Read both live pages for the merged revision
+        run: |
+          python3 - <<'PY'
+          import html, re, time, urllib.request
+          site = 'https://mkr33m.github.io/mkreem_library/'
+          revision = '5e86c742f2c68763fc7ad679325c508e1a13e844'
+          def get(path):
+              with urllib.request.urlopen(site + path + '?revision=' + revision, timeout=12) as r:
+                  return r.read().decode('utf-8')
+          for attempt in range(36):
+              try:
+                  if get("source-revision.txt").strip() == revision:
+                      break
+              except OSError as e:
+                  print(e)
+              time.sleep(12)
+          else:
+              raise RuntimeError("The expected revision is not live")
+          print('source-revision.txt', revision)
+          for name, other in [('Input', 'FastIO'), ('FastIO', 'Input')]:
+              path = 'Others/' + name + '.hpp.html'
+              body = get(path)
+              text = ' '.join(html.unescape(re.sub('<[^>]+>', '', body)).split())
+              for term in ['INPUT_FASTIO', 'input::io', '使用例', 'FastIO.hpp']:
+                  assert term in text, (name, term)
+              if name == 'Input':
+                  for term in ['VI3(a, b, c, n)', 'VI4(a, b, c, d, n)', 'VI3_(a, b, c, n)', 'VI2_D(u, v, m)', 'VS(a, n)']:
+                      assert term in text, term
+              assert 'href="' + site + 'Others/' + other + '.hpp.html"' in body
+              assert '/blob/' + revision + '/Others/' + name + '.hpp' in body
+              print(site + path, 'links OK', text[max(0,text.index('INPUT_FASTIO')-75):text.index('INPUT_FASTIO')+105])
+          PY
