@@ -13,6 +13,7 @@
 // 問い合わせ番号を時刻に用い、両端点の変化を時間分割で処理する。
 template<class T>
 class OfflineDynamicForestSum {
+    // stamp は追加なら時刻、削除なら時刻のビット反転。時刻は直前までの照会数。
     struct Change { int u, v, stamp, prev; };
     struct Add { int t, v; T value; };
     struct Edge { int u, v, other; };
@@ -31,7 +32,10 @@ class OfflineDynamicForestSum {
         head[u] = int(changes.size()) - 1;
     }
     static int root(int* p, int x) {
-        while (x != p[x]) x = p[x] = p[p[x]];
+        while (x != p[x]) {
+            p[x] = p[p[x]];
+            x = p[x];
+        }
         return x;
     }
     static void join(int* p, int x, int y) {
@@ -153,6 +157,7 @@ public:
         fold(left.data(), init, a);
         for (int x = 0; x < at[1].add; ++x) a[left[point[x]]] += adds[x].value;
         remap(0, k, left.data(), a);
+        // 子に残す内部時刻の重みは親の 3/4 以下。深さごとに左右の領域を使い回す。
         std::array<std::vector<T>, 6 * (std::numeric_limits<int>::digits + 4)> buf;
         auto dfs = [&](auto&& self, int l, int r, const std::vector<T>& s, int d) -> void {
             if (r - l == 1) { out[l] = s[ask[l]]; return; }

@@ -3,6 +3,7 @@
 
 #include "LinkCutTree.hpp"
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <limits>
@@ -13,6 +14,7 @@
 // 木の辺交換と頂点の一点代入、両端を含む経路積をまとめて処理する。
 template<class S, auto op, auto e, bool Commutative = false>
 class OfflineDynamicTreePath {
+    // w >= 0 は辺交換、-1 は更新（v は更新値の添字）、-2 は問い合わせ。
     struct Event { int u, v, w, x; };
     std::vector<S> initial, updates;
     std::vector<std::pair<int, int>> edges;
@@ -24,9 +26,13 @@ class OfflineDynamicTreePath {
     class Path {
         static constexpr int width = Commutative ? 64 : 16;
         static constexpr int tolerance = 5;
+        static auto unit() {
+            if constexpr (Commutative) return std::array<S, 1>{e()};
+            else return std::array<S, 2>{e(), e()};
+        }
         struct Node {
             int c[2] = {}, parent = 0, h = 0;
-            S agg[Commutative ? 1 : 2] = {e()};
+            decltype(unit()) agg = unit();
         };
         struct Place { int leaf, index; };
         std::vector<Place> place;
@@ -120,11 +126,12 @@ class OfflineDynamicTreePath {
             int x = branch(a, s), y = branch(t, v);
             return branch(x, y);
         }
-        // 二つの葉から共通祖先までの道。高さは最小葉数の漸化式から制限される。
+        // 高さが tolerance + 1 増えるごとに必要な葉数は少なくとも倍になる。
         struct Trail {
             int node[(tolerance+1) * std::numeric_limits<unsigned>::digits];
             int n = 0;
         };
+        // 共通の末尾を除き、左右それぞれの道に共通祖先自身を含めない。
         int fork(int x, int y, Trail& l, Trail& r) const {
             while (x && y) {
                 l.node[l.n++] = x;
@@ -204,7 +211,7 @@ class OfflineDynamicTreePath {
             return op(suffix(x.index, child(ref, 0), l), prefix(y.index, child(ref, 1), r));
         }
         void replace(int u, int v, int w, int x) {
-            if (w == u ? x == v : (w == v && x == u)) return;
+            if ((w == u && x == v) || (w == v && x == u)) return;
             auto p = place[u], q = place[v];
             int i, l, r;
             bool swap_ends;
@@ -371,6 +378,7 @@ class OfflineDynamicTreePath {
         for (const auto& q : events) {
             int u = q.u, v = q.v;
             if (q.w >= 0) {
+                // 切られる辺の子を c とし、c 側の新しい端点を w にそろえる。
                 int c = p[u] == v ? u : v;
                 int w = q.w, x = q.x;
                 if (w != c && x != c) {
@@ -416,7 +424,10 @@ public:
         assert(edges.size() + (initial.empty() ? 0 : 1) == initial.size());
         for (auto [u, v] : edges) { check(u); check(v); }
     }
-    void reserve(int n) { assert(n >= 0); events.reserve(n); }
+    void reserve(int n) {
+        assert(n >= 0);
+        events.reserve(n);
+    }
     void relink(int u, int v, int w, int x) {
         check(u); check(v); check(w); check(x);
         events.push_back({u, v, w, x});
