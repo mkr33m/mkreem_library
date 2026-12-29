@@ -29,6 +29,7 @@ struct Reference {
     void reserve(size_t m) { l.reserve(m); r.reserve(m); }
     void shift(T a, T b) { dl += a; dr += b; }
     void prefix_min() { r.clear(); dr = 0; }
+    void suffix_min() { l.clear(); dl = 0; }
     T min_value() const { return value; }
     void add_a_minus_x(T x) {
         if (!r.empty() && x > r.top() + dr) {
@@ -78,7 +79,14 @@ double run(const vector<T>& a, vector<T>& out) {
     f.reserve(a.size());
     using Clock = chrono::steady_clock;
     const auto start = Clock::now();
-    for (size_t i = 0; i < a.size(); ++i) {
+    if constexpr (Mode == 4) {
+        for (T x : a) f.add_x_minus_a(x);
+        for (size_t i = 0; i < a.size(); ++i) {
+            f.add_a_minus_x(1000001);
+            f.suffix_min();
+            out[i] = f.min_value();
+        }
+    } else for (size_t i = 0; i < a.size(); ++i) {
         if constexpr (Mode == 1) f.shift(-5, 5);
         if constexpr (Mode == 2) f.prefix_min();
         if constexpr (Mode == 3) {
@@ -125,6 +133,7 @@ int main() {
     bench<3>("shift_hinge", a);
     sort(a.begin(), a.end());
     bench<0>("ascending", a);
+    bench<4>("ordered_hinges", a);
     for (auto& x : a) x = rng() % 16;
     bench<0>("duplicates", a);
 }

@@ -102,6 +102,47 @@ void monotone_then_random(std::mt19937& rng) {
     }
 }
 
+// 片側に並べた折れ点を順に消費。途中で順序を崩す場合も調べる。
+void ordered_hinges() {
+    for (int s : {-1, 1}) for (bool interrupt : {false, true}) {
+        SlopeTrick<> f;
+        std::array<int, 257> keys{};
+        for (int i = 0; i < int(keys.size()); ++i) {
+            int a = i / 3;
+            if (s > 0) f.add_x_minus_a(a);
+            else f.add_a_minus_x(-a);
+            keys[i] = a + 7;
+        }
+        f.shift(7 * s);
+        long long m = 0;
+        for (int t = 0; t < 270; ++t) {
+            auto it = std::min_element(keys.begin(), keys.end());
+            const auto [l, r] = f.argmin();
+            check(s > 0 ? !l && r == *it : !r && l == -*it);
+            const int u = interrupt && t == 113 ? 80 : 120;
+            if (s > 0) { f.add_a_minus_x(u); f.suffix_min(); }
+            else { f.add_x_minus_a(-u); f.prefix_min(); }
+            m += std::max(0, u - *it);
+            *it = std::max(u, *it);
+            long long v = m;
+            for (int a : keys) v += std::max(0, 99 - a);
+            check(f.min_value() == m && f.size() == keys.size());
+            check(f.eval(99 * s) == v);
+        }
+    }
+
+    SlopeTrick<> f;
+    for (int i = 0; i < 257; ++i) f.add_abs(0);
+    f.shift(-3, 5);
+    for (int i = 1; i <= 258; ++i) {
+        f.add_abs(9);
+        check(f.min_value() == 4LL * std::min(i, 257));
+        check(f.size() == 2U * (257 + i));
+        check(f.argmin().first == (i <= 257 ? 5 : 9));
+        check(f.argmin().second == (i < 257 ? 5 : 9));
+    }
+}
+
 void large_merge(std::mt19937& rng, int mode) {
     SlopeTrick<> f, g;
     for (int i = 0; i < 500; ++i) {
@@ -134,6 +175,7 @@ int main() {
     for (int trial = 0; trial < 300; ++trial) random_operations(rng);
     for (int trial = 0; trial < 60; ++trial) bounded_dp(rng);
     monotone_then_random(rng);
+    ordered_hinges();
     for (int mode = 0; mode < 3; ++mode) large_merge(rng, mode);
 
     SlopeTrick<long long, __int128> wide;
