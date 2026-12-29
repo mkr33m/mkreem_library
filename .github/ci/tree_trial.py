@@ -66,17 +66,13 @@ def time_all(exes,files,repeat=3):
                 assert hashlib.sha256(z.stdout).hexdigest()==expected,(k,f)
                 ms[k].append(elapsed)
         print(f.parent.name, f.name,'ms', {k:statistics.median(v) for k,v in ms.items()})
-
-futs=[pool.submit(gen,i) for i in range(3)]
-for i in [0,1,2]:
-    if not (["path11","path12","path13"] if i!=2 else ["forestbase","forest10","forest11"]): continue
-    files=futs[i].result()
+fs=[pool.submit(gen,i) for i in range(3)]
+for i in range(3):
+    files=fs[i].result()
     exes={}
-    src=Path('tests/verify/offline_dynamic_tree')/(tasks[i]+'.test.cpp')
-    for code in (["path11","path12","path13"] if i!=2 else ["forestbase","forest10","forest11"]):
-        t=Path('DataStructure')/('OfflineDynamicTreePath.hpp' if i!=2 else 'OfflineDynamicForestSum.hpp')
-        t.write_text(Path(code+'.hpp').read_text())
+    for name in ['offline_dynamic_tree','iotest']:
+        src=Path('tests/verify/'+name)/(tasks[i]+'.test.cpp')
         s=bundle(src)
-        compile_code(s,w/code)
-        exes[code]=w/code
-    time_all(exes,files,3)
+        compile_code(s,w/name)
+        exes[name]=w/name
+    time_all(exes,files,4)

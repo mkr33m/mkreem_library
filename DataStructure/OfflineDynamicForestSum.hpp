@@ -32,6 +32,7 @@ class OfflineDynamicForestSum {
         head[u] = int(changes.size()) - 1;
     }
     static int root(int* p, int x) {
+        x = p[x];
         while (x != p[x]) {
             p[x] = p[p[x]];
             x = p[x];
