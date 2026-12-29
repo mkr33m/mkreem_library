@@ -303,7 +303,50 @@ void changing_paths() {
     }
 }
 
+
+void changing_branches() {
+    constexpr int n = 512;
+    std::vector<std::pair<int, int>> edges;
+    std::vector<I> a(n);
+    for (int v = 1; v < n; ++v) {
+        edges.emplace_back(v, (v-1)/2);
+        a[v] = v - 200;
+    }
+    LinkCutTreeGroup<I, add, zero, negate_value> tree(a, edges);
+    LinkCutTreeSum<I> paths(a, edges);
+    Sums ref(a, edges);
+    std::mt19937 rng(4567);
+    for (int i = 0; i < 1800; ++i) {
+        // 葉と小さな部分木を付け替える。切断と再連結の引数を両方入れ替える。
+        int k = n/4 + int(rng() % (n/4));
+        auto [u, v] = edges[k-1];
+        int x = k, y = int(rng() % (n/4));
+        edges[k-1] = {x, y};
+        if (i & 1) std::swap(u, v);
+        if (i & 2) std::swap(x, y);
+        CHECK(tree.cut(u, v) && paths.cut(u, v) && ref.cut(u, v));
+        tree.link_unchecked(x, y); paths.link_unchecked(x, y); ref.link_unchecked(x, y);
+        CHECK(tree.root(k) == ref.root(k) && paths.root(k) == ref.root(k));
+        int t = int(rng() % n), w = int(rng() % n);
+        tree.set(t, i-300); paths.set(t, i-300); ref.set(t, i-300);
+        CHECK(paths.path_prod(t, w) == ref.path_prod(t, w));
+        CHECK(tree.edge_side_prod(x, y) == ref.edge_side_prod(x, y));
+        CHECK(tree.edge_side_prod(y, x) == ref.edge_side_prod(y, x));
+    }
+    // 切断後に連結せず問い合わせる場合と、コピーした森の独立性。
+    auto copy = tree;
+    CHECK(copy.cut(0, 1));
+    CHECK(copy.root(0) == 0 && copy.root(1) == 1 && !copy.connected(0, 1));
+    CHECK(tree.connected(0, 1) && tree.parent(1) == ref.parent(1));
+    edges.back() = edges.front();
+    try {
+        LinkCutTreeSum<I> cycle(a, edges);
+        CHECK(false);
+    } catch (const std::invalid_argument&) {}
+}
+
 int main() {
+    changing_branches();
     changing_paths();
     path_queries();
     initial_forest();

@@ -1,11 +1,3 @@
-import subprocess
-for name in ['link_cut_tree','offline_dynamic_tree']:
-    for opts in ['clang++ -std=c++20 -O3 -DNDEBUG','g++ -std=c++17 -O1 -fsanitize=address,undefined -fno-sanitize-recover=all']:
-        print(name,opts)
-        subprocess.run(opts.split()+['-Wall','-Wextra','-Werror','tests/'+name+'.cpp','-o','/tmp/x'],check=True)
-        subprocess.run(['/tmp/x'],check=True)
-        print('ok')
-
 import sys, re, json, tempfile, subprocess, time, os
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -57,6 +49,12 @@ def gen(i):
         expected=json.loads((folder/'hash.json').read_text())
         assert hashlib.sha256((folder/name).read_bytes()).hexdigest()==expected[name]
         files.append(folder/name)
+        if stem=='almost_line':
+            name=stem+'_01.in'
+            with (folder/name).open('wb') as out:
+                subprocess.run(['./gen','1'],stdout=out,cwd=folder,check=True)
+            assert hashlib.sha256((folder/name).read_bytes()).hexdigest()==expected[name]
+            files.append(folder/name)
     return files
 def compile_code(s,exe,flags=[]):
     subprocess.run(['g++','-x','c++','-std=c++23','-O2','-march=native','-DNDEBUG','-DEVAL','-DONLINE_JUDGE',*flags,'-o',str(exe),'-'],input=s.encode(),check=True)
@@ -77,7 +75,7 @@ def time_all(exes,files,repeat=3):
 
 
 ids=[0,1,2]
-opts=["ob","oa1"]
+opts=["oi1","oi2"]
 fs={i:pool.submit(gen,i) for i in ids}
 basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
 for i in ids:
@@ -96,4 +94,4 @@ for i in ids:
         pending[code]=pool.submit(compile_code,s,exes[code],['-O3','-fpeel-loops','-fipa-cp-clone'] if not code.endswith('U') else ['-O3','-funroll-loops'])
     files=fs[i].result()
     for job in pending.values():job.result()
-    time_all(exes,files,3)
+    time_all(exes,files,1)
