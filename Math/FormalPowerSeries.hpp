@@ -168,18 +168,19 @@ public:
     }
 
     // 商の前半と後半で分母の逆数 h の変換を共用する。
-    // Derivative では分子が Da = x*a'。係数を使う位置で作り、微分の配列を省く。
-    template<bool Derivative = false>
+    // log と pow では分子が Da = x*a'。係数を使う位置で作り、微分の配列を省く。
+    enum class Mode { Divide, Log, Power };
+    template<Mode mode = Mode::Divide>
     bool quotient(const V& a, const V& b, const V& h, V& q, int m, int k, M scale = M(1)) {
         if (!fast(m, k)) return false;
         reserve(2 * m, 3);
         auto numerator = [&](int i) {
             if (i >= int(a.size())) return M(0);
-            if constexpr (Derivative) return a[i] * M::raw(i);
+            if constexpr (mode != Mode::Divide) return a[i] * M::raw(i);
             else return a[i];
         };
         const Source* left = nullptr;
-        if constexpr (Derivative) {
+        if constexpr (mode != Mode::Divide) {
             for (int i = 0; i < m; ++i) x[i] = numerator(i).val();
         } else left = input(x, a, m);
         Ntt::template fused<false, false, true, Source>(x, y, 2 * m, m, m, left, input(y, h, m));
@@ -187,14 +188,13 @@ public:
         auto write = [&](int start, int len) {
             for (int i = 0; i < len; ++i) {
                 M v = M::raw(x[i]);
-                if constexpr (Derivative) v *= scale == M(0) ? q[start + i] : scale;
+                if constexpr (mode == Mode::Log) v *= q[start + i];
+                if constexpr (mode == Mode::Power) v *= scale;
                 q[start + i] = v;
             }
         };
-        if constexpr (Derivative) {
-            if (scale == M(0)) q = inverse_table<M>(m + k - 1);
-            else q.resize(m + k);
-        } else q.resize(m + k);
+        if constexpr (mode == Mode::Log) q = inverse_table<M>(m + k - 1);
+        else q.resize(m + k);
         write(0, m);
         Ntt::template fused<false, true, false, Source>(x, tmp, 2 * m, m, 2 * m, nullptr, input(tmp, b, 2 * m));
         for (int i = 0; i < k; ++i)
@@ -381,14 +381,15 @@ class FormalPowerSeries : public std::vector<Mint> {
         return q;
     }
 
-    // scale が 0 なら log、そうでなければ scale * D(log f) を求める。
+    // log f または scale * D(log f) を求める。
+    template<typename Products::Mode mode>
     bool dense_log(F& q, int n, Products& work, M scale) const {
         int m = 1;
         while (m < n - m) m *= 2;
         if (!work.can_split(m, n - m)) return false;
         work.prepare(n, 3);
         F h = inverse(m, work);
-        return work.template quotient<true>(*this, *this, h, q, m, n - m, scale);
+        return work.template quotient<mode>(*this, *this, h, q, m, n - m, scale);
     }
 
     // D = x d/dx として、Dg = d*g, g[0] = c を解く。
@@ -605,7 +606,7 @@ public:
         if (n >= 128 && !sparse(n, 32, terms)) {
             Products work;
             F q;
-            if (dense_log(q, n, work, M(0))) return q;
+            if (dense_log<Products::Mode::Log>(q, n, work, M(1))) return q;
         }
         F d(std::min(n, len()) - 1);
         for (int i = 1; i <= d.len(); ++i) d[i - 1] = (*this)[i] * M::raw(i);
@@ -674,7 +675,7 @@ public:
         Products work;
         F d;
         const M exponent = k;
-        if (exponent == M(0) || !a.dense_log(d, size, work, exponent)) {
+        if (!a.template dense_log<Products::Mode::Power>(d, size, work, exponent)) {
             d.resize(std::min(size, a.len()));
             for (int i = 1; i < d.len(); ++i) d[i] = (exponent * M::raw(i)) * a[i];
             d = d.divide(a, size, work);

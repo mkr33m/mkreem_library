@@ -267,6 +267,14 @@ int main() {
         acc.push(F{1, 1});
         if (i == 8192 || i == 16384) assert(acc.finish() == F({1, 1}).pow(i, i + 1));
     }
+    // 微分する入力が短い場合にも、指定精度まで 0 埋めして計算する。
+    F unit(97);
+    for (auto& x : unit) x = rng();
+    unit[0] = 1;
+    for (int n : {192, 193, 255, 256, 385, 511, 512}) {
+        assert(unit.log(n) == unit.diff().div(unit, n - 1).integral());
+        assert(unit.pow(31, n) == (unit.log(n) * 31).exp(n));
+    }
     F dense(16385);
     for (auto& x : dense) x = rng();
     dense[0] = 0;
