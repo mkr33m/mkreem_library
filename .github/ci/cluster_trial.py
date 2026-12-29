@@ -75,7 +75,7 @@ def time_all(exes,files,repeat=3):
 
 
 ids=[0,1,2]
-opts=["oi1","oi2"]
+opts=["oi3","oi4"]
 fs={i:pool.submit(gen,i) for i in ids}
 basefiles={k:Path('DataStructure/'+k+'.hpp').read_text() for k in ['LinkCutTree','OfflineDynamicTreePath','OfflineDynamicForestSum']}
 for i in ids:
@@ -94,4 +94,4 @@ for i in ids:
         pending[code]=pool.submit(compile_code,s,exes[code],['-O3','-fpeel-loops','-fipa-cp-clone'] if not code.endswith('U') else ['-O3','-funroll-loops'])
     files=fs[i].result()
     for job in pending.values():job.result()
-    time_all(exes,files,1)
+    time_all(exes,files,2)

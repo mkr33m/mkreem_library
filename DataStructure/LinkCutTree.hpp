@@ -193,6 +193,25 @@ public:
         int root = build(0, n);
         tree[root >> 1].parent = 0;
     }
+    // 端に固定の枝を昇格させる。累積で頂点数を超える再配置は行わない。
+    bool extend(int* ends, int side, const int* branch, int k, const std::vector<S>& values) {
+        if (order.size() + k > place.size()) return false;
+        int i = place[ends[side]].leaf;
+        while (tree[i].parent) i = tree[i].parent >> 2;
+        int start = int(order.size());
+        while (k) {
+            int v = branch[--k];
+            order.push_back(v);
+            a.push_back(values[v]);
+        }
+        int right = leaf(start, int(order.size())-1);
+        int root = concat(2*i + (side ^ 1), right, alloc());
+        tree[root >> 1].parent = 0;
+        int far = ends[side ^ 1];
+        ends[root & 1] = far;
+        ends[(root & 1) ^ 1] = order.back();
+        return true;
+    }
     bool on_path(int v) const { return place[v].leaf != 0; }
     void warm(int v) const {
 #if defined(__GNUC__) || defined(__clang__)
@@ -339,7 +358,7 @@ public:
 template<class S, auto op, auto e, bool Commutative, auto inverse>
 struct CompactTree {
     static constexpr bool group = !std::is_same_v<decltype(inverse), std::nullptr_t>;
-    static constexpr int limit = 64;
+    static constexpr int limit = 512;
     std::vector<S> value, part;
     // parent は通常の親、-1 は根、-2 は平衡木上。next は経路上の隣接点。
     std::vector<int> parent;
@@ -368,7 +387,7 @@ struct CompactTree {
             int x = leaves[i];
             if (!a[x].degree) continue;
             int y = parent[x] = a[x].near;
-            a[y].last = x;
+            if (i+2 < value.size()) a[y].last = x;
             a[y].near ^= x;
             if (--a[y].degree == 1) leaves.push_back(y);
         }
@@ -376,10 +395,6 @@ struct CompactTree {
         root = center = leaves.back();
         // 最後に残った辺の両側で、最後にはがれた子をたどると直径が得られる。
         int l = leaves[n-2], r = center;
-        a[r].last = -1;
-        // 中心で上書きされた子のうち最も深いものを復元する。
-        for (int i = n-3; i >= 0; --i)
-            if (parent[leaves[i]] == r) { a[r].last = leaves[i]; break; }
         std::vector<int> line;
         for (int x = l; x >= 0; x = a[x].last) line.push_back(x);
         std::reverse(line.begin(), line.end());
@@ -441,12 +456,42 @@ struct CompactTree {
         }
         return false;
     }
+    // 付け替え先が端の枝なら、分岐点まで縮めて新しい端まで伸ばす。
+    bool prepare_end(int v) {
+        if (parent[v] == -2) return trim(v);
+        int branch[16], k = 0;
+        while (parent[v] >= 0) {
+            if (k == 16) return false;
+            branch[k++] = v;
+            v = parent[v];
+        }
+        if (!trim(v) || (v != ends[0] && v != ends[1])) return false;
+        int side = v == ends[1];
+        if constexpr (group) {
+            int z = v;
+            for (int j = k; j; ) {
+                int y = branch[--j];
+                part[z] = op(part[z], inverse(part[y]));
+                z = y;
+            }
+            path.set(v, part[v]);
+        }
+        if (!path.extend(ends, side, branch, k, group ? part : value)) return false;
+        while (k) {
+            int y = branch[--k];
+            parent[y] = -2;
+            next[y] = {v, -1};
+            add(v, y);
+            v = y;
+        }
+        return true;
+    }
     void remove(int u, int v) { next[u][next[u][1] == v] = -1; }
     void add(int u, int v) { next[u][next[u][0] != -1] = v; }
     bool join(int x, int y) {
         int u = cut_u, v = cut_v;
         if (spine()) {
-            if (!trim(x) || !trim(y)) return false;
+            if (!prepare_end(x) || !prepare_end(y)) return false;
             root = path.replace(u, v, x, y, ends);
             remove(u, v); remove(v, u);
             add(x, y); add(y, x);
