@@ -282,6 +282,11 @@ auto solve(const std::vector<T>& a, int limit) {
         if (limit == 0) return std::vector<int>{};
         if (largest == limit) return std::vector<int>{int(std::find(a.begin(), a.end(), T(limit)) - a.begin())};
         if (sum == limit) {
+            if (n == int(a.size())) {
+                std::vector<int> ans(n);
+                std::iota(ans.begin(), ans.end(), 0);
+                return ans;
+            }
             std::vector<int> ans;
             ans.reserve(n);
             for (int i = 0; i < int(a.size()); ++i)
@@ -356,6 +361,7 @@ auto solve(const std::vector<T>& a, int limit) {
             else if (x) vals.push_back(x);
         }
         std::sort(vals.begin(), vals.end());
+        groups.reserve(vals.size());
         for (int x : vals) {
             if (groups.empty() || groups.back().x != x) groups.push_back({x, 1});
             else ++groups.back().count;
