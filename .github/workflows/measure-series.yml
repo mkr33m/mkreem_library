@@ -14,6 +14,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/checkout@v6
         with:
           ref: c0c6bccad27f62f26707d1339558af302216e23e
@@ -22,7 +23,7 @@ jobs:
       - name: Run comparisons
         run: |
           set -eu
-          echo v2
+          echo v4
           lscpu | grep "Model name"
           cat > driver.cpp <<'CPP'
           #include "Math/FormalPowerSeries.hpp"
@@ -92,8 +93,12 @@ jobs:
           }
           compile old original
           compile . fast
-
-          python3 - original fast <<'PY'
+          sed -i '/上位の段が連続/{n; a\            last = -1;
+          }' Math/FormalPowerSeries.hpp
+          compile . direct
+          git show HEAD~1:Math/FormalPowerSeries.hpp > Math/FormalPowerSeries.hpp
+          compile . packed
+          python3 - original fast direct packed <<'PY'
           import random,os,sys,time,statistics,subprocess,hashlib
           r=random.Random(1212)
           def data(n):return ' '.join(str(r.randrange(998244353)) for i in range(n))

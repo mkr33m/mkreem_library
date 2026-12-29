@@ -990,6 +990,17 @@ public:
             }
 #endif
             int j = n == 2 ? 0 : 32 - __builtin_clz(unsigned(n - 2));
+            // 繰り上がり先で計算し、大きな積と部分変換のコピーを避ける。
+            int dst = j;
+            while (dst < 31 && sizes[dst]) ++dst;
+            V& a = bins[dst];
+            int words = n;
+            if constexpr (convolution_detail::capacity<p> && p < (1u << 30)) {
+                if (dst > j && 7 <= dst && dst <= 20 && U(1 << dst) <= convolution_detail::capacity<p> &&
+                    convolution_detail::Ntt<p>::can_fuse(1 << dst)) words = (2 << dst) + 1;
+            }
+            ensure(a, words);
+            std::copy_n(this->a.data(), n, a.data());
             for (; sizes[j]; ++j) {
                 V& b = bins[j];
                 const int m = sizes[j];
@@ -1068,9 +1079,6 @@ public:
                 n = len;
             }
             cached[j] = saved != 0;
-            int words = saved ? saved : n;
-            ensure(bins[j], words);
-            std::copy_n(a.data(), words, bins[j].data());
             sizes[j] = n;
         }
 
@@ -1115,11 +1123,50 @@ public:
                 }
             }
 #endif
-            for (int j = 0; j < 32; ++j) if (sizes[j]) {
+            // 上位の段が連続していれば、途中の部分変換を最後まで使う。
+            int stop = 32, last = 31;
+            constexpr U cap = convolution_detail::capacity<p>;
+            if constexpr (cap && p < (1u << 30)) {
+                while (last >= 7 && !sizes[last]) --last;
+                if (last >= 8 && last <= 19 && U(2 << last) <= cap) {
+                    int j = last;
+                    while (j >= 7 && sizes[j] && cached[j]) --j;
+                    ++j;
+                    long long d = result.empty() ? 0 : int(result.size()) - 1;
+                    for (int i = 0; i < j; ++i) if (sizes[i]) d += sizes[i] - 1;
+                    if (j < last && d <= (1 << j) && (d == 0 || d >= (1 << j) / 8)) stop = j;
+                }
+            }
+            for (int j = 0; j < stop; ++j) if (sizes[j]) {
                 F b(sizes[j]);
                 for (int i = 0; i < sizes[j]; ++i) b[i] = M::raw(bins[j][i]);
                 if (result.empty()) result = std::move(b);
                 else result *= b;
+            }
+            if constexpr (cap && p < (1u << 30)) if (stop < 32) {
+                using Ntt = convolution_detail::Ntt<p>;
+                const int zmax = 2 << last;
+                std::unique_ptr<U[]> data(new U[3 * zmax + 2]);
+                U* x = data.get();
+                U* y = x + 2 * zmax + 1;
+                int n = int(result.size());
+                for (int i = 0; i < n; ++i) x[i] = result[i].val();
+                M scale = scalar;
+                for (int j = stop; j <= last; ++j) {
+                    const int z = 2 << j, m = sizes[j];
+                    if (!n) {
+                        std::copy_n(bins[j].data(), z + 1, x);
+                        n = m;
+                    } else {
+                        std::copy_n(bins[j].data(), j > stop ? z + 1 : m, y);
+                        Ntt::tree_product(x, y, z, n, m, j > stop);
+                        n += m - 1;
+                        scale *= M::raw((W(1) << 32) % p);
+                    }
+                }
+                result.resize(n);
+                for (int i = 0; i < n; ++i) result[i] = M::raw(x[i]) * scale;
+                return result;
             }
             if (result.empty()) return F{scalar};
             if (scalar != M(1)) result *= scalar;
