@@ -1,9 +1,8 @@
 // g++ -std=c++17 -O3 -DNDEBUG -I. benchmarks/slope_trick.cpp -o bench && ./bench
 #include "DataStructure/SlopeTrick.hpp"
-#include "J.hpp"
-#include "L.hpp"
-#include "M.hpp"
-#include "N.hpp"
+#include "Q.hpp"
+#include "R.hpp"
+#include "S.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -114,7 +113,7 @@ double run(const vector<T>& a, vector<T>& out) {
 
 template<int Mode>
 void bench(const char* name, const vector<T>& a) {
-    constexpr int K=5;
+    constexpr int K=4;
     vector<T> ans[K];
     for(auto& v:ans) v.resize(n);
     vector<double> ms[K];
@@ -124,10 +123,9 @@ void bench(const char* name, const vector<T>& a) {
             double dt=0;
             switch(k){
                 case 0: dt=run<Mode,SlopeTrick<>>(a,ans[k]);break;
-                case 1: dt=run<Mode,SlopeJ<>>(a,ans[k]);break;
-                case 2: dt=run<Mode,SlopeL<>>(a,ans[k]);break;
-                case 3: dt=run<Mode,SlopeM<>>(a,ans[k]);break;
-                case 4: dt=run<Mode,SlopeN<>>(a,ans[k]);break;
+                case 1: dt=run<Mode,SlopeQ<>>(a,ans[k]);break;
+                case 2: dt=run<Mode,SlopeR<>>(a,ans[k]);break;
+                case 3: dt=run<Mode,SlopeS<>>(a,ans[k]);break;
             }
             if(t) ms[k].push_back(dt);
         }
@@ -180,7 +178,7 @@ double more(const vector<T>& a,vector<T>& out) {
 }
 template<int Mode>
 void special(const char* name,const vector<T>& a){
-    constexpr int K=5;
+    constexpr int K=4;
     vector<double> ms[K];
     vector<T> ans[K];
     for(auto& z:ans)z.resize(n);
@@ -189,10 +187,9 @@ void special(const char* name,const vector<T>& a){
             int k=(j+i)%K; double dt=0;
             switch(k){
                 case 0: dt=more<Mode,SlopeTrick<>>(a,ans[k]);break;
-                case 1: dt=more<Mode,SlopeJ<>>(a,ans[k]);break;
-                case 2: dt=more<Mode,SlopeL<>>(a,ans[k]);break;
-                case 3: dt=more<Mode,SlopeM<>>(a,ans[k]);break;
-                case 4: dt=more<Mode,SlopeN<>>(a,ans[k]);break;
+                case 1: dt=more<Mode,SlopeQ<>>(a,ans[k]);break;
+                case 2: dt=more<Mode,SlopeR<>>(a,ans[k]);break;
+                case 3: dt=more<Mode,SlopeS<>>(a,ans[k]);break;
             }
             if(i)ms[k].push_back(dt);
         }
@@ -205,7 +202,7 @@ int main() {
     mt19937 rng(73027);
     vector<T> a(n);
     for (auto& x : a) x = T(rng() % 2000001) - 1000000;
-    cout << "TIME case,Trick,J,L,M,N\n" << fixed << setprecision(3);
+    cout << "TIME case,Trick,Q,R,S\n" << fixed << setprecision(3);
     bench<0>("abs", a);
     bench<1>("shift_abs", a);
     bench<2>("prefix_abs", a);
