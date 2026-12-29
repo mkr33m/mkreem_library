@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -480,8 +481,8 @@ public:
                         d ^= bool(t[z].len & reversed);
                         if (k && s[k-1] == r) continue;
                         if (r) {
-                            const Value* q = &t[r].forward;
-                            if constexpr (ordered) if (d == back) q = &t[r].backward;
+                            const Value* q = std::addressof(t[r].forward);
+                            if constexpr (ordered) if (d == back) q = std::addressof(t[r].backward);
                             acc = back ? op(acc, *q) : op(*q, acc);
                         }
                         acc = back ? op(acc, t[z].value) : op(t[z].value, acc);
@@ -544,6 +545,58 @@ public:
     Value edge_side_prod(int p, int v) {
         static_assert(group);
         int x = index(p), y = index(v);
+        if constexpr (!lazy) {
+            int a = x, b = y, u = 0, c = 0, budget = 64;
+            // 隣接点なら片方の補助木の祖先、または仮想辺の親に他方がある。
+            while (budget > 0) {
+                --budget;
+                int i = t[a].p, j = t[b].p;
+                if (i == y || i == -y) { u = y; c = a; break; }
+                if (j == x || j == -x) { u = x; c = b; break; }
+                if (i <= 0 && j <= 0) break;
+                if (i > 0) a = i;
+                if (j > 0) b = j;
+            }
+            if (u) {
+#ifndef NDEBUG
+                // 反転を考慮し、c の補助木の u 寄りの端点がもう一方の頂点か検査する。
+                bool side = t[c].p > 0 && ((t[u].ch[0] == c) ^ bool(t[u].len & reversed));
+                int tip = c;
+                while (t[tip].ch[side]) {
+                    int next = t[tip].ch[side];
+                    side ^= bool(t[tip].len & reversed);
+                    tip = next;
+                }
+                assert(tip == (u == x ? y : x));
+#endif
+                int z = u;
+                Value part = total(c);
+                bool left = false;
+                if (t[c].p > 0) {
+                    left = t[u].ch[0] == c;
+                    while (budget && t[z].p > 0) {
+                        --budget;
+                        int r = t[z].p;
+                        left ^= bool(t[r].len & reversed);
+                        if (t[r].ch[left] == z) {
+                            auto center = op(t[r].side, t[r].value);
+                            part = op(part, op(center, total(t[r].ch[!left])));
+                        }
+                        z = r;
+                    }
+                    // 補助木が根まで届けば、仮想辺を上る必要はない。
+                    if (budget && !t[z].p) return u == x ? part : op(total(z), inverse(part));
+                    if (budget && left) part = op(total(z), inverse(part));
+                }
+                if (budget && ((u == x) != left)) return part;
+                while (budget && t[z].p) {
+                    --budget;
+                    int r = t[z].p;
+                    z = r < 0 ? -r : r;
+                }
+                if (budget && !t[z].p) return op(total(z), inverse(part));
+            }
+        }
         expose(y);
         splay(x);
         if (t[x].p) {

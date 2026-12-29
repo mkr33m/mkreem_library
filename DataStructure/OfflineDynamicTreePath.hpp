@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -171,6 +172,24 @@ class OfflineDynamicTreePath {
         }
         void set(int v, const S& value) {
             auto [i, p] = place[v];
+            if constexpr (Commutative && std::is_integral_v<S> && !std::is_same_v<S, bool>
+                          && std::is_same_v<decltype(op), S(*)(S, S)>) {
+                // 整数和なら差分を加えるだけで済み、兄弟の集計を読む必要がない。
+                // 代入前後の差が S の範囲を超えても安全なように符号なしで計算する。
+                if (op == &monoid::Sum<S>::op) {
+                    using U = std::make_unsigned_t<decltype(+value)>;
+                    U delta = U(value) - U(a[p]);
+                    a[p] = value;
+                    do {
+                        S& sum = tree[i].agg[0];
+                        U next = U(sum) + delta;
+                        if constexpr (std::is_unsigned_v<S>) sum = S(next);
+                        else sum = next <= U(std::numeric_limits<S>::max()) ? S(next) : S(-1 - S(~next));
+                        i = tree[i].parent >> 2;
+                    } while (i);
+                    return;
+                }
+            }
             a[p] = value;
             refresh(i);
             while ((i = tree[i].parent >> 2)) pull(i);
@@ -306,13 +325,13 @@ class OfflineDynamicTreePath {
         std::int64_t budget = 32LL * (initial.size()+events.size());
         for (std::size_t i = 0; i < events.size(); ++i) {
             const auto& q = events[i];
-            if (i+16 < events.size()) {
-                const auto& f = events[i+16];
+            if (i+10 < events.size()) {
+                const auto& f = events[i+10];
                 path.warm(f.u);
                 if (f.w != -1) path.warm(f.v);
             }
-            if (i+6 < events.size()) {
-                const auto& f = events[i+6];
+            if (i+3 < events.size()) {
+                const auto& f = events[i+3];
                 path.touch(f.u);
                 if (f.w != -1) path.touch(f.v);
             }

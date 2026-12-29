@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <utility>
@@ -74,8 +75,10 @@ void run(int n, int stem, int q) {
             int k = pick(stem ? stem - 1 : n - 1);
             auto [x, y] = stem ? std::make_pair(order[k], order[k + 1]) : edges[k];
             if (pick(2)) std::swap(x, y);
+            auto side = live.edge_side_prod(x, y);
             forest.query_subtree_sum(x, y);
             part.push_back(live.subtree_prod(x, y));
+            CHECK(part.back() == side);
             forest.query_subtree_sum(y, x);
             part.push_back(live.subtree_prod(y, x));
             CHECK(live.cut(y, x) && maps.cut(x, y));
@@ -144,7 +147,9 @@ void compare_sums() {
                 if (type == 6) {
                     sums.query_subtree_sum(x, y);
                     counts.query_subtree_sum(x, y);
+                    auto side = live.edge_side_prod(x, y);
                     expected.push_back(live.subtree_prod(x, y));
+                    CHECK(side == expected.back());
                 } else {
                     CHECK(live.cut(x, y));
                     sums.cut(x, y);
@@ -171,6 +176,33 @@ void compare_sums() {
 
 int main() {
     compare_sums();
+
+    // 次数の高い頂点で古い辺から切り、期限探索の上限を超えた場合を確認する。
+    OfflineDynamicForestSum<I> star(std::vector<I>(2048, -2));
+    for (int i = 1; i < 2048; ++i) star.link(0, i);
+    std::vector<I> answer;
+    for (int i = 1; i < 2048; ++i) {
+        star.cut(i, 0);
+        star.query_sum(0);
+        answer.push_back(-2LL * (2048 - i));
+    }
+    CHECK(star.solve() == answer);
+
+    constexpr I lo = std::numeric_limits<I>::min(), hi = std::numeric_limits<I>::max();
+    OfflineDynamicForestSum<I> signed_values({lo, hi});
+    signed_values.link(0, 1);
+    signed_values.query_sum(0);
+    signed_values.query_subtree_sum(1, 0);
+    signed_values.query_subtree_sum(0, 1);
+    CHECK(signed_values.solve() == std::vector<I>({-1, lo, hi}));
+    OfflineDynamicTreePath<I, monoid::Sum<I>::op, monoid::Sum<I>::e, true>
+        extremes({lo, 0, 0}, {{0, 1}, {1, 2}});
+    extremes.relink(1, 2, 0, 2);
+    extremes.set(0, hi);
+    extremes.query_prod(2, 1);
+    extremes.set(0, lo);
+    extremes.query_prod(2, 1);
+    CHECK(extremes.solve() == std::vector<I>({hi, lo}));
     CHECK(Sum({}, {}).solve().empty());
     for (int n : {1, 2, 7, 73, 512}) run(n, 0, 2400);
     run(64, 2, 3000);
