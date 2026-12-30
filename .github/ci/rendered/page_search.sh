@@ -60,6 +60,17 @@ next.click();
 check(active() === hits[0], "wrap forwards");
 query(".*[");
 check(!active() && !CSS.highlights.has("page-hit") && next.disabled && counter.textContent === "0件", "literal punctuation");
+const wide = document.createElement("table");
+wide.style.width = "260px";
+wide.style.whiteSpace = "nowrap";
+const row = wide.insertRow();
+row.insertCell().textContent = "W".repeat(120);
+row.insertCell().textContent = "wide_column";
+bar.parentElement.append(wide);
+query("wide_column");
+const cell = active().getBoundingClientRect();
+check(wide.scrollLeft > 0 && cell.left >= wide.getBoundingClientRect().left &&
+    cell.right <= wide.getBoundingClientRect().right, "reveal a wide table cell");
 query("ページ内を検索");
 check(!active(), "ignore controls and scripts");
 query("hom");

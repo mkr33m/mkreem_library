@@ -97,6 +97,13 @@
 .page-current { background: #ffac54; color: #261800; }
 ::highlight(page-current) { background-color: #ffac54; color: #261800; }
 
+#library-search ~ :target { scroll-margin-top: 72px; }
+
+@media (max-width: 720px) {
+    /* Keep the search field in view while revealing a match in a wide table. */
+    #library-search ~ table { display: block; overflow-x: auto; }
+}
+
 @media (max-width: 480px) {
     #library-search .page-search { padding: 0 2px 0 7px; }
     .page-search a { font-size: 12px; padding: 5px 2px; }
