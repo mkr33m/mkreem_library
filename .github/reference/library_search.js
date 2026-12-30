@@ -7,6 +7,8 @@
 
     // Common names that are missing from the title or also match unrelated names.
     const aliases = {
+        binom: ["重複組合せ", "nHr", "hom"],
+        combinatorialenumeration: ["重複組合せ"],
         fenwicktree: ["BIT", "フェンウィック木", "フェニック木"],
         unionfind: ["DSU", "素集合", "ユニオンファインド"],
         linkcuttree: ["LCT", "動的木"],
@@ -26,6 +28,7 @@
 
     function normalize(text) {
         return text.normalize("NFKC").toLowerCase().replace(/[\s_-]+/g, "")
+            .replace(/組み?合わ?せ/g, "組合せ")
             .replace(/セグ(?:メント)?木?|segmenttree/g, "segtree")
             .replace(/遅延/g, "lazy").replace(/永続/g, "persistent")
             .replace(/双対/g, "dual").replace(/動的/g, "dynamic").replace(/圧縮/g, "compressed")
@@ -112,5 +115,10 @@
         }
     });
     search.hidden = false;
+    const query = new URLSearchParams(location.hash.slice(1)).get("q");
+    if (query) {
+        input.value = query;
+        document.getElementById("library-heading").scrollIntoView();
+    }
     update();
 })();
