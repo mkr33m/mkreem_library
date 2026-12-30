@@ -52,6 +52,11 @@ def add_library_search():
     root = Path(".verify-helper/markdown")
     shutil.copytree(".github/reference", root / "_includes", dirs_exist_ok=True)
 
+    # Insert the sticky page search after the generated title and include directive.
+    with (root / "_includes/document_header.html").open("a", encoding="utf-8") as header:
+        header.write("\n{% unless page.data.attributes.PROBLEM %}"
+                     "{% include page_search.html %}{% endunless %}\n")
+
     # Keep descriptions in the index, out of the shared document layout and cache key.
     index = root / "index.md"
     header, content = split_front_matter(index.read_bytes())

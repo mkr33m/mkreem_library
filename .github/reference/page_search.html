@@ -1,0 +1,14 @@
+<style>{% include library_search.css %}</style>
+<div id="library-search" role="search" hidden>
+    <div class="search-field page-search">
+        <input type="search" id="library-query" aria-label="このページ内を検索"
+               placeholder="ページ内を検索" aria-keyshortcuts="/"
+               autocomplete="off" spellcheck="false" enterkeyhint="next">
+        <kbd aria-hidden="true">/</kbd>
+        <span role="status"></span>
+        <button type="button" aria-label="前の一致" title="前の一致 (Shift+Enter)" disabled>↑</button>
+        <button type="button" aria-label="次の一致" title="次の一致 (Enter)" disabled>↓</button>
+        <a href="{{ '/' | absolute_url | escape }}" title="ライブラリ一覧で検索">一覧で検索</a>
+    </div>
+</div>
+<script>{% include page_search.js %}</script>

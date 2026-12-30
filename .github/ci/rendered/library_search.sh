@@ -24,9 +24,16 @@ function query(value, file) {
     if (file) check(link?.href.endsWith("/" + file), value + " → " + link?.href);
     else check(!link && document.querySelector("#library-search [role=status]").textContent.includes("見つかりません"), "no matches");
 }
+check(input.value === "hom" && results.querySelector("a")?.href.endsWith("/Math/Binom.hpp"), "query from library page");
+key("/");
+key("Escape");
 check(input.offsetHeight && !list.hidden && list.textContent.includes("Verification Files"), "initial list");
+input.blur();
 key("/");
 check(document.activeElement === input, "shortcut");
+query("重複組み合わせ", "Math/Binom.hpp");
+check(results.children[1]?.querySelector("a").href.endsWith("/Algorithm/combinatorial_enumeration.hpp"), "enumeration");
+query("重複組合せ", "Math/Binom.hpp");
 query("セグ", "DataStructure/Segtree.hpp");
 query("セグ木", "DataStructure/Segtree.hpp");
 query("遅延セグ木", "DataStructure/LazySegtree.hpp");
@@ -64,7 +71,7 @@ document.body.textContent = "Library search passed for " + list.querySelectorAll
 HTML
 } > "$work/index.html"
 timeout 30s google-chrome --headless --user-data-dir="$work/profile" --dump-dom \
-    "file://$work/index.html" > "$work/result.html" 2>"$work/chrome.log" || {
+    "file://$work/index.html#q=hom" > "$work/result.html" 2>"$work/chrome.log" || {
     tail "$work/chrome.log"
     exit 1
 }
