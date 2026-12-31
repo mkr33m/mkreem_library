@@ -3,7 +3,7 @@ title: geometry_integer
 documentation_of: //Geometry/geometry_integer.hpp
 ---
 
-整数座標の向き・交差・内外判定、凸包、最近点対・最遠点対、最小包含円を厳密に求めます。向きだけなら `orientation`、同一直線上の位置まで区別するなら `ccw` を使います。凸多角形に対する多数の点の内外判定には、$O(\log N)$ 時間の `convex_contains` を使います。最小包含円は `minimum_enclosing_circle` で求め、1 回だけの内外判定なら `contains`、同じ円に何度も照会するなら `CirclePredicate` を使います。
+整数座標の向き・交差・内外判定、凸包、最近点対・最遠点対、最小包含円を厳密に求めます。向きだけなら `orientation`、点がすべて同一直線上にあるかだけなら `is_collinear`、同一直線上の位置まで区別するなら `ccw` を使います。凸多角形に対する多数の点の内外判定には、$O(\log N)$ 時間の `convex_contains` を使います。最小包含円は `minimum_enclosing_circle` で求め、1 回だけの内外判定なら `contains`、同じ円に何度も照会するなら `CirclePredicate` を使います。
 
 ## 使用例
 
@@ -27,6 +27,10 @@ int main() {
     assert(convex_contains(hull, Point{2, 1}) == INSIDE);
     assert(convex_contains(hull, Point{5, 1}) == OUTSIDE);
 
+    assert(is_collinear(Point{0, 0}, Point{2, 0}, Point{4, 0})); // 3 点
+    assert(!is_collinear(points)); // 任意の点列
+    assert(is_collinear({Point{0, 0}, {1, 1}, {1, 1}, {3, 3}})); // 重複を含んでもよい
+
     // 最小包含円: (4, 0) と (0, 3) を直径の両端とする円（中心 (2, 1.5)、半径 2.5）
     Polygon q = {Point{0, 0}, {4, 0}, {0, 3}, {2, 1}};
     CircleSupport circle = minimum_enclosing_circle(q, 12345).value();
@@ -48,7 +52,7 @@ int main() {
 
 | 対象 | 条件と根拠 |
 | --- | --- |
-| 内積・外積・二乗距離、向き、交差、内外（`convex_contains` を含む）、凸包、点対 | $B\le 2^{61}$。座標差は最大 $2B$。積の和差は絶対値が最大 $8B^2\le 2^{125}$。 |
+| 内積・外積・二乗距離、向き、共線判定（`is_collinear`）、交差、内外（`convex_contains` を含む）、凸包、点対 | $B\le 2^{61}$。座標差は最大 $2B$。積の和差は絶対値が最大 $8B^2\le 2^{125}$。 |
 | 符号付き面積・面積の 2 倍 | 上記に加え $2NB^2<2^{127}$。頂点ごとの行列式の絶対値は最大 $2B^2$ で、任意の途中和にもこの上界を適用します。 |
 | 最小包含円と支持点を用いた円の内外判定（`CirclePredicate` を含む） | $B\le 2^{29}$。3 点の円では二乗距離と外積から 4 次の行列式を評価し、途中和の絶対値は最大 $192B^4<2^{127}$。 |
 
@@ -62,6 +66,8 @@ int main() {
 | `cross(a, b, c)` | $(b-a)\times(c-a)$ を `Wide` で返します。 | $O(1)$ |
 | `distance_squared(a, b)` | 2 点間の距離の二乗。 | $O(1)$ |
 | `orientation(a, b, c)` | 左・共線・右をそれぞれ $1,0,-1$ で返します。 | $O(1)$ |
+| `is_collinear(a, b, c)` | 3 点が同一直線上なら `true`。`orientation(a, b, c) == 0` と同じです。 | $O(1)$ |
+| `is_collinear(a, b, c, d, ...)` / `is_collinear(points)` / `is_collinear({a, b, c, ...})` | 点がすべて同一直線上なら `true`。個別に 4 点以上渡す形、`Polygon`、`std::initializer_list<Point>` に対応します。重複を含んでもよく、空・1 点・2 点、異なる点が 2 個以下なら `true`。それ以外は先頭と最初の異なる点を基準に `orientation` が 0 か調べます。入力は変更しません。 | $O(N)$ |
 | `ccw(a, b, c)` | 左 $1$、右 $-1$、始点より後ろ $-2$、終点より先 $2$、線分上 $3$。`a == b` の場合は `c == a` なら $3$、その他は $2$。 | $O(1)$ |
 | `is_intersect(s, p)` / `is_intersect(s, t)` | 線分と点 / 線分同士の共通点があるか。端点の接触、共線の重なり、一点線分に対応します。`(Point, Segment)` にも対応。 | $O(1)$ |
 | `signed_area_twice(p)` / `area_twice(p)` | 符号付き面積の 2 倍 / その絶対値。単純多角形を巡回順で指定し、反時計回りを正とします。 | $O(N)$ |
@@ -75,7 +81,7 @@ int main() {
 
 `CircleSupport` の `points` は長さ 3 の配列です。先頭 `size` 個が円を定めます。`size == 1` は半径 $0$、`size == 2` は 2 点を直径の両端とする円、`size == 3` は非共線な 3 点を通る円を意味します。円の中心や半径を実数で出力するときは、点円・直径の中点・実数版の `geom::circumcircle` をそれぞれ使えます。
 
-凸包・点対・最小包含円は追加空間 $O(N)$、その他の演算は追加空間 $O(1)$ です。
+凸包・点対・最小包含円は追加空間 $O(N)$、その他の演算は追加空間 $O(1)$ です。ただし `is_collinear` の `Polygon` 版と初期化リスト版の追加空間は $O(1)$ ですが、4 点以上を個別に渡す版は内部で $N$ 個の `Point` の初期化リストを一時的に作るため $O(N)$ です。3 点版は $O(1)$ です。
 
 `convex_contains` は、`keep_boundary = true` で得た辺上の点を含む凸包には使えません。そのような多角形、または凸でない多角形には `contains` を使います。
 

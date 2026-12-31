@@ -3,7 +3,7 @@ title: geometry
 documentation_of: //Geometry/geometry.hpp
 ---
 
-点・直線・線分・円・多角形を実数座標で扱います。直線や線分の共通部分には `intersection`、円周との交点には `cross_point`、凸多角形への内外判定を繰り返すときは `convex_contains` を使います。
+点・直線・線分・円・多角形を実数座標で扱います。直線や線分の共通部分には `intersection`、円周との交点には `cross_point`、凸多角形への内外判定を繰り返すときは `convex_contains` を使います。点がすべて同一直線上にあるかは `is_collinear` で判定できます。
 
 ## 使用例
 
@@ -23,6 +23,13 @@ if (auto overlap = std::get_if<Segment>(&common)) {
 Segment s({0, 0}, {1, 0});
 auto ends = cross_point(Circle({0.5L, 0}, 0.5L), s);          // (0, 0), (1, 0) の 2 点。端点も含む。
 auto miss = cross_point(Circle({1 + 5e-8L, 0}, 1e-8L), s);    // 空。円周の交点は端点の外側 4e-8 以上離れる。
+
+Point p(0, 0), q(1, 1), r(2, 2), t(3, 4);
+bool three = is_collinear(p, q, r);       // true
+bool many = is_collinear(p, q, r, t);     // false
+Polygon pts = {p, q, r, q};
+bool all = is_collinear(pts);             // true。重複があってもよい。
+bool list = is_collinear({p, q, r, t});   // false
 ```
 
 ## 型と数値の扱い
@@ -70,6 +77,7 @@ auto miss = cross_point(Circle({1 + 5e-8L, 0}, 1e-8L), s);    // 空。円周の
 | `perimeter(p)` | 閉じた周長。空・一点なら $0$、二点なら線分長の 2 倍。 | $O(N)$ |
 | `is_convex(p)` | 回転方向が一貫しているか。時計回り・反時計回り、連続重複、共線な連続辺を許容し、座標の丸めでほぼ一直線になった曲がりも共線として扱います。空・一点・二点では `true`。 | $O(N)$ |
 | `contains(p, x)` | 内外または境界。空なら外部、一点・二点なら一致する範囲が境界。 | $O(N)$ |
+| `is_collinear(a, b, c)` / `is_collinear(a, b, c, d, ...)` / `is_collinear(points)` / `is_collinear({a, b, c, ...})` | すべての点が同一直線上にあるか。`Point` を 3 点、または 4 点以上個別に渡せます。`points` は `Polygon`（`std::vector<Point>`）、波括弧は `std::initializer_list<Point>`。重複を含んでもよく、空・一点・二点、または異なる点が 2 個以下なら `true`。入力は変更しません。辞書順最小の点と最大の点を基準に、`is_intersect(Line, Point)` と同じ `detail::side` で判定します。積の大きさに応じた丸め誤差を許容し、`ccw` の固定 `EPS` とは異なります。 | 3 点 $O(1)$、一般に $O(N)$ |
 | `convex_hull(points, keep_boundary = false)` | 辞書順最小を先頭とする反時計回りの頂点列。重複を除きます。`true` は辺上の点も残します。全点共線なら `false` は両端、`true` は全ての異なる点を辞書順に返します。 | $O(N\log N)$ |
 | `convex_diameter(hull)` | 巡回順の凸多角形の最大頂点間距離。両方の向き、連続重複、共線な辺上点を許容し、座標の丸めでほぼ一直線になった中間点も取り除きます。空・一点では $0$。 | $O(N)$ |
 | `convex_cut(hull, line)` | 有向直線の左側とその境界を残します。結果が一点・線分・空になる場合もあります。線を指定する 2 点が同一なら全体を残します。 | $O(N)$ |
@@ -77,7 +85,7 @@ auto miss = cross_point(Circle({1 + 5e-8L, 0}, 1e-8L), s);    // 空。円周の
 | `closest_pair(points)` / `farthest_pair(points)` | 入力順の相異なる添字対を `std::optional<std::pair<int, int>>` で返します。2 点未満は `std::nullopt`。重複や同率の候補を許容します。 | $O(N\log N)$ |
 | `minimum_enclosing_circle(points, seed)` | 最小包含円を `std::optional<Circle>` で返します。空は `std::nullopt`、一点や全点一致は半径 $0$。任意の乱数シードを指定でき、省略時は `std::random_device` を使用。最後に計算された中心で全点を含むよう半径を丸めます。 | 期待 $O(N)$、最悪 $O(N^3)$ |
 
-凸包の構築、直径、切断、最近・最遠点対、最小包含円は追加空間 $O(N)$ を使用します。他の多角形クエリは追加空間 $O(1)$ です。
+凸包の構築、直径、切断、最近・最遠点対、最小包含円は追加空間 $O(N)$ を使用します。他の多角形クエリは追加空間 $O(1)$ です。`is_collinear` も `Polygon` と `std::initializer_list` を渡す版は追加空間 $O(1)$ で、3 点版は $O(1)$ です。4 点以上を個別に渡す版は内部で $N$ 個の `Point` の初期化リストを一時的に作るため、追加空間 $O(N)$ です。
 
 ## 円と三角形
 
