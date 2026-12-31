@@ -7,3 +7,12 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-reco
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
   tests/arg_sort.cpp -o "$RUNNER_TEMP/arg-sort"
 "$RUNNER_TEMP/arg-sort"
+
+# 両ページの先頭の使用例を、それぞれ独立したプログラムとして実行する。
+for page in geometry geometry_integer; do
+    exe="$RUNNER_TEMP/$page-example"
+    awk '/^```cpp$/ { code=1; next } code && /^```$/ { exit } code' "docs/$page.md" > "$exe.cpp"
+    g++ -std=c++17 -I. "$exe.cpp" -o "$exe"
+    "$exe"
+    echo "Passed docs/$page.md example"
+done

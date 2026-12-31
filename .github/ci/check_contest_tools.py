@@ -65,6 +65,8 @@ def check(entry):
     expected.extend(f"tests/verify/{test}.test.cpp" for test in tests)
     if header in ("Geometry/geometry", "Geometry/geometry_integer"):
         expected.append("is_collinear")
+    if header == "Geometry/geometry":
+        expected.append("(p + q) / 2.0")
     if header == "Others/Input":
         expected.extend(["VI3(a, b, c, n)", "VI4(a, b, c, d, n)", "INPUT_FASTIO",
                          "Others/INT128.hpp.html", "Others/FastIO.hpp.html",
