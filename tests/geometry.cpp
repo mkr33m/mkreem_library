@@ -290,7 +290,7 @@ Circle brute_circle(const Polygon& p) {
     for (Point a : p) {
         consider(a, 0);
         for (Point b : p) {
-            consider((a + b) / 2.0L, std::abs(a - b) / 2);
+            consider((a + b) / 2.0, std::abs(a - b) / 2);
             for (Point c : p) {
                 ld det = 2 * (a.real() * (b.imag() - c.imag())
                     + b.real() * (c.imag() - a.imag()) + c.real() * (a.imag() - b.imag()));

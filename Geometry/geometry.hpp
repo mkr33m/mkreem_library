@@ -13,6 +13,7 @@
 #include <optional>
 #include <random>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -737,6 +738,30 @@ inline std::optional<Circle> minimum_enclosing_circle(const Polygon& points,
     return circle;
 }
 
+// Point は std::complex の別名なので、geom の外からも見える位置に演算子を置く。
+// 同じ型のスカラーとの演算と、点同士の複素数演算は標準ライブラリに任せる。
+namespace detail {
+
+template <class T, class S>
+using EnableMixedScalar = std::enable_if_t<std::is_same_v<T, ld>
+    && std::is_arithmetic_v<S> && !std::is_same_v<S, ld>, int>;
+
+} // namespace detail
 } // namespace geom
+
+template <class T, class S, geom::detail::EnableMixedScalar<T, S> = 0>
+inline geom::Point operator/(const std::complex<T>& p, S k) {
+    return p / static_cast<ld>(k);
+}
+
+template <class T, class S, geom::detail::EnableMixedScalar<T, S> = 0>
+inline geom::Point operator*(const std::complex<T>& p, S k) {
+    return p * static_cast<ld>(k);
+}
+
+template <class T, class S, geom::detail::EnableMixedScalar<T, S> = 0>
+inline geom::Point operator*(S k, const std::complex<T>& p) {
+    return static_cast<ld>(k) * p;
+}
 
 #endif // H_Point
