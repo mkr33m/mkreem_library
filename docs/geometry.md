@@ -10,35 +10,44 @@ documentation_of: //Geometry/geometry.hpp
 ```cpp
 #include "Geometry/geometry.hpp"
 
-using namespace geom;
-Polygon hull = convex_hull({ {0, 0}, {3, 0}, {3, 2}, {0, 2}, {1, 1}});
-auto position = convex_contains(hull, Point(1, 1)); // INSIDE
+int main() {
+    using namespace geom;
+    Polygon hull = convex_hull({ {0, 0}, {3, 0}, {3, 2}, {0, 2}, {1, 1}});
+    auto position = convex_contains(hull, Point(1, 1)); // INSIDE
 
-Segment a({0, 0}, {3, 0}), b({2, 0}, {4, 0});
-auto common = intersection(a, b);
-if (auto overlap = std::get_if<Segment>(&common)) {
-    // overlap->a == Point(2, 0), overlap->b == Point(3, 0)
+    Segment a({0, 0}, {3, 0}), b({2, 0}, {4, 0});
+    auto common = intersection(a, b);
+    if (auto overlap = std::get_if<Segment>(&common)) {
+        // overlap->a == Point(2, 0), overlap->b == Point(3, 0)
+    }
+
+    Segment s({0, 0}, {1, 0});
+    auto ends = cross_point(Circle({0.5L, 0}, 0.5L), s);          // (0, 0), (1, 0) の 2 点。端点も含む。
+    auto miss = cross_point(Circle({1 + 5e-8L, 0}, 1e-8L), s);    // 空。円周の交点は端点の外側 4e-8 以上離れる。
+
+    Point p(0, 0), q(1, 1), r(2, 2), t(3, 4);
+    bool three = is_collinear(p, q, r);       // true
+    bool many = is_collinear(p, q, r, t);     // false
+    Polygon pts = {p, q, r, q};
+    bool all = is_collinear(pts);             // true。重複があってもよい。
+    bool list = is_collinear({p, q, r, t});   // false
+
+    Point o = (p + q) / 2.0;                  // (0.5, 0.5)。中点。整数除算にはならない。
+    Point twice = o * 2;                      // (1, 1)
+    Point again = 2 * o;                      // (1, 1)
 }
-
-Segment s({0, 0}, {1, 0});
-auto ends = cross_point(Circle({0.5L, 0}, 0.5L), s);          // (0, 0), (1, 0) の 2 点。端点も含む。
-auto miss = cross_point(Circle({1 + 5e-8L, 0}, 1e-8L), s);    // 空。円周の交点は端点の外側 4e-8 以上離れる。
-
-Point p(0, 0), q(1, 1), r(2, 2), t(3, 4);
-bool three = is_collinear(p, q, r);       // true
-bool many = is_collinear(p, q, r, t);     // false
-Polygon pts = {p, q, r, q};
-bool all = is_collinear(pts);             // true。重複があってもよい。
-bool list = is_collinear({p, q, r, t});   // false
 ```
+
+`(p + q) / 2.0` などの倍率との演算は `using namespace geom;` がなくても使えます。
 
 ## 型と数値の扱い
 
-すべて名前空間 `geom` に属します。`ld` は `long double` です。
+型・関数・定数は、後述の `Point` と倍率の演算子 3 つを除き、すべて名前空間 `geom` に属します。`ld` は `long double` です。
 
 | 型・定数 | 意味 |
 | --- | --- |
 | `Point = std::complex<ld>` | 実部が $x$、虚部が $y$。 |
+| `p / k`、`p * k`、`k * p` | `p` は `Point`（`std::complex<long double>`）、`k` は `Point` と異なる算術型（`int`、`double` など）。`k` を `long double` に変換して計算し、結果は `Point` です。`int` の `k` でも整数除算にはなりません。`p / k` の `k` は $0$ 以外。時間・追加空間 $O(1)$。`Point` が `std::complex` の別名のため、この 3 つの演算子だけはグローバルに置いてあり、`using namespace geom;` なしで使えます。`long double` との演算や `Point` 同士の複素数演算は従来どおり標準ライブラリが処理します。整数版 `geom_int::Point` には影響しません。 |
 | `Line(a, b)` | 2 点を通る有向直線。`Line(A, B, C)` は $Ax+By=C$ を表し、$A,B$ の少なくとも一方が非零。係数指定では、保持する 2 点を使用する座標精度で区別できること。 |
 | `Segment(a, b)` | 両端を含む線分。`Line` を継承しています。`a == b` の直線・線分は一点集合として扱います。 |
 | `Circle(p, r)` | 中心 `p` と非負の半径 `r`。既存コンストラクタとの互換のため $-\mathrm{EPS}\le r<0$ は $0$ に丸めます。既定値は原点・半径 $0$。 |
@@ -66,6 +75,7 @@ bool list = is_collinear({p, q, r, t});   // false
 | `is_intersect` | 点と直線、点と線分、または上記の直線・線分の各組に共通点があるか判定。 |
 | `distance` | 点同士、点と直線、点と線分、または上記の直線・線分の各組の最短距離。線分と点の距離では、射影が線分の外に出る場合は近い端点までの距離です。 |
 | `distance_squared(a, b)` | 2 点間の距離の二乗。 |
+| `p / k` / `p * k` / `k * p` | `Point` を算術型の倍率 `k` で割る・掛ける。例: `(p + q) / 2.0` で中点。型の説明の表を参照。 |
 
 ## 多角形と点集合
 
