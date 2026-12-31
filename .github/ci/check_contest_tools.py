@@ -40,7 +40,7 @@ PAGES = [
     ("DataStructure/LazySegtree_arith_add", "apply_idx", "ds_features/DSL_2_G"),
     ("String/SparseTrie", "count_prefix", "ds_features/ALDS1_4_C"),
     ("Geometry/geometry", "cross_point"),
-    ("Geometry/geometry_integer", "convex_contains", "connectivity_geometry/abc296_g"),
+    ("Geometry/geometry_integer", "convex_contains", "connectivity_geometry/abc296_g", "geometry/abc181_c"),
     ("Others/macros", "tbit", "macros/submask"),
     ("Others/FastIO", "FastInput.hpp.html", "fast_io/many_aplusb"),
     ("Others/FastInput", "input", "input/unionfind"),
@@ -63,6 +63,10 @@ def check(entry):
         html = Path(url).read_text(encoding="utf-8")
     expected = [f"/blob/{revision}/{header}.hpp", "使用例", api, "Verified with"]
     expected.extend(f"tests/verify/{test}.test.cpp" for test in tests)
+    if header in ("Geometry/geometry", "Geometry/geometry_integer"):
+        expected.append("is_collinear")
+    if header == "Geometry/geometry":
+        expected.append("(p + q) / 2.0")
     if header == "Others/Input":
         expected.extend(["VI3(a, b, c, n)", "VI4(a, b, c, d, n)", "INPUT_FASTIO",
                          "Others/INT128.hpp.html", "Others/FastIO.hpp.html",

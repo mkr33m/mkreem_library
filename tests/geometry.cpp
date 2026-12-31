@@ -26,6 +26,16 @@ void check_boundary_cases() {
     assert(ccw(o, x, -x) == ONLINE_BACK && ccw(o, x, 2.0L * x) == ONLINE_FRONT);
     assert(ccw(o, x, x / 2.0L) == 3 && ccw(o, o, o) == 3 && ccw(o, o, x) == ONLINE_FRONT);
     assert(ccw(o, x, Point(0.5L, EPS / 2)) == 3);
+    assert(is_collinear({}) && is_collinear({o}) && is_collinear({o, x}));
+    assert(is_collinear(o, o, y) && is_collinear(o, x, -x));
+    assert(is_collinear({o, o, o, o}) && is_collinear(o, o, y, -y, y));
+    assert(!is_collinear({o, o, x, x, y}) && !is_collinear(o, o, x, y));
+    assert(!is_collinear(o, x, Point(0.5L, EPS / 2)));
+    assert(!is_collinear(1, 2, 3, 4)); // macros.hpp の整数 4 引数版
+    const Point near(1, std::nextafter(1.0L, 2.0L)), far(2, 2);
+    assert(is_collinear(o, near, far) && is_collinear(near, far, o));
+    assert(!is_collinear(Polygon{o, near, far, x}));
+
     assert(projection(Segment(o, x), Point(2, 3)) == Point(2, 0));
     assert(projection(point, y) == x && reflection(point, y) == Point(2, -1));
     assert(refrection(axis, Point(2, 3)) == reflection(axis, Point(2, 3)));
@@ -136,6 +146,11 @@ void check_boundary_cases() {
     const gi::Wide extent = gi::Wide(2) * bnd;
     assert(gi::distance_squared(lo, hi) == 2 * extent * extent);
     assert(gi::cross(lo, down, up) == extent * extent);
+    assert(gi::is_collinear({}) && gi::is_collinear({lo}) && gi::is_collinear({lo, hi}));
+    assert(gi::is_collinear(lo, lo, up) && gi::is_collinear(lo, hi, gi::Point{}));
+    assert(gi::is_collinear({lo, lo, lo}) && gi::is_collinear(lo, lo, hi, gi::Point{}, lo));
+    assert(!gi::is_collinear({lo, lo, hi, up}) && !gi::is_collinear(lo, lo, hi, up));
+    assert(!gi::is_collinear(lo, down, up));
     assert(gi::area_twice({lo, down, hi, up}) == 2 * extent * extent);
     assert(gi::is_intersect(gi::Segment{lo, hi}, gi::Segment{up, down}));
     assert(gi::ccw(lo, hi, gi::Point{}) == 3 && gi::contains({lo, down, hi, up}, {}) == gi::INSIDE);
@@ -275,7 +290,7 @@ Circle brute_circle(const Polygon& p) {
     for (Point a : p) {
         consider(a, 0);
         for (Point b : p) {
-            consider((a + b) / 2.0L, std::abs(a - b) / 2);
+            consider((a + b) / 2.0, std::abs(a - b) / 2);
             for (Point c : p) {
                 ld det = 2 * (a.real() * (b.imag() - c.imag())
                     + b.real() * (c.imag() - a.imag()) + c.real() * (a.imag() - b.imag()));
@@ -307,6 +322,12 @@ void check_random_cases() {
         Polygon hull = convex_hull(p), weak_hull = convex_hull(p, true);
         auto integer_hull = gi::convex_hull(q);
         assert(hull.size() == integer_hull.size());
+        bool collinear = true;
+        for (auto a : q) for (auto b : q) for (auto c : q) {
+            if (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y) != 0)
+                collinear = false;
+        }
+        assert(is_collinear(p) == collinear && gi::is_collinear(q) == collinear);
         for (std::size_t i = 0; i < hull.size(); ++i) assert(hull[i] == real(integer_hull[i]));
         assert(is_convex(hull));
         for (std::size_t i = 0; i < hull.size(); ++i) {

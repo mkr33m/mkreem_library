@@ -8,10 +8,12 @@
 #include <cassert>
 #include <cmath>
 #include <complex>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <random>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -111,6 +113,16 @@ inline int side(Point a, Point b, Point p) {
     return cross_sign(b - a, p - a);
 }
 
+template <class Points>
+bool collinear_points(const Points& points) {
+    if (points.size() <= 2) return true;
+    // 辞書順の両端を選び、入力順によらず同じ基準で丸め誤差を判定する。
+    const auto ends = std::minmax_element(points.begin(), points.end(), lex_less);
+    return std::all_of(points.begin(), points.end(), [&](const Point& p) {
+        return side(*ends.first, *ends.second, p) == 0;
+    });
+}
+
 inline bool flat_forward_turn(Point a, Point b, Point c) {
     Point u = b - a, v = c - b;
     if (dot(u, v) <= 0) return false;
@@ -163,6 +175,23 @@ inline bool is_orthogonal(const Line& s, const Line& t) {
 inline bool is_parallel(const Line& s, const Line& t) {
     if (s.a == s.b || t.a == t.b) return false;
     return detail::cross_sign(s.b - s.a, t.b - t.a) == 0;
+}
+
+inline bool is_collinear(const Polygon& points) {
+    return detail::collinear_points(points);
+}
+
+inline bool is_collinear(std::initializer_list<Point> points) {
+    return detail::collinear_points(points);
+}
+
+inline bool is_collinear(Point a, Point b, Point c) {
+    return is_collinear({a, b, c});
+}
+
+template <class... Rest>
+inline bool is_collinear(Point a, Point b, Point c, Point d, const Rest&... rest) {
+    return is_collinear({a, b, c, d, rest...});
 }
 
 inline bool is_intersect(const Line& l, Point p) {
@@ -709,6 +738,30 @@ inline std::optional<Circle> minimum_enclosing_circle(const Polygon& points,
     return circle;
 }
 
+// Point は std::complex の別名なので、geom の外からも見える位置に演算子を置く。
+// 同じ型のスカラーとの演算と、点同士の複素数演算は標準ライブラリに任せる。
+namespace detail {
+
+template <class T, class S>
+using EnableMixedScalar = std::enable_if_t<std::is_same_v<T, ld>
+    && std::is_arithmetic_v<S> && !std::is_same_v<S, ld>, int>;
+
+} // namespace detail
 } // namespace geom
+
+template <class T, class S, geom::detail::EnableMixedScalar<T, S> = 0>
+inline geom::Point operator/(const std::complex<T>& p, S k) {
+    return p / static_cast<ld>(k);
+}
+
+template <class T, class S, geom::detail::EnableMixedScalar<T, S> = 0>
+inline geom::Point operator*(const std::complex<T>& p, S k) {
+    return p * static_cast<ld>(k);
+}
+
+template <class T, class S, geom::detail::EnableMixedScalar<T, S> = 0>
+inline geom::Point operator*(S k, const std::complex<T>& p) {
+    return static_cast<ld>(k) * p;
+}
 
 #endif // H_Point
