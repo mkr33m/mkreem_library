@@ -9,6 +9,7 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <random>
 #include <utility>
@@ -53,6 +54,38 @@ inline Wide distance_squared(Point a, Point b) {
 inline int orientation(Point a, Point b, Point c) {
     Wide det = cross(a, b, c);
     return (det > 0) - (det < 0);
+}
+
+namespace detail {
+
+template <class Points>
+bool collinear_points(const Points& points) {
+    if (points.size() <= 2) return true;
+    auto a = points.begin(), b = a + 1;
+    while (b != points.end() && *a == *b) ++b;
+    if (b == points.end()) return true;
+    return std::all_of(b + 1, points.end(), [&](Point p) {
+        return orientation(*a, *b, p) == 0;
+    });
+}
+
+} // namespace detail
+
+inline bool is_collinear(const Polygon& points) {
+    return detail::collinear_points(points);
+}
+
+inline bool is_collinear(std::initializer_list<Point> points) {
+    return detail::collinear_points(points);
+}
+
+inline bool is_collinear(Point a, Point b, Point c) {
+    return orientation(a, b, c) == 0;
+}
+
+template <class... Rest>
+inline bool is_collinear(Point a, Point b, Point c, Point d, const Rest&... rest) {
+    return is_collinear({a, b, c, d, rest...});
 }
 
 inline int ccw(Point a, Point b, Point c) {

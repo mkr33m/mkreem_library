@@ -8,6 +8,7 @@
 #include <cassert>
 #include <cmath>
 #include <complex>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <random>
@@ -111,6 +112,16 @@ inline int side(Point a, Point b, Point p) {
     return cross_sign(b - a, p - a);
 }
 
+template <class Points>
+bool collinear_points(const Points& points) {
+    if (points.size() <= 2) return true;
+    // 辞書順の両端を選び、入力順によらず同じ基準で丸め誤差を判定する。
+    const auto ends = std::minmax_element(points.begin(), points.end(), lex_less);
+    return std::all_of(points.begin(), points.end(), [&](const Point& p) {
+        return side(*ends.first, *ends.second, p) == 0;
+    });
+}
+
 inline bool flat_forward_turn(Point a, Point b, Point c) {
     Point u = b - a, v = c - b;
     if (dot(u, v) <= 0) return false;
@@ -163,6 +174,23 @@ inline bool is_orthogonal(const Line& s, const Line& t) {
 inline bool is_parallel(const Line& s, const Line& t) {
     if (s.a == s.b || t.a == t.b) return false;
     return detail::cross_sign(s.b - s.a, t.b - t.a) == 0;
+}
+
+inline bool is_collinear(const Polygon& points) {
+    return detail::collinear_points(points);
+}
+
+inline bool is_collinear(std::initializer_list<Point> points) {
+    return detail::collinear_points(points);
+}
+
+inline bool is_collinear(Point a, Point b, Point c) {
+    return is_collinear({a, b, c});
+}
+
+template <class... Rest>
+inline bool is_collinear(Point a, Point b, Point c, Point d, const Rest&... rest) {
+    return is_collinear({a, b, c, d, rest...});
 }
 
 inline bool is_intersect(const Line& l, Point p) {
