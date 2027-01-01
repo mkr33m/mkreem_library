@@ -38,6 +38,10 @@ jobs:
           def get(path):
               with urllib.request.urlopen(base+path,timeout=20) as rsp:
                   return json.load(rsp)
+          try:
+              print('result queue',get('/monitoring')['task_queue'])
+          except Exception:
+              pass
           recent=get('/submissions?problem=primitive_root&limit=10&order=-id')['submissions']
           for s in recent:
               if s.get('user_name') or s['lang']!='cpp': continue
@@ -49,6 +53,10 @@ jobs:
               if detail['source'].strip()!=source.strip(): continue
               entry=detail['overview']
               assert not entry.get('user_name')
+              for _ in range(6):
+                  if entry['status'] not in ('WJ','Judging','Running','Compiling','J','R','C'): break
+                  time.sleep(12)
+                  entry=get('/submissions/'+str(s['id']))['overview']
               print('result anonymous',entry['status'],round(entry['time']*1000,4),'ms')
               if entry['status']=='AC':
                   group=get('/submissions?problem=primitive_root&status=AC&order=%2Btime&limit=1000')
