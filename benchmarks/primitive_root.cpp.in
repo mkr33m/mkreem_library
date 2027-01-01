@@ -41,7 +41,7 @@ double measure(const std::vector<U>& input, F f) {
             ++rounds;
             t = std::chrono::duration<double>(Clock::now() - start).count();
         } while (t < 0.015);
-        static volatile U checksum;
+        [[maybe_unused]] static volatile U checksum;
         checksum = sum;
         t *= 1e6 / rounds;
     }
@@ -50,7 +50,7 @@ double measure(const std::vector<U>& input, F f) {
 }
 
 int main(int argc, char** argv) {
-    std::puts("input count baseline_us factor_us root_us");
+    std::puts("input count baseline_us factor_us uncached_us root_us");
     for (int i = 1; i < argc; ++i) {
         std::ifstream in(argv[i]);
         int n;
@@ -65,7 +65,8 @@ int main(int argc, char** argv) {
         const double factor = measure(primes, [](U p) {
             return factorization_detail::Factors(p - 1).size;
         });
+        const double cold = measure(primes, [](U p) { return PrimitiveRoot(p).get(); });
         const double root = measure(primes, primitive_root);
-        std::printf("%s %d %.2f %.2f %.2f\n", argv[i], n, ref, factor, root);
+        std::printf("%s %d %.2f %.2f %.2f %.2f\n", argv[i], n, ref, factor, cold, root);
     }
 }

@@ -9,7 +9,7 @@ using U64 = std::uint64_t;
 // 二次の相互法則。0 < a < p、p は奇素数。小さい候補では大きい指数の累乗を省ける。
 inline bool non_residue(U64 a, U64 p) {
     bool negative = false;
-    while (a != 1) {
+    while (a > 1) {
         const int e = factorization_detail::trailing_zeros(a);
         a >>= e;
         if (e & 1) negative ^= ((p ^ (p >> 1)) & 2) != 0;
@@ -40,8 +40,8 @@ inline U64 power(const Mod& m, U64 x, U64 e) {
 // 法 p は素数。固定した法で多数の判定を行うときは p-1 の分解を使い回す。
 class PrimitiveRoot {
     using U64 = std::uint64_t;
-    const U64 p;
-    const factorization_detail::Factors factors;
+    U64 p;
+    factorization_detail::Factors factors;
     U64 prefix[16];
 
     // x = g^((p-1)/prefix[i])。大きい素因数を一つずつ外し、小さい素因数の検査で累乗を共有する。
@@ -61,10 +61,25 @@ class PrimitiveRoot {
 
     template<class Mod>
     U64 find(const Mod& m) const {
-        for (U64 g = 2; g < p; ++g) {
-            const bool nr = primitive_root_detail::non_residue(g, p);
-            // p = 3 mod 4 なら ±g の片方が平方非剰余で、奇素因数についての判定結果は同じ。
-            if ((nr || (p & 2)) && check_odd(m, g)) return nr ? g : p - g;
+        // p ≡ 3 (mod 4) なら ±g の片方が平方非剰余。奇素因数の検査は符号に依存しない。
+        auto try_root = [&](U64 g) -> U64 {
+            if (p & 2) {
+                if (!check_odd(m, g)) return 0;
+                return primitive_root_detail::non_residue(g, p) ? g : p - g;
+            }
+            return primitive_root_detail::non_residue(g, p) && check_odd(m, g) ? g : 0;
+        };
+        for (U64 g = 2; g < p && g < 8; ++g)
+            if (U64 r = try_root(g)) return r;
+
+        // 最小原始根が大きい法を考慮し、残りの区間は法ごとに開始点をずらして一巡する。
+        if (p > 8) {
+            const U64 start = 8 + factorization_detail::high_product(p * 0x9e3779b97f4a7c15ULL, p - 8);
+            U64 g = start;
+            do {
+                if (U64 r = try_root(g)) return r;
+                if (++g == p) g = 8;
+            } while (g != start);
         }
         return 0;
     }
@@ -75,10 +90,15 @@ class PrimitiveRoot {
         const U64 x = m.mul(a, m.r2);
         U64 d = p - 1;
         for (auto [q, e] : factors) {
-            while (e--) {
-                const U64 t = d / q;
-                if (m.norm(power(m, x, t)) != m.one) break;
-                d = t;
+            // q の冪をすべて外し、位数の倍数になるまで q を戻す。
+            U64 b = q;
+            for (int i = 1; i < e; ++i) b *= q;
+            d /= b;
+            U64 y = power(m, x, d);
+            while (m.norm(y) != m.one) {
+                d *= q;
+                if (--e == 0) break;
+                y = power(m, y, q);
             }
         }
         return d;
@@ -117,7 +137,13 @@ public:
 };
 
 inline std::uint64_t primitive_root(std::uint64_t p) {
-    return PrimitiveRoot(p).get();
+    // 同じ法への連続した問い合わせでは分解も探索も繰り返さない。
+    static thread_local std::uint64_t last = 0, root = 0;
+    if (p != last) {
+        root = PrimitiveRoot(p).get();
+        last = p;
+    }
+    return root;
 }
 
 inline bool is_primitive_root(std::uint64_t g, std::uint64_t p) {

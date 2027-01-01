@@ -13,6 +13,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
+            .github
             Math
             tools
             tests
@@ -53,7 +54,32 @@ jobs:
                       subprocess.run(['./gen_case',str(i)],stdout=f,check=True)
           PY
           wc -l in/*
+      - name: Run small, random and boundary tests
+        run: |
+          bash -euo pipefail .github/ci/regression/primitive_root.sh
       - name: Compare the implementations
         run: |
           g++ -std=c++17 -O2 -I. -x c++ benchmarks/primitive_root.cpp.in -o "$RUNNER_TEMP/bench"
           "$RUNNER_TEMP/bench" lc/number_theory/primitive_root/in/*.in
+      - name: Build and validate a standalone contest program
+        run: |
+          python3 - <<'PY'
+          import pathlib, os, re
+          from tools.submission import bundle, logical_lines
+          src = bundle(pathlib.Path('tests/verify/primitive_root/primitive_root.test.cpp'))
+          lines = [''.join(' ' if kind=='comment' else word for kind,word in line).strip() for line in logical_lines(src)]
+          src = '\n'.join(line for line in lines if line)+'\n'
+          assert src.isascii() and not re.search(r'mkr|kreem|pomelo|harum|github|https?://|#\s*line|@|__FILE__|__BASE_FILE__|/home/|/Users/|\\',src.replace(r'\n',''),re.I)
+          pathlib.Path(os.environ['RUNNER_TEMP'],'solve.cpp').write_text(src)
+          PY
+          g++ -std=c++20 -O2 "$RUNNER_TEMP/solve.cpp" -o "$RUNNER_TEMP/solve"
+          python3 - <<'PY'
+          import pathlib,subprocess,os
+          for f in pathlib.Path("lc/number_theory/primitive_root/in").glob("*.in"):
+              response=subprocess.check_output([os.environ["RUNNER_TEMP"]+"/solve"],input=f.read_bytes())
+              values=list(map(int,response.split()))
+              q,*ps=map(int,f.read_text().split())
+              assert len(values)==len(ps)==q
+              for p,g in zip(ps,values):
+                  assert 1<=g<p and pow(g,p-1,p)==1
+          PY
