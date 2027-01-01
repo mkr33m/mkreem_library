@@ -38,10 +38,6 @@ jobs:
           def get(path):
               with urllib.request.urlopen(base+path,timeout=20) as rsp:
                   return json.load(rsp)
-          try:
-              print('result queue',get('/monitoring')['task_queue'])
-          except Exception:
-              pass
           recent=get('/submissions?problem=primitive_root&limit=10&order=-id')['submissions']
           for s in recent:
               if s.get('user_name') or s['lang']!='cpp': continue
@@ -53,15 +49,20 @@ jobs:
               if detail['source'].strip()!=source.strip(): continue
               entry=detail['overview']
               assert not entry.get('user_name')
-              for _ in range(6):
-                  if entry['status'] not in ('WJ','Judging','Running','Compiling','J','R','C'): break
-                  time.sleep(12)
-                  entry=get('/submissions/'+str(s['id']))['overview']
               print('result anonymous',entry['status'],round(entry['time']*1000,4),'ms')
               if entry['status']=='AC':
                   group=get('/submissions?problem=primitive_root&status=AC&order=%2Btime&limit=1000')
                   times=[round(a['time']*1000,4) for a in group['submissions']]
                   t=round(entry['time']*1000,4)
+                  def profile(solution,tag):
+                      print('timing',tag,solution['overview']['is_latest'],len(solution['source']),[(x['case'],round(x['time']*1000,3)) for x in solution['case_results']])
+                  profile(detail,'current')
+                  cpp=[t for t in group['submissions'] if t['lang']=='cpp']
+                  print('timing','recent cpp ms', [round(t['time']*1000) for t in sorted(cpp,key=lambda x:x['id'],reverse=True)[:20]])
+                  for i,best in enumerate(cpp[:3]):
+                      solution=get('/submissions/'+str(best['id']))
+                      profile(solution,'cpp'+str(i+1))
+                      print('timing','features',[tag for tag in ('montgomery','jacobi','__int128','int128_t','scanf','fread','unistd','asm','optimize','pragma','rand','ecm','miller','pollard','gcd','rotr','ctz','hash','builtin') if tag in solution['source'].lower()])
                   print('aggregate rank',1+sum(x<t for x in times),'tied',times.count(t),'fastest',min(times),'total',group['count'])
               break
           else:
