@@ -155,6 +155,7 @@
 #include "Math/osa_k.hpp"
 #include "Math/prime_factorize_map.hpp"
 #include "Math/prime_factorize_vector.hpp"
+#include "Math/primitive_root.hpp"
 #include "Math/quotient_range.hpp"
 #include "Math/root_finding.hpp"
 #include "Math/set_power_series.hpp"
