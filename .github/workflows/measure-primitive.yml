@@ -1,0 +1,55 @@
+name: Primitive root measurements
+on:
+  push:
+    branches: [measure/primitive-root]
+permissions:
+  contents: read
+jobs:
+  timings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Math
+            tools
+            tests
+            benchmarks
+      - name: Check public timing distribution
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, collections
+          url='https://v3.api.judge.yosupo.jp/submissions?problem=primitive_root&status=AC&order=%2Btime&limit=100'
+          with urllib.request.urlopen(url,timeout=15) as rsp:
+              data=json.load(rsp)
+          print('ACs',data['count'],'time buckets',collections.Counter((round(s['time']*1000,4),s['lang']) for s in data['submissions']))
+          PY
+      - uses: actions/checkout@v6
+        with:
+          repository: yosupo06/library-checker-problems
+          ref: 69bb29ebd0f6b2758089d377b2cf843414dddf6e
+          persist-credentials: false
+          path: lc
+          sparse-checkout: |
+            common
+            number_theory/primitive_root
+      - name: Generate the official inputs
+        run: |
+          cd lc/number_theory/primitive_root
+          mkdir in
+          cp gen/*.in in/
+          python3 - <<'PY'
+          import tomllib, subprocess, pathlib
+          info=tomllib.loads(pathlib.Path('info.toml').read_text())
+          pathlib.Path('params.h').write_text(''.join(f'constexpr long long {k} = {v}LL;\n' for k,v in info['params'].items()))
+          for test in info['tests']:
+              name = test['name']
+              if not name.endswith('.cpp'): continue
+              subprocess.run(['g++','-I../../common','-std=c++17','-O2','gen/'+name,'-o','gen_case'],check=True)
+              for i in range(test['number']):
+                  with open(f"in/{name[:-4]}_{i:02}.in", 'w') as f:
+                      subprocess.run(['./gen_case',str(i)],stdout=f,check=True)
+          PY
+          wc -l in/*
