@@ -1,14 +1,24 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/primitive_root
+#include <charconv>
+#include <cstdio>
 #include "../../../Math/primitive_root.hpp"
-#include "../../../Others/FastIO.hpp"
 
 int main() {
-    FastIO io;
-    int q;
-    if (!io.read(q)) return 1;
-    while (q--) {
-        std::uint64_t p;
-        if (!io.read(p)) return 1;
-        io.write(primitive_root(p));
+    // Q <= 100、各 p は最大 19 桁。入力と出力をそれぞれ 1 回にまとめる。
+    char in[4096], out[4096];
+    const char* cur = in;
+    const char* end = in + std::fread(in, 1, sizeof(in), stdin);
+    auto read = [&]() {
+        while (cur != end && *cur <= ' ') ++cur;
+        std::uint64_t x = 0;
+        cur = std::from_chars(cur, end, x).ptr;
+        return x;
+    };
+    const auto q = read();
+    char* ptr = out;
+    for (std::uint64_t i = 0; i < q; ++i) {
+        ptr = std::to_chars(ptr, out + sizeof(out), primitive_root(read())).ptr;
+        *ptr++ = '\n';
     }
+    std::fwrite(out, 1, ptr - out, stdout);
 }

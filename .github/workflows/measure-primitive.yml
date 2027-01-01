@@ -7,7 +7,7 @@ permissions:
 jobs:
   timings:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v6
         with:
@@ -46,6 +46,40 @@ jobs:
                       subprocess.run(['./gen_case',str(i)],stdout=f,check=True)
           PY
           wc -l in/*
+      - name: Compare contest input and output costs
+        run: |
+          python3 - <<'PY'
+          import pathlib, os, subprocess, sys, statistics
+          from tools.submission import bundle
+          v=pathlib.Path('tests/verify/primitive_root/primitive_root.test.cpp')
+          tmp=pathlib.Path(os.environ['RUNNER_TEMP'])
+          for k,path in enumerate([v.with_name("stdio.cpp"),v]):
+              program=bundle(path).replace("int main() {","int run() {").rstrip()[:-1]+'return 0; }'
+              program+="""
+          int main(int argc, char**) {
+              if (argc == 1) return run();
+              auto start=std::chrono::steady_clock::now();
+              for(int i=0;i<100;++i) {
+                  std::rewind(stdin);
+                  if (run()) return 1;
+                  std::fflush(stdout);
+              }
+              double t=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+              std::fprintf(stderr, "%f", t*1e4);
+          }
+          """
+              subprocess.run(['g++','-std=c++20','-O2','-x','c++','-','-o',tmp/str(k)],input=program,text=True,check=True)
+          for f in sorted(pathlib.Path("lc/number_theory/primitive_root/in").glob("*.in")):
+              outputs=[subprocess.check_output([tmp/str(k)],input=f.read_bytes()) for k in range(2)]
+              assert outputs[0]==outputs[1]
+              times=[[],[]]
+              for i in range(7):
+                  for k in (i%2,1-i%2):
+                      with f.open() as feed:
+                          t=float(subprocess.run([tmp/str(k),'bench'],stdin=feed,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,check=True).stderr)
+                      times[k].append(t)
+              print("timing", f.stem, "fast vs compact us", *[round(statistics.median(ts),2) for ts in times])
+          PY
       - name: Build and validate a standalone contest program
         run: |
           python3 - <<'PY'
@@ -67,50 +101,4 @@ jobs:
               assert len(values)==len(ps)==q
               for p,g in zip(ps,values):
                   assert 1<=g<p and pow(g,p-1,p)==1
-          PY
-      - name: Measure the standalone program once without credentials
-        if: github.run_attempt == '1' && github.ref == 'refs/heads/measure/primitive-root' && github.event.before == 'f7fd2a26c5dd4576f2692c27ed74edbf1fce6733'
-        run: |
-          python3 - <<'PY'
-          import json, os, time, urllib.request, urllib.error, pathlib, sys
-          base = 'https://v3.api.judge.yosupo.jp'
-          source = pathlib.Path(os.environ['RUNNER_TEMP'],'solve.cpp').read_text()
-          body = json.dumps(dict(problem='primitive_root',lang='cpp',source=source)).encode()
-          req = urllib.request.Request(base+'/submit', data=body, headers={'Content-Type':'application/json'})
-          try:
-              with urllib.request.urlopen(req,timeout=25) as rsp:
-                  ticket=json.load(rsp)['id']
-          except Exception as e:
-              sys.exit('Request failed: '+str(getattr(e,'code',type(e).__name__)))
-          for _ in range(110):
-              time.sleep(3)
-              try:
-                  with urllib.request.urlopen(base+'/submissions/'+str(ticket),timeout=10) as rsp:
-                      data=json.load(rsp)
-                      entry=data['overview']
-              except Exception:
-                  continue
-              assert not entry.get('user_name')
-              verdict=entry['status']
-              if verdict in ('CE','WA','RE','TLE','MLE','OLE','IE','PE'):
-                  sys.exit('result '+verdict)
-              if verdict=='AC':
-                  print('result anonymous AC',round(entry['time']*1000,4),'ms')
-                  print('timing cases',[(x['case'],round(x['time']*1000)) for x in data['case_results']])
-                  break
-          else:
-              sys.exit('Judgement timed out')
-          for _ in range(4):
-              try:
-                  with urllib.request.urlopen(base+'/submissions?problem=primitive_root&status=AC&order=%2Btime&limit=1000',timeout=15) as rsp:
-                      group=json.load(rsp)
-                  submissions=group['submissions']
-                  if any(s['id']==ticket for s in submissions):
-                      times=[round(s['time']*1000,4) for s in submissions]
-                      t=round(entry['time']*1000,4)
-                      print('aggregate rank',1+sum(x<t for x in times),'tied',times.count(t),'fastest',min(times),'total',group['count'])
-                      break
-              except Exception:
-                  pass
-              time.sleep(4)
           PY
