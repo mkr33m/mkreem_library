@@ -15,10 +15,72 @@ jobs:
           sparse-checkout: |
             .github
             Math
+            Others
             tools
             tests
             benchmarks
-      - name: Prepare the program for matching
+      - uses: actions/checkout@v6
+        with:
+          repository: yosupo06/library-checker-problems
+          ref: 69bb29ebd0f6b2758089d377b2cf843414dddf6e
+          persist-credentials: false
+          path: lc
+          sparse-checkout: |
+            common
+            number_theory/primitive_root
+      - name: Generate the official inputs
+        run: |
+          cd lc/number_theory/primitive_root
+          mkdir in
+          cp gen/*.in in/
+          python3 - <<'PY'
+          import tomllib, subprocess, pathlib
+          info=tomllib.loads(pathlib.Path('info.toml').read_text())
+          pathlib.Path('params.h').write_text(''.join(f'constexpr long long {k} = {v}LL;\n' for k,v in info['params'].items()))
+          for test in info['tests']:
+              name = test['name']
+              if not name.endswith('.cpp'): continue
+              subprocess.run(['g++','-I../../common','-std=c++17','-O2','gen/'+name,'-o','gen_case'],check=True)
+              for i in range(test['number']):
+                  with open(f"in/{name[:-4]}_{i:02}.in", 'w') as f:
+                      subprocess.run(['./gen_case',str(i)],stdout=f,check=True)
+          PY
+          wc -l in/*
+      - name: Compare contest input and output costs
+        run: |
+          python3 - <<'PY'
+          import pathlib, os, subprocess, sys, statistics
+          from tools.submission import bundle
+          v=pathlib.Path('tests/verify/primitive_root/primitive_root.test.cpp')
+          tmp=pathlib.Path(os.environ['RUNNER_TEMP'])
+          for k,path in enumerate([v.with_name("stdio.cpp"),v]):
+              program=bundle(path).replace("int main() {","int run() {").rstrip()[:-1]+'return 0; }'
+              program+="""
+          int main(int argc, char**) {
+              if (argc == 1) return run();
+              auto start=std::chrono::steady_clock::now();
+              for(int i=0;i<100;++i) {
+                  std::rewind(stdin);
+                  if (run()) return 1;
+                  std::fflush(stdout);
+              }
+              double t=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+              std::fprintf(stderr, "%f", t*1e4);
+          }
+          """
+              subprocess.run(['g++','-std=c++20','-O2','-x','c++','-','-o',tmp/str(k)],input=program,text=True,check=True)
+          for f in sorted(pathlib.Path("lc/number_theory/primitive_root/in").glob("*.in")):
+              outputs=[subprocess.check_output([tmp/str(k)],input=f.read_bytes()) for k in range(2)]
+              assert outputs[0]==outputs[1]
+              times=[[],[]]
+              for i in range(7):
+                  for k in (i%2,1-i%2):
+                      with f.open() as feed:
+                          t=float(subprocess.run([tmp/str(k),'bench'],stdin=feed,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,check=True).stderr)
+                      times[k].append(t)
+              print("timing", f.stem, "stdio vs fast us", *[round(statistics.median(ts),2) for ts in times])
+          PY
+      - name: Build and validate a standalone contest program
         run: |
           python3 - <<'PY'
           import pathlib, os, re
@@ -29,42 +91,14 @@ jobs:
           assert src.isascii() and not re.search(r'mkr|kreem|pomelo|harum|github|https?://|#\s*line|@|__FILE__|__BASE_FILE__|/home/|/Users/|\\',src.replace(r'\n',''),re.I)
           pathlib.Path(os.environ['RUNNER_TEMP'],'solve.cpp').write_text(src)
           PY
-      - name: Confirm verdict and timing distribution
-        run: |
+          g++ -std=c++20 -O2 "$RUNNER_TEMP/solve.cpp" -o "$RUNNER_TEMP/solve"
           python3 - <<'PY'
-          import json, urllib.request, pathlib, os, time
-          base = 'https://v3.api.judge.yosupo.jp'
-          source = pathlib.Path(os.environ['RUNNER_TEMP'],'solve.cpp').read_text()
-          def get(path):
-              with urllib.request.urlopen(base+path,timeout=20) as rsp:
-                  return json.load(rsp)
-          recent=get('/submissions?problem=primitive_root&limit=10&order=-id')['submissions']
-          for s in recent:
-              if s.get('user_name') or s['lang']!='cpp': continue
-              try:
-                  detail=get('/submissions/'+str(s["id"]))
-              except Exception as e:
-                  print('result request',type(e).__name__,getattr(e,'code',None))
-                  continue
-              if detail['source'].strip()!=source.strip(): continue
-              entry=detail['overview']
-              assert not entry.get('user_name')
-              print('result anonymous',entry['status'],round(entry['time']*1000,4),'ms')
-              if entry['status']=='AC':
-                  group=get('/submissions?problem=primitive_root&status=AC&order=%2Btime&limit=1000')
-                  times=[round(a['time']*1000,4) for a in group['submissions']]
-                  t=round(entry['time']*1000,4)
-                  def profile(solution,tag):
-                      print('timing',tag,solution['overview']['is_latest'],len(solution['source']),[(x['case'],round(x['time']*1000,3)) for x in solution['case_results']])
-                  profile(detail,'current')
-                  cpp=[t for t in group['submissions'] if t['lang']=='cpp']
-                  print('timing','recent cpp ms', [round(t['time']*1000) for t in sorted(cpp,key=lambda x:x['id'],reverse=True)[:20]])
-                  for i,best in enumerate(cpp[:3]):
-                      solution=get('/submissions/'+str(best['id']))
-                      profile(solution,'cpp'+str(i+1))
-                      print('timing','features',[tag for tag in ('montgomery','jacobi','__int128','int128_t','scanf','fread','unistd','asm','optimize','pragma','rand','ecm','miller','pollard','gcd','rotr','ctz','hash','builtin') if tag in solution['source'].lower()])
-                  print('aggregate rank',1+sum(x<t for x in times),'tied',times.count(t),'fastest',min(times),'total',group['count'])
-              break
-          else:
-              print('result not found')
+          import pathlib,subprocess,os
+          for f in pathlib.Path("lc/number_theory/primitive_root/in").glob("*.in"):
+              response=subprocess.check_output([os.environ["RUNNER_TEMP"]+"/solve"],input=f.read_bytes())
+              values=list(map(int,response.split()))
+              q,*ps=map(int,f.read_text().split())
+              assert len(values)==len(ps)==q
+              for p,g in zip(ps,values):
+                  assert 1<=g<p and pow(g,p-1,p)==1
           PY

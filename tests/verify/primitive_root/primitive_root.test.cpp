@@ -1,13 +1,14 @@
 // verification-helper: PROBLEM https://judge.yosupo.jp/problem/primitive_root
-#include <cstdio>
 #include "../../../Math/primitive_root.hpp"
+#include "../../../Others/FastIO.hpp"
 
 int main() {
+    FastIO io;
     int q;
-    if (std::scanf("%d", &q) != 1) return 0;
+    if (!io.read(q)) return 1;
     while (q--) {
-        unsigned long long p;
-        if (std::scanf("%llu", &p) != 1) return 0;
-        std::printf("%llu\n", static_cast<unsigned long long>(primitive_root(p)));
+        std::uint64_t p;
+        if (!io.read(p)) return 1;
+        io.write(primitive_root(p));
     }
 }
