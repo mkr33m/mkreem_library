@@ -53,3 +53,7 @@ jobs:
                       subprocess.run(['./gen_case',str(i)],stdout=f,check=True)
           PY
           wc -l in/*
+      - name: Compare the implementations
+        run: |
+          g++ -std=c++17 -O2 -I. -x c++ benchmarks/primitive_root.cpp.in -o "$RUNNER_TEMP/bench"
+          "$RUNNER_TEMP/bench" lc/number_theory/primitive_root/in/*.in
