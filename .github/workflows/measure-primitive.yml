@@ -18,15 +18,6 @@ jobs:
             tools
             tests
             benchmarks
-      - name: Check public timing distribution
-        run: |
-          python3 - <<'PY'
-          import json, urllib.request, collections
-          url='https://v3.api.judge.yosupo.jp/submissions?problem=primitive_root&status=AC&order=%2Btime&limit=100'
-          with urllib.request.urlopen(url,timeout=15) as rsp:
-              data=json.load(rsp)
-          print('ACs',data['count'],'time buckets',collections.Counter((round(s['time']*1000,4),s['lang']) for s in data['submissions']))
-          PY
       - uses: actions/checkout@v6
         with:
           repository: yosupo06/library-checker-problems
@@ -82,4 +73,48 @@ jobs:
               assert len(values)==len(ps)==q
               for p,g in zip(ps,values):
                   assert 1<=g<p and pow(g,p-1,p)==1
+          PY
+      - name: Measure the standalone program once without credentials
+        if: github.run_attempt == '1' && github.ref == 'refs/heads/measure/primitive-root' && github.event.before == 'd8fc643541c76ebc54d87f67bcb2ba84412ef3a6'
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.error, pathlib, sys
+          base = 'https://v3.api.judge.yosupo.jp'
+          source = pathlib.Path(os.environ['RUNNER_TEMP'],'solve.cpp').read_text()
+          body = json.dumps(dict(problem='primitive_root',lang='cpp',source=source)).encode()
+          req = urllib.request.Request(base+'/submit', data=body, headers={'Content-Type':'application/json'})
+          try:
+              with urllib.request.urlopen(req,timeout=25) as rsp:
+                  ticket=json.load(rsp)['id']
+          except Exception as e:
+              sys.exit('Request failed: '+str(getattr(e,'code',type(e).__name__)))
+          for _ in range(60):
+              time.sleep(3)
+              try:
+                  with urllib.request.urlopen(base+'/submissions/'+str(ticket),timeout=10) as rsp:
+                      entry=json.load(rsp)['overview']
+              except Exception:
+                  continue
+              assert not entry.get('user_name')
+              verdict=entry['status']
+              if verdict in ('CE','WA','RE','TLE','MLE','OLE','IE','PE'):
+                  sys.exit('result '+verdict)
+              if verdict=='AC':
+                  print('result anonymous AC',round(entry['time']*1000,4),'ms')
+                  break
+          else:
+              sys.exit('Judgement timed out')
+          for _ in range(4):
+              try:
+                  with urllib.request.urlopen(base+'/submissions?problem=primitive_root&status=AC&order=%2Btime&limit=1000',timeout=15) as rsp:
+                      group=json.load(rsp)
+                  submissions=group['submissions']
+                  if any(s['id']==ticket for s in submissions):
+                      times=[round(s['time']*1000,4) for s in submissions]
+                      t=round(entry['time']*1000,4)
+                      print('aggregate rank',1+sum(x<t for x in times),'tied',times.count(t),'fastest',min(times),'total',group['count'])
+                      break
+              except Exception:
+                  pass
+              time.sleep(4)
           PY

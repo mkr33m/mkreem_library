@@ -37,6 +37,8 @@ double measure(const std::vector<U>& input, F f) {
         int rounds = 0;
         const auto start = Clock::now();
         do {
+            // ファイル間で前回の法のキャッシュを持ち越さない。
+            primitive_root(input.front() == 2 ? 3 : 2);
             for (U p : input) sum += f(p);
             ++rounds;
             t = std::chrono::duration<double>(Clock::now() - start).count();
